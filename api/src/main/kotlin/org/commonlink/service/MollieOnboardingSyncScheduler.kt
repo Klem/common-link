@@ -1,6 +1,7 @@
 package org.commonlink.service
 
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 
@@ -12,13 +13,22 @@ import org.springframework.stereotype.Service
  * end of the previous tick, so a slow tick never overlaps the next one. The tick is cheap: the
  * executor only calls Mollie for the connections whose recheck interval has elapsed.
  *
- * Unconditional bean on purpose: `app.mollie.connect.disable-onboarding-sync` is the single switch
- * (checked by the executor), so no second, possibly contradictory flag exists.
+ * Off unless `app.mollie.connect.onboarding-sync.enabled=true` (missing key = off): since the switch
+ * to HelloAsso no association onboards through Mollie, and a tick every minute only costs
+ * infrastructure. The key gates the bean only; `app.mollie.connect.disable-onboarding-sync` stays
+ * checked by the executor and also gates the association's forced refresh in
+ * [MollieConnectService], so it cannot serve as the schedule switch without disabling that refresh.
  *
  * [org.springframework.scheduling.annotation.EnableScheduling] is activated by
  * [org.commonlink.config.SchedulingConfig].
  */
 @Service
+@ConditionalOnProperty(
+    prefix = "app.mollie.connect.onboarding-sync",
+    name = ["enabled"],
+    havingValue = "true",
+    matchIfMissing = false,
+)
 class MollieOnboardingSyncScheduler(private val executor: MollieOnboardingSyncExecutor) {
 
     private val logger = LoggerFactory.getLogger(javaClass)

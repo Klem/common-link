@@ -59,6 +59,10 @@ The extended profile attached to an association account. Contains: legal name, S
 A behavior in campaign editing tabs (Info, Budget, Milestones) where changes are saved automatically to the backend after a short pause in user input (debounce). The association does not need to press a save button; a subtle saving indicator confirms each write. Implemented with a debounced `setTimeout` that resets on every keystroke.
 `functional` `technical`
 
+### Accounting export (Export comptable)
+File an association downloads from its "Comptabilité" page (sidebar, "Gestion" group) listing its accounting operations: **income** = confirmed donations (`confirmedAt` set, dated by `confirmedAt`), **expenses** = executed campaign payments (`Payout` with status `CONFIRMED`, dated by `confirmedAt`). Each line carries an account number, the account's official label and a category. Donations: account `7541` ("Dons manuels", ANC 2018-06), category "Dons". Payments: a preset type (`60-mat`...) maps to a detailed 3-digit account (e.g. 606) through a dedicated mapping table, its category being the preset's plain label; the `typeCode` itself is unchanged, its 2-digit prefix still keying budget sections. A code typed under "Other" is exported as typed, labelled by its longest known chart-of-accounts prefix. Two formats: [[BasiCompta]] (fixed) and [[Export profile]] (custom). Refunds are out of scope until a dedicated sprint. Introduced by the accounting-export sprint (`.tasks/accounting-export-sprint.md`).
+`functional` `business`
+
 ---
 
 ## B
@@ -102,6 +106,14 @@ Enum that indicates which side of the budget a section belongs to: `EXPENSE` (Ch
 ### Budget Variance (Écart)
 The difference between a planned budget line and the corresponding actual spending at the end of a campaign. Displayed in the Reporting tab as `Écart = Réalisé − Prévisionnel` with a percentage column. A negative écart on charges means underspending (favorable); a positive écart means overspending. Computed per section row from the `ReportingSectionDto` returned by `GET /api/association/campaigns/{id}/reporting`.
 `functional` `business`
+
+### BasiCompta
+Accounting software used by many small associations. Its import accepts one Excel sheet, no formulas, no empty cell inside the table, under 2 MB and under 900 lines; columns: a date (DD/MM/YYYY), an accounting label (text, the person's name helps its keyword-based auto-classification), and amounts (one signed column, or one column each for income and expenses). CommonLink's BasiCompta format writes `Date d'opération` | `Libellé comptable` | `Montant (€)` with a signed amount and at most 898 operations per file (899 lines with the header); a larger export is split into several files delivered in a .zip, to be imported in order. Source: the vendor's import tutorial and sample file in `app/minisite/`.
+`functional` `business`
+
+### Baseline export (Export de référence) / New operation
+An operation is **new** as long as it has not been included in any baseline export. Baseline exports are the association's very first export, then every export covering "since your last export", both income and expenses, all campaigns, in the default format. Newness is tracked per operation (which operations each baseline export contained), never by comparing dates: a HelloAsso donation or a Bridge payment confirmed after an export but dated before it is therefore never skipped. The rule is replayed by the backend, which rejects a baseline flag on any other combination.
+`functional` `technical`
 
 ---
 
@@ -309,6 +321,10 @@ The profile attached to a donor account. Contains: display name, avatar, and ano
 ### Email + Password Authentication
 One of the three login methods. Users register with an email and a password (minimum 8 characters). The password is hashed with BCrypt before storage. Users who registered via Magic Link or Google have no password set — they can optionally set one later.
 `functional` `security`
+
+### Export profile (Format d'export personnalisé)
+A custom export format saved by an association: a name (unique per association, case-insensitive), a file type (Excel, CSV with `;` or `,` separator, TSV) and an ordered list of columns, each mapping one exportable field (date, income or expense, signed amount, income amount, expense amount, label, donor or payee, campaign, category, ledger code, proof reference, operation number) to a header the association names. Deleting a profile never alters past exports. The association's default format (BasiCompta or one of its profiles) is remembered in the browser only.
+`functional`
 
 ---
 
@@ -559,6 +575,10 @@ Recorded on a blockchain. When a donation is "certified on-chain," it means the 
 A cryptographically random string (32 bytes, 64 hex characters) used for Magic Links and Refresh Tokens. The raw token is sent to the user; only its SHA-256 hash is stored in the database. This ensures that even if the database is compromised, tokens cannot be reused.
 `security` `technical`
 
+### Operation public reference
+Opaque UUID identifying an accounting operation in exports ("N° d'opération"): `Donation.publicRef` for a donation, and an equivalent `publicRef` minted for each new campaign payment. Older records without one export an empty cell. Distinct from the Bridge transaction identifiers kept on the payment.
+`technical` `functional`
+
 ---
 
 ## P
@@ -625,6 +645,10 @@ The `/projets` page of the marketing landing page, listing every campaign curren
 
 ### Public Page (Espace public)
 A customizable, publicly visible page for each association. Showcases campaigns, milestones, impact metrics, budget transparency, badges, and payment history. Associations can toggle section visibility and customize their tagline.
+`functional` `business`
+
+### Payment proof (Justificatif)
+Optional supporting document attached by the association to an executed campaign payment: a document date, a reference (e.g. an invoice number) and a file (PDF, JPG or PNG, 10 MB max). Every field is optional and CommonLink does not verify its content. Editable from the "Données" tab of the Comptabilité page and from the campaign's payment journal; an export can bundle the files in a .zip, named by reference.
 `functional` `business`
 
 ---

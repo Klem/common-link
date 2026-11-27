@@ -192,6 +192,10 @@ app:
     redirect-base-url: ${MOLLIE_REDIRECT_BASE_URL}
     webhook-url: ${MOLLIE_WEBHOOK_URL}
     test-mode: false
+    # Backstop re-checking Mollie donations whose webhook never arrived (MolliePaymentReconciler).
+    reconciler:
+      # Disabled since the HelloAsso switch (no association collects through Mollie any more); set true to re-enable.
+      enabled: false
     connect:
       client-id: ${MOLLIE_CONNECT_CLIENT_ID}
       client-secret: ${MOLLIE_CONNECT_CLIENT_SECRET}
@@ -206,7 +210,8 @@ app:
       #Must stay false in prod — real KYC status must always reflect Mollie's live answer
       disable-onboarding-sync: false
       token-refresh:
-        enabled: true
+        # Disabled since the HelloAsso switch (no association collects through Mollie any more); set true to re-enable.
+        enabled: false
         # Gap between the end of one sweep and the start of the next (fixedDelay semantics).
         fixed-delay-ms: 900000
         initial-delay-ms: 120000
@@ -215,8 +220,10 @@ app:
         lookahead-seconds: 1800
       # Scheduled onboarding status sweep (Mollie has no onboarding webhook). Only connections that
       # do not collect yet are polled; COMPLETED + canReceivePayments is never re-polled (sprint 20 Q1).
-      # No enabled flag: disable-onboarding-sync above is the single switch.
+      # `enabled` switches the sweep only; disable-onboarding-sync above also gates the association's forced refresh.
       onboarding-sync:
+        # Disabled since the HelloAsso switch (no association collects through Mollie any more); set true to re-enable.
+        enabled: false
         # Gap between two sweep ticks (fixedDelay). A tick only polls the connections that are due.
         fixed-delay-ms: 60000
         initial-delay-ms: 120000

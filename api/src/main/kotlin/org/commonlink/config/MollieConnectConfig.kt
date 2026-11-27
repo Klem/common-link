@@ -43,11 +43,12 @@ enum class OnboardingApi {
  *                              overwritten by the real KYC status on the next poll. Unlike
  *                              [allowFakeCompletion] this does not force any particular status — it
  *                              only stops the live resync. MUST stay false in production.
- *                              Also the only switch of the scheduled onboarding sweep
- *                              ([org.commonlink.service.MollieOnboardingSyncExecutor]) and of the
- *                              association's forced refresh: when true, neither calls Mollie.
- * @param tokenRefresh Cadence of the scheduled proactive token refresh.
- * @param onboardingSync Cadence of the scheduled onboarding status sweep.
+ *                              Also checked by the scheduled onboarding sweep
+ *                              ([org.commonlink.service.MollieOnboardingSyncExecutor]) and by the
+ *                              association's forced refresh: when true, neither calls Mollie. The
+ *                              sweep's schedule has its own switch, [OnboardingSync.enabled].
+ * @param tokenRefresh Switch and cadence of the scheduled proactive token refresh.
+ * @param onboardingSync Switch and cadence of the scheduled onboarding status sweep.
  */
 @ConfigurationProperties(prefix = "app.mollie.connect")
 data class MollieConnectConfig(
@@ -73,7 +74,8 @@ data class MollieConnectConfig(
      * surfaces a dead grant hours or days earlier — and keeps the grant warm on associations whose
      * widget sees no traffic for weeks.
      *
-     * @param enabled Set false to silence the scheduler (tests, one-off maintenance windows).
+     * @param enabled Whether the scheduler bean exists. Default false: off since the switch to
+     *                HelloAsso (no association collects through Mollie); set true to re-enable.
      * @param fixedDelayMs Gap between the end of one sweep and the start of the next (fixedDelay
      *                     semantics, so a slow sweep never overlaps itself). Default 15 min.
      * @param initialDelayMs Grace period after startup before the first sweep. Default 2 min.
@@ -83,7 +85,7 @@ data class MollieConnectConfig(
      *                         lazily after all. Default 30 min against a 1 h Mollie token.
      */
     data class TokenRefresh(
-        val enabled: Boolean = true,
+        val enabled: Boolean = false,
         val fixedDelayMs: Long = 900_000,
         val initialDelayMs: Long = 120_000,
         val lookaheadSeconds: Long = 1_800,
@@ -96,9 +98,11 @@ data class MollieConnectConfig(
      * Mollie has no onboarding webhook, so without a sweep a dossier only moves forward on the
      * CommonLink side when the association reopens its dashboard. The sweep only covers connections
      * that do not collect yet; a connection that collects (COMPLETED with payments enabled) is never
-     * re-polled (sprint 20, Q1). There is deliberately no `enabled` key: `disable-onboarding-sync`
-     * stays the single switch, so the two can never contradict each other.
+     * re-polled (sprint 20, Q1).
      *
+     * @param enabled Whether the scheduler bean exists. Default false: off since the switch to
+     *                HelloAsso (no association onboards through Mollie); set true to re-enable. Distinct
+     *                from [disableOnboardingSync], which also gates the association's forced refresh.
      * @param fixedDelayMs Gap between the end of one sweep tick and the start of the next. Each
      *                     tick only polls the connections whose recheck interval has elapsed, so
      *                     this must stay well below [pendingRecheckSeconds]. Default 1 min.
@@ -113,6 +117,7 @@ data class MollieConnectConfig(
      *                                        (`POST /api/mollie/connect/status/refresh`). Default 30 s.
      */
     data class OnboardingSync(
+        val enabled: Boolean = false,
         val fixedDelayMs: Long = 60_000,
         val initialDelayMs: Long = 120_000,
         val pendingRecheckSeconds: Long = 300,
