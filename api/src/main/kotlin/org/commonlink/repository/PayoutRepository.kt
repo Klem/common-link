@@ -240,4 +240,72 @@ interface PayoutRepository : JpaRepository<Payout, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Payout p WHERE p.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): Payout?
+
+    // ── Accounting page (accounting-export sprint, EXP-3) ──────────────────
+
+    /**
+     * CONFIRMED payouts of [associationId]'s campaigns, as scalar rows, in one query: campaign and payee names, the
+     * proof's metadata (left join on `payout_proofs`, never its file) and whether a baseline export already contained
+     * the payout (`EXISTS` on `accounting_export_items`). Unordered:
+     * [org.commonlink.service.accounting.AccountingOperationService] sorts the whole set.
+     *
+     * @param campaignId Restricts to one campaign; null for every campaign of the association.
+     * @param fromInclusive Lower bound on `confirmedAt` (inclusive); null for no bound.
+     * @param toExclusive Upper bound on `confirmedAt` (exclusive); null for no bound.
+     *
+     * Optional filters use `COALESCE(:param, column)`, see [DonationRepository.findAccountingRows].
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.PayoutOperationRow(
+                   p.id, p.confirmedAt, p.amount, p.typeCode, p.publicRef, p.label, py.name, c.id, c.name,
+                   pp.id, pp.proofDate, pp.reference, pp.fileName,
+                   CASE WHEN EXISTS (
+                            SELECT 1 FROM AccountingExportItem i, AccountingExport e
+                            WHERE e.id = i.id.exportId
+                              AND e.associationId = :associationId
+                              AND e.baseline = true
+                              AND i.id.operationKind = org.commonlink.entity.AccountingOperationKind.PAYOUT
+                              AND i.id.operationId = p.id
+                        ) THEN true ELSE false END)
+        FROM Payout p
+        JOIN p.campaign c
+        JOIN p.payee py
+        LEFT JOIN PayoutProof pp ON pp.payoutId = p.id
+        WHERE c.association.id = :associationId
+          AND p.status = org.commonlink.entity.PayoutStatus.CONFIRMED
+          AND p.confirmedAt IS NOT NULL
+          AND c.id = COALESCE(:campaignId, c.id)
+          AND p.confirmedAt >= COALESCE(:fromInclusive, p.confirmedAt)
+          AND p.confirmedAt < COALESCE(:toExclusive, p.confirmedAt + 1 second)
+    """)
+    fun findAccountingRows(
+        @Param("associationId") associationId: UUID,
+        @Param("campaignId") campaignId: UUID?,
+        @Param("fromInclusive") fromInclusive: Instant?,
+        @Param("toExclusive") toExclusive: Instant?,
+    ): List<PayoutOperationRow>
+
+    /**
+     * Counters of [associationId]'s CONFIRMED payouts (every campaign, every date): how many, how many no baseline
+     * export contained yet, and the oldest confirmation instant. One aggregate query.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.AccountingOperationStats(
+                   COUNT(p),
+                   SUM(CASE WHEN EXISTS (
+                            SELECT 1 FROM AccountingExportItem i, AccountingExport e
+                            WHERE e.id = i.id.exportId
+                              AND e.associationId = :associationId
+                              AND e.baseline = true
+                              AND i.id.operationKind = org.commonlink.entity.AccountingOperationKind.PAYOUT
+                              AND i.id.operationId = p.id
+                        ) THEN 0 ELSE 1 END),
+                   MIN(p.confirmedAt))
+        FROM Payout p
+        JOIN p.campaign c
+        WHERE c.association.id = :associationId
+          AND p.status = org.commonlink.entity.PayoutStatus.CONFIRMED
+          AND p.confirmedAt IS NOT NULL
+    """)
+    fun accountingStats(@Param("associationId") associationId: UUID): AccountingOperationStats
 }

@@ -708,4 +708,72 @@ interface DonationRepository : JpaRepository<Donation, UUID> {
         @Param("donorId") donorId: UUID,
         @Param("campaignId") campaignId: UUID,
     ): BigDecimal?
+
+    // ── Accounting page (accounting-export sprint, EXP-3) ──────────────────
+
+    /**
+     * Confirmed donations of [associationId]'s campaigns, as scalar rows, in one query: campaign name, donor name and
+     * anonymity, receipt number (left join on the receipt, never its PDF) and whether a baseline export already
+     * contained the donation (`EXISTS` on `accounting_export_items`, backed by its `(operation_kind, operation_id)`
+     * index). Unordered: [org.commonlink.service.accounting.AccountingOperationService] sorts the whole set.
+     *
+     * @param campaignId Restricts to one campaign; null for every campaign of the association.
+     * @param fromInclusive Lower bound on `confirmedAt` (inclusive); null for no bound.
+     * @param toExclusive Upper bound on `confirmedAt` (exclusive); null for no bound.
+     *
+     * Optional filters are written `column = COALESCE(:param, column)` rather than `:param IS NULL OR …`: PostgreSQL
+     * cannot infer the type of a null parameter that only appears in `IS NULL` (« could not determine data type of
+     * parameter »), whereas `COALESCE` takes it from the column.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.DonationOperationRow(
+                   d.id, d.confirmedAt, d.amount, d.typeCode, d.publicRef, c.id, c.name,
+                   dp.displayName, dp.anonymous, r.receiptNumber,
+                   CASE WHEN EXISTS (
+                            SELECT 1 FROM AccountingExportItem i, AccountingExport e
+                            WHERE e.id = i.id.exportId
+                              AND e.associationId = :associationId
+                              AND e.baseline = true
+                              AND i.id.operationKind = org.commonlink.entity.AccountingOperationKind.DONATION
+                              AND i.id.operationId = d.id
+                        ) THEN true ELSE false END)
+        FROM Donation d
+        JOIN d.campaign c
+        JOIN d.donor dp
+        LEFT JOIN DonationReceipt r ON r.donation = d
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND c.id = COALESCE(:campaignId, c.id)
+          AND d.confirmedAt >= COALESCE(:fromInclusive, d.confirmedAt)
+          AND d.confirmedAt < COALESCE(:toExclusive, d.confirmedAt + 1 second)
+    """)
+    fun findAccountingRows(
+        @Param("associationId") associationId: UUID,
+        @Param("campaignId") campaignId: UUID?,
+        @Param("fromInclusive") fromInclusive: Instant?,
+        @Param("toExclusive") toExclusive: Instant?,
+    ): List<DonationOperationRow>
+
+    /**
+     * Counters of [associationId]'s confirmed donations (every campaign, every date): how many, how many no baseline
+     * export contained yet, and the oldest confirmation instant. One aggregate query.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.AccountingOperationStats(
+                   COUNT(d),
+                   SUM(CASE WHEN EXISTS (
+                            SELECT 1 FROM AccountingExportItem i, AccountingExport e
+                            WHERE e.id = i.id.exportId
+                              AND e.associationId = :associationId
+                              AND e.baseline = true
+                              AND i.id.operationKind = org.commonlink.entity.AccountingOperationKind.DONATION
+                              AND i.id.operationId = d.id
+                        ) THEN 0 ELSE 1 END),
+                   MIN(d.confirmedAt))
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+    """)
+    fun accountingStats(@Param("associationId") associationId: UUID): AccountingOperationStats
 }

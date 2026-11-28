@@ -15,13 +15,11 @@ import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import java.util.UUID
 
-private const val ANONYMOUS_LABEL = "Anonyme"
-
 /**
  * Read-only service exposing per-campaign donor aggregates and donation history.
  *
- * Anonymity rule: when [org.commonlink.entity.DonorProfile.anonymous] is true the donor's
- * [org.commonlink.entity.DonorProfile.displayName] is replaced with "Anonyme" in all responses.
+ * Anonymity rule ([DonorDisplayName.forAssociation]): when [org.commonlink.entity.DonorProfile.anonymous] is true the
+ * donor's [org.commonlink.entity.DonorProfile.displayName] is replaced with "Anonyme" in all responses.
  * The donorId (UUID) and providerRef (on-chain proof) are always returned.
  */
 @Service
@@ -67,7 +65,7 @@ class DonorAggregateService(
         return rows.map { row ->
             CampaignDonorDto(
                 donorId       = row.getDonorId(),
-                displayName   = if (row.getAnonymous()) ANONYMOUS_LABEL else (row.getDisplayName() ?: ANONYMOUS_LABEL),
+                displayName   = DonorDisplayName.forAssociation(row.getDisplayName(), row.getAnonymous()),
                 totalAmount   = row.getTotalAmount(),
                 txCount       = row.getTxCount(),
                 lastDonationAt = row.getLastDonationAt(),
