@@ -104,15 +104,15 @@ class AccountingExportFile(
  * the other: the second sees the first's baseline and items, never two first exports, never the same « new »
  * operations twice in two baselines.
  *
- * **Formats**: [BASICOMPTA_KEY] goes through [ExportFormatWriter] like custom formats; its writer is delivered by EXP-6,
- * until then the export answers 501 [AccountingExportErrorCode.EXPORT_FORMAT_NOT_IMPLEMENTED] (preview works, it only
- * counts). A profile id of another association, or unknown, answers 404.
+ * **Formats**: [BASICOMPTA_KEY] goes through [ExportFormatWriter] like custom formats, with [BasicomptaExportWriter]
+ * (EXP-6). A profile id of another association, or unknown, answers 404.
  *
  * **Packaging and names** (§0.6): `{slug(format name)}-{AAAA-MM}.{ext}`, month of the export day (Europe/Paris). The
- * file is delivered alone, unless the writer produced several files or proofs are joined: then
- * `{slug}-{AAAA-MM}.zip` with the file(s) at the root and a `justificatifs/` folder ([ExportZipBuilder],
+ * file is delivered alone, unless the writer produced several files (BasiCompta above
+ * [BasiComptaFormat.OPERATIONS_PER_FILE] operations: `basicompta-{AAAA-MM}-partie-{i}-sur-{n}.xlsx`) or proofs are
+ * joined: then `{slug}-{AAAA-MM}.zip` with the file(s) at the root and a `justificatifs/` folder ([ExportZipBuilder],
  * [ProofFileNamer]). With proofs requested but none available the archive is still produced, with an empty folder:
- * the window announced a `.zip` (mock-up l.1124).
+ * the window announced a `.zip` (mock-up l.1124). [preview]'s `fileCount` is the number of files the writer produces.
  *
  * **Memory**: the file is built in memory (it is stored as BYTEA). Proof files (≤ 10 MB each) are bounded as a whole
  * by [MAX_PROOFS_BYTES], checked from their stored sizes before any content is read (422
@@ -217,8 +217,7 @@ class AccountingExportService(
      * See the class doc for selection, baseline, concurrency, packaging and limits.
      *
      * @param userId The association user (`principal.username`), recorded as the export's author.
-     * @throws AccountingExportException 422 (see [AccountingExportErrorCode], including 0 operations) or 501
-     *   (BasiCompta until EXP-6).
+     * @throws AccountingExportException (422) see [AccountingExportErrorCode], including 0 operations.
      * @throws NotFoundException (404) when the profile or the campaign is not the association's.
      * @throws UserNotFoundException (404) when [userId] has no association profile.
      */
@@ -389,20 +388,14 @@ class AccountingExportService(
         return Format.Custom(profile)
     }
 
-    /**
-     * Writer of [format]: CSV/TSV or XLSX from the profile's columns.
-     *
-     * @throws AccountingExportException (501) for BasiCompta, whose writer is EXP-6.
-     */
+    /** Writer of [format]: [BasicomptaExportWriter], or CSV/TSV or XLSX from the profile's columns. */
     private fun writerFor(format: Format): ExportFormatWriter = when (format) {
         is Format.Custom -> when (format.profile.fileType) {
             ExportFileType.XLSX -> XlsxExportWriter(format.profile.columns)
             ExportFileType.CSV, ExportFileType.TSV ->
                 CsvExportWriter(format.profile.fileType, format.profile.separator, format.profile.columns)
         }
-        Format.BasiCompta -> throw AccountingExportException(
-            AccountingExportErrorCode.EXPORT_FORMAT_NOT_IMPLEMENTED, "The BasiCompta format is not available yet",
-        )
+        Format.BasiCompta -> BasicomptaExportWriter
     }
 
     /**

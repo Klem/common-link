@@ -43,7 +43,7 @@ import java.util.UUID
  * another association answers 404.
  *
  * Errors: an unparseable body or parameter (missing/unknown enum, malformed date or UUID, `format` neither `basicompta`
- * nor a UUID) → 400; a refused export → 422 or 501 with a `code` property
+ * nor a UUID) → 400; a refused export → 422 with a `code` property
  * ([org.commonlink.exception.AccountingExportErrorCode]).
  *
  * File responses carry `Content-Disposition: attachment` (UTF-8 file name, RFC 5987), [HEADER_EXPORT_ID] and
@@ -77,8 +77,9 @@ class AccountingExportController(
         summary = "Export operations",
         description = "Generates the file of the selected operations in the chosen format (custom format: CSV/TSV " +
             "UTF-8 with BOM, CRLF, quoted fields, or XLSX with typed cells), stores it in the history and returns it. " +
-            "A .zip is returned when proofs are joined (folder justificatifs/). $SETTINGS_DESCRIPTION " +
-            "BasiCompta answers 501 until its writer is delivered.",
+            "BasiCompta: XLSX, 3 columns (date, label, signed amount), at most 898 operations per file. A .zip is " +
+            "returned when proofs are joined (folder justificatifs/) or when BasiCompta needs several files " +
+            "(basicompta-AAAA-MM-partie-i-sur-n.xlsx). $SETTINGS_DESCRIPTION",
     )
     @ApiResponses(
         ApiResponse(
@@ -99,7 +100,6 @@ class AccountingExportController(
                 "EXPORT_NO_OPERATIONS or EXPORT_PROOFS_TOO_LARGE (code property)",
             content = [Content()],
         ),
-        ApiResponse(responseCode = "501", description = "EXPORT_FORMAT_NOT_IMPLEMENTED (BasiCompta)", content = [Content()]),
     )
     fun export(
         @AuthenticationPrincipal principal: UserDetails,

@@ -156,12 +156,6 @@ class AccountingExportControllerTest {
             .andExpect(status().isUnprocessableContent)
             .andExpect(jsonPath("$.code").value("EXPORT_NO_OPERATIONS"))
 
-        every { service.export(userId, any()) } throws
-            AccountingExportException(AccountingExportErrorCode.EXPORT_FORMAT_NOT_IMPLEMENTED, "later")
-        mockMvc.perform(post(base).with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.code").value("EXPORT_FORMAT_NOT_IMPLEMENTED"))
-
         every { service.export(userId, any()) } throws NotFoundException("Export profile not found")
         mockMvc.perform(post(base).with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isNotFound)

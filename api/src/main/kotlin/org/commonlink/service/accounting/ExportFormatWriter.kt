@@ -16,8 +16,8 @@ class ExportFile(val name: String, val contentType: String, val content: ByteArr
 
 /**
  * Writes the operations of an export as files (accounting-export sprint §0.6). One implementation per kind of format:
- * custom formats ([CsvExportWriter], [XlsxExportWriter], built from a profile by [AccountingExportService]) and, from
- * EXP-6, BasiCompta.
+ * custom formats ([CsvExportWriter], [XlsxExportWriter], built from a profile by [AccountingExportService]) and
+ * BasiCompta ([BasicomptaExportWriter]).
  *
  * A writer only renders: selection, order ([ExportOrder]), packaging and storage belong to [AccountingExportService].
  * It may split the operations into several files (BasiCompta: at most [BasiComptaFormat.OPERATIONS_PER_FILE] per

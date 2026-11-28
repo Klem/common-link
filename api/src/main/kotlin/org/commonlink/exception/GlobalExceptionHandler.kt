@@ -373,9 +373,9 @@ class GlobalExceptionHandler(
      * Handles every [CodedAppException] (e.g. [ExportProfileInvalidException], [AccountingExportException]) with its
      * status and its `code` property, so the screen shows the message of the rule that failed.
      *
-     * Never alerted. A 4xx is a user mistake, logged at DEBUG like [handleUnprocessableEntity]; a 5xx here is a
-     * deliberate, known refusal (e.g. 501 for a format whose writer is not delivered yet), logged at WARN so it stays
-     * visible without paging anyone.
+     * Never alerted. A 4xx is a user mistake, logged at DEBUG like [handleUnprocessableEntity]. Every code today is a
+     * 4xx; a 5xx code (a deliberate, known server-side refusal) would be logged at WARN so it stays visible without
+     * paging anyone.
      */
     @ExceptionHandler(CodedAppException::class)
     fun handleCoded(ex: CodedAppException, request: HttpServletRequest?): ResponseEntity<ProblemDetail> {

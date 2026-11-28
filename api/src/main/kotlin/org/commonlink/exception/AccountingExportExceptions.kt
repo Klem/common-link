@@ -27,9 +27,6 @@ enum class AccountingExportErrorCode(val status: HttpStatus) {
 
     /** The proof files to join exceed the in-memory bound of the export engine (see `AccountingExportService`). */
     EXPORT_PROOFS_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT),
-
-    /** The chosen format has no file writer yet (BasiCompta until EXP-6). */
-    EXPORT_FORMAT_NOT_IMPLEMENTED(HttpStatus.NOT_IMPLEMENTED),
 }
 
 /**

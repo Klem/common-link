@@ -6,6 +6,7 @@ import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
 import jakarta.persistence.EntityManager
+import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.commonlink.entity.AccountingExport
 import org.commonlink.entity.AccountingExportOperationType
 import org.commonlink.entity.AccountingExportPeriod
@@ -49,8 +50,8 @@ import java.util.UUID
 import java.util.zip.ZipInputStream
 
 /**
- * [AccountingExportService] on mocked repositories: period bounds, selection, baseline rule, format resolution (404,
- * 501), 0 operations, packaging with proofs, size bound, history row and items. The real-database behaviour (the
+ * [AccountingExportService] on mocked repositories: period bounds, selection, baseline rule, format resolution (404),
+ * 0 operations, BasiCompta files and split (preview agrees), packaging with proofs, size bound, history row and items. The real-database behaviour (the
  * « new » flags after a baseline, the lock, the projections) is covered by `AccountingExportRepositoryTest`.
  */
 class AccountingExportServiceTest {
@@ -264,16 +265,92 @@ class AccountingExportServiceTest {
     // ── Formats ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `BasiCompta export answers 501, its preview counts files of 898 operations`() {
+    fun `BasiCompta export is a bare xlsx for one file, its history row copies the format`() {
+        val later = op(AccountingOperationKind.PAYOUT, LocalDate.of(2026, 11, 3), amount = "12.30")
+        val earlier = op(AccountingOperationKind.DONATION, LocalDate.of(2026, 11, 2), amount = "25.00")
+        operations = listOf(later, earlier)
+
+        val file = service.export(userId, request(format = "BasiCompta", period = AccountingExportPeriod.ALL))
+
+        assertEquals("basicompta-2026-12.xlsx", file.fileName)
+        assertEquals(ExportContentTypes.XLSX, file.contentType)
+        assertEquals(2, file.operationCount)
+        val export = persisted.captured
+        assertEquals("basicompta", export.formatKey)
+        assertEquals("BasiCompta", export.formatName)
+        assertEquals(ExportFileType.XLSX, export.fileType)
+        assertEquals(2, export.operationCount)
+        assertEquals(file.fileName, export.fileName)
+        assertSame(file.content, export.content)
+        assertEquals(file.content.size.toLong(), export.sizeBytes)
+        // Rows in export order (day ascending), signed amounts.
+        XSSFWorkbook(ByteArrayInputStream(file.content)).use { workbook ->
+            val sheet = workbook.getSheetAt(0)
+            assertEquals("Don · X · Classe verte", sheet.getRow(1).getCell(1).stringCellValue)
+            assertEquals(25.0, sheet.getRow(1).getCell(2).numericCellValue)
+            assertEquals("Fournitures · X · Classe verte", sheet.getRow(2).getCell(1).stringCellValue)
+            assertEquals(-12.3, sheet.getRow(2).getCell(2).numericCellValue)
+        }
+    }
+
+    @Test
+    fun `BasiCompta preview fileCount equals the files the export produces`() {
+        val expected = mapOf(0 to 0, 1 to 1, 898 to 1, 899 to 2, 1796 to 2, 1797 to 3)
+        expected.forEach { (n, fileCount) ->
+            // Days descending: the export must reorder them, across parts.
+            operations = List(n) { op(AccountingOperationKind.DONATION, LocalDate.of(2026, 11, 30).minusDays((it / 100).toLong())) }
+            val preview = service.preview(userId, request(format = "basicompta", period = AccountingExportPeriod.ALL))
+            assertEquals(AccountingExportPreview(n, fileCount), preview, "preview of $n operations")
+            if (n == 0) {
+                refusal(AccountingExportErrorCode.EXPORT_NO_OPERATIONS) {
+                    service.export(userId, request(format = "basicompta", period = AccountingExportPeriod.ALL))
+                }
+                return@forEach
+            }
+
+            val file = service.export(userId, request(format = "basicompta", period = AccountingExportPeriod.ALL))
+
+            val parts = if (fileCount == 1) {
+                assertEquals("basicompta-2026-12.xlsx", file.fileName)
+                listOf(file.content)
+            } else {
+                assertEquals("basicompta-2026-12.zip", file.fileName)
+                assertEquals(ExportContentTypes.ZIP, file.contentType)
+                val entries = unzip(file.content)
+                assertEquals((1..fileCount).map { "basicompta-2026-12-partie-$it-sur-$fileCount.xlsx" }, entries.keys.toList())
+                entries.values.toList()
+            }
+            assertEquals(preview.fileCount, parts.size, "files of $n operations")
+            val days = parts.flatMap { bytes ->
+                XSSFWorkbook(ByteArrayInputStream(bytes)).use { workbook ->
+                    val sheet = workbook.getSheetAt(0)
+                    (1..sheet.lastRowNum).map { sheet.getRow(it).getCell(0).localDateTimeCellValue.toLocalDate() }
+                }
+            }
+            assertEquals(n, days.size)
+            assertEquals(days.sorted(), days, "rows of $n operations in day order across parts")
+            assertEquals(n, persisted.captured.operationCount)
+            assertSame(file.content, persisted.captured.content)
+        }
+    }
+
+    @Test
+    fun `BasiCompta with proofs is a zip of the part or parts plus the proofs folder`() {
+        operations = listOf(op(AccountingOperationKind.DONATION, LocalDate.of(2026, 11, 2)))
+        val single = service.export(userId, request(format = "basicompta", period = AccountingExportPeriod.ALL, withProofs = true))
+        assertEquals("basicompta-2026-12.zip", single.fileName)
+        assertEquals(listOf("basicompta-2026-12.xlsx", "justificatifs/"), unzip(single.content).keys.toList())
+        assertEquals(1, service.preview(userId, request(format = "basicompta", withProofs = true)).fileCount)
+
         operations = List(899) { op(AccountingOperationKind.DONATION, LocalDate.of(2026, 11, 2)) }
-        val ex = assertThrows<AccountingExportException> { service.export(userId, request(format = "BasiCompta")) }
-        assertEquals(AccountingExportErrorCode.EXPORT_FORMAT_NOT_IMPLEMENTED, ex.code)
-        assertEquals(501, ex.httpStatus.value())
-        assertEquals(AccountingExportPreview(899, 2), service.preview(userId, request(format = "basicompta")))
-        operations = operations.take(898)
-        assertEquals(AccountingExportPreview(898, 1), service.preview(userId, request(format = "basicompta")))
-        assertEquals(AccountingExportPreview(898, 1), service.preview(userId, request()))
-        verify(exactly = 0) { entityManager.persist(any()) }
+        val split = service.export(userId, request(format = "basicompta", period = AccountingExportPeriod.ALL, withProofs = true))
+        assertEquals("basicompta-2026-12.zip", split.fileName)
+        assertEquals(
+            listOf("basicompta-2026-12-partie-1-sur-2.xlsx", "basicompta-2026-12-partie-2-sur-2.xlsx", "justificatifs/"),
+            unzip(split.content).keys.toList(),
+        )
+        assertTrue(persisted.captured.withProofs)
+        assertEquals(ExportFileType.XLSX, persisted.captured.fileType)
     }
 
     @Test
