@@ -3,11 +3,15 @@ package org.commonlink.repository
 import org.commonlink.entity.AccountingExport
 import org.commonlink.entity.AccountingExportItem
 import org.commonlink.entity.AccountingExportItemId
+import org.commonlink.entity.AccountingExportOperationType
+import org.commonlink.entity.AccountingExportPeriod
+import org.commonlink.entity.ExportFileType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -23,6 +27,41 @@ data class AccountingExportSummary(
     val createdAt: Instant,
     val operationCount: Int,
     val formatName: String,
+)
+
+/**
+ * One row of the export history (`GET /api/association/accounting/exports`): every column of [AccountingExport]
+ * except the stored file.
+ */
+data class AccountingExportHistoryRow(
+    val id: UUID,
+    val createdAt: Instant,
+    val formatName: String,
+    val fileType: ExportFileType,
+    val operationType: AccountingExportOperationType,
+    val campaignId: UUID?,
+    val campaignName: String?,
+    val period: AccountingExportPeriod,
+    val periodFrom: LocalDate?,
+    val periodTo: LocalDate?,
+    val withProofs: Boolean,
+    val baseline: Boolean,
+    val operationCount: Int,
+    val fileName: String,
+    val sizeBytes: Long,
+)
+
+/**
+ * The stored file of an [AccountingExport] and what its download headers need.
+ *
+ * @property content The bytes downloaded at export time, unchanged.
+ */
+class StoredExportFile(
+    val id: UUID,
+    val fileName: String,
+    val contentType: String,
+    val operationCount: Int,
+    val content: ByteArray,
 )
 
 /**
@@ -51,7 +90,55 @@ interface AccountingExportRepository : JpaRepository<AccountingExport, UUID> {
         @Param("associationId") associationId: UUID,
         pageable: Pageable,
     ): List<AccountingExportSummary>
+
+    /**
+     * Export history of [associationId], newest first (then by id, a stable order), every export included, never
+     * selecting the file. Not paginated: one row per export the association ran by hand, so the front sorts the whole
+     * list (sprint Q1). Uses the `(association_id, created_at)` index.
+     */
+    @Query(
+        """
+        SELECT new org.commonlink.repository.AccountingExportHistoryRow(
+            e.id, e.createdAt, e.formatName, e.fileType, e.operationType, e.campaignId, e.campaignName, e.period,
+            e.periodFrom, e.periodTo, e.withProofs, e.baseline, e.operationCount, e.fileName, e.sizeBytes)
+        FROM AccountingExport e
+        WHERE e.associationId = :associationId
+        ORDER BY e.createdAt DESC, e.id DESC
+        """
+    )
+    fun findHistory(@Param("associationId") associationId: UUID): List<AccountingExportHistoryRow>
+
+    /**
+     * Stored file of export [id] if it belongs to [associationId]; null for another association's export or an
+     * unknown id (both answer 404).
+     */
+    @Query(
+        """
+        SELECT new org.commonlink.repository.StoredExportFile(e.id, e.fileName, e.contentType, e.operationCount, e.content)
+        FROM AccountingExport e
+        WHERE e.id = :id AND e.associationId = :associationId
+        """
+    )
+    fun findFile(@Param("id") id: UUID, @Param("associationId") associationId: UUID): StoredExportFile?
+
+    /**
+     * Serializes the exports of one association: locks the association's `association_profiles` row until the
+     * transaction ends and returns its id (null when it does not exist). Must run in a transaction.
+     *
+     * `FOR NO KEY UPDATE` rather than `FOR UPDATE`: it conflicts with another export's lock (and with updates of the
+     * row) but not with the `FOR KEY SHARE` lock PostgreSQL takes on the row when a child row referencing it is
+     * inserted, so donations, payouts or campaigns of the association are never blocked while a file is generated.
+     * Returns the id only, never the entity: nothing managed can be left stale by the lock. PostgreSQL syntax: only
+     * the real-database tests run it.
+     */
+    @Query(
+        value = "SELECT id FROM association_profiles WHERE id = :associationId FOR NO KEY UPDATE",
+        nativeQuery = true,
+    )
+    fun lockAssociationForExport(@Param("associationId") associationId: UUID): UUID?
 }
 
-/** Repository of [AccountingExportItem]; written by the export engine (EXP-5). */
-interface AccountingExportItemRepository : JpaRepository<AccountingExportItem, AccountingExportItemId>
+/** Repository of [AccountingExportItem]; written by the export engine (EXP-5) through [AccountingExportItemInserting]. */
+interface AccountingExportItemRepository :
+    JpaRepository<AccountingExportItem, AccountingExportItemId>,
+    AccountingExportItemInserting

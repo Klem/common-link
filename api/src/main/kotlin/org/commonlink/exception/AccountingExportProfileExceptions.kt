@@ -50,4 +50,4 @@ enum class ExportProfileErrorCode {
  * echoes the submitted name or headers.
  */
 class ExportProfileInvalidException(val code: ExportProfileErrorCode, message: String) :
-    AppException(message, HttpStatus.UNPROCESSABLE_CONTENT)
+    CodedAppException(code.name, message, HttpStatus.UNPROCESSABLE_CONTENT)

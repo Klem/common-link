@@ -370,15 +370,23 @@ class GlobalExceptionHandler(
     }
 
     /**
-     * Handles [ExportProfileInvalidException] with its `code` property (HTTP 422), so the format editor shows the
-     * message of the rule that failed. Logged at DEBUG like [handleUnprocessableEntity]: a user mistake.
+     * Handles every [CodedAppException] (e.g. [ExportProfileInvalidException], [AccountingExportException]) with its
+     * status and its `code` property, so the screen shows the message of the rule that failed.
+     *
+     * Never alerted. A 4xx is a user mistake, logged at DEBUG like [handleUnprocessableEntity]; a 5xx here is a
+     * deliberate, known refusal (e.g. 501 for a format whose writer is not delivered yet), logged at WARN so it stays
+     * visible without paging anyone.
      */
-    @ExceptionHandler(ExportProfileInvalidException::class)
-    fun handleExportProfileInvalid(ex: ExportProfileInvalidException, request: HttpServletRequest?): ResponseEntity<ProblemDetail> {
-        appLogger.debug("Export profile refused on {}: {}", path(request), ex.code)
-        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.message ?: ex.code.name)
-        problem.setProperty("code", ex.code.name)
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(problem)
+    @ExceptionHandler(CodedAppException::class)
+    fun handleCoded(ex: CodedAppException, request: HttpServletRequest?): ResponseEntity<ProblemDetail> {
+        if (ex.httpStatus.is5xxServerError) {
+            appLogger.warn("Refused with {} on {}: {}", ex.httpStatus.value(), path(request), ex.errorCode)
+        } else {
+            appLogger.debug("Refused with {} on {}: {}", ex.httpStatus.value(), path(request), ex.errorCode)
+        }
+        val problem = ProblemDetail.forStatusAndDetail(ex.httpStatus, ex.message ?: ex.errorCode)
+        problem.setProperty("code", ex.errorCode)
+        return ResponseEntity.status(ex.httpStatus).body(problem)
     }
 
     /**

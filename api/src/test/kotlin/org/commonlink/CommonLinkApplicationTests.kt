@@ -68,6 +68,7 @@ import org.commonlink.service.OnboardingGateService
 import org.commonlink.service.OnchainOutboxService
 import org.commonlink.service.PayoutProofService
 import org.commonlink.service.accounting.AccountingExportProfileService
+import org.commonlink.service.accounting.AccountingExportService
 import org.commonlink.service.accounting.AccountingOperationService
 import org.commonlink.service.PayoutService
 import org.commonlink.service.ReportingService
@@ -118,6 +119,7 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var payoutProofService: PayoutProofService
     @MockkBean private lateinit var accountingOperationService: AccountingOperationService
     @MockkBean private lateinit var accountingExportProfileService: AccountingExportProfileService
+    @MockkBean private lateinit var accountingExportService: AccountingExportService
     @MockkBean private lateinit var reportingService: ReportingService
     @MockkBean private lateinit var verificationService: VerificationService
     @MockkBean private lateinit var mandateService: MandateService

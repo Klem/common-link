@@ -22,6 +22,30 @@ data class PayoutProofSummary(
     val fileName: String?,
 )
 
+/**
+ * File metadata of a [PayoutProof] that has a file, without the content: what the export engine needs to name the
+ * file and bound the archive before loading anything.
+ *
+ * @property payoutId The proven payout.
+ * @property fileName Stored file name.
+ * @property contentType Stored MIME type.
+ * @property sizeBytes Size of the file in bytes.
+ */
+data class PayoutProofFileInfo(
+    val payoutId: UUID,
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long,
+)
+
+/**
+ * The file of a [PayoutProof], read through a projection so the entity never enters the persistence context.
+ *
+ * @property payoutId The proven payout.
+ * @property content The stored bytes.
+ */
+class PayoutProofFileContent(val payoutId: UUID, val content: ByteArray)
+
 /** Repository of [PayoutProof]. Every lookup goes through the unique `payout_id` index (V103). */
 interface PayoutProofRepository : JpaRepository<PayoutProof, UUID> {
 
@@ -43,4 +67,32 @@ interface PayoutProofRepository : JpaRepository<PayoutProof, UUID> {
         """
     )
     fun findSummariesByPayoutIdIn(@Param("payoutIds") payoutIds: Collection<UUID>): List<PayoutProofSummary>
+
+    /**
+     * File metadata (name, type, size) of the proofs of [payoutIds] that have a file, in one query, never selecting the
+     * content. Callers skip the call when [payoutIds] is empty.
+     */
+    @Query(
+        """
+        SELECT new org.commonlink.repository.PayoutProofFileInfo(p.payoutId, p.fileName, p.contentType, p.sizeBytes)
+        FROM PayoutProof p
+        WHERE p.payoutId IN :payoutIds
+          AND p.fileName IS NOT NULL
+        """
+    )
+    fun findFileInfoByPayoutIdIn(@Param("payoutIds") payoutIds: Collection<UUID>): List<PayoutProofFileInfo>
+
+    /**
+     * File contents of the proofs of [payoutIds] that have a file, as detached projections (no entity loaded).
+     * Callers bound the total size of [payoutIds] beforehand ([findFileInfoByPayoutIdIn]).
+     */
+    @Query(
+        """
+        SELECT new org.commonlink.repository.PayoutProofFileContent(p.payoutId, p.content)
+        FROM PayoutProof p
+        WHERE p.payoutId IN :payoutIds
+          AND p.content IS NOT NULL
+        """
+    )
+    fun findFileContentByPayoutIdIn(@Param("payoutIds") payoutIds: Collection<UUID>): List<PayoutProofFileContent>
 }

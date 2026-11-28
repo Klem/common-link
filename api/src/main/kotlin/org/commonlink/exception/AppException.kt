@@ -160,3 +160,17 @@ class HelloAssoCheckoutRefusedException(message: String) :
 /** Thrown when a request is semantically invalid, e.g. attempting VOP on an IBAN that is not FORMAT_VALID (HTTP 422). */
 class UnprocessableEntityException(message: String) :
     AppException(message, HttpStatus.UNPROCESSABLE_CONTENT)
+
+/**
+ * A refusal the front branches on: [GlobalExceptionHandler.handleCoded] answers [httpStatus] with a Problem Detail
+ * carrying [errorCode] as its `code` property, so the screen shows the message of the exact rule that failed without
+ * parsing the `detail` text. Subclasses own their code catalogue (an enum, a contract with the front: never rename a
+ * value). Messages must never echo user input (they are logged).
+ *
+ * @param errorCode Machine-readable reason, sent as the `code` property.
+ */
+abstract class CodedAppException(
+    val errorCode: String,
+    message: String,
+    httpStatus: HttpStatus,
+) : AppException(message, httpStatus)

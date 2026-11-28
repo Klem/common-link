@@ -112,7 +112,7 @@ Accounting software used by many small associations. Its import accepts one Exce
 `functional` `business`
 
 ### Baseline export (Export de référence) / New operation
-An operation is **new** as long as it has not been included in any baseline export. Baseline exports are the association's very first export, then every export covering "since your last export", both income and expenses, all campaigns, in the default format. Newness is tracked per operation (which operations each baseline export contained), never by comparing dates: a HelloAsso donation or a Bridge payment confirmed after an export but dated before it is therefore never skipped. The rule is replayed by the backend, which rejects a baseline flag on any other combination.
+An operation is **new** as long as it has not been included in any baseline export. Baseline exports are the association's very first export, then every export covering "since your last export", both income and expenses, all campaigns, in the default format. Newness is tracked per operation (which operations each baseline export contained), never by comparing dates: a HelloAsso donation or a Bridge payment confirmed after an export but dated before it is therefore never skipped. The rule is replayed by the backend, which rejects a baseline flag when the period, the directions or the campaign differ; the default format is a browser preference the server never sees, so the format is not checked. Two simultaneous exports of one association are serialized, so they never both count as the first export.
 `functional` `technical`
 
 ---

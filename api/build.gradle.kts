@@ -85,6 +85,10 @@ dependencies {
     // executable content server-side, at the point of persistence, before it is ever stored.
     implementation("org.jsoup:jsoup:1.18.3")
 
+    // Accounting export files (.xlsx) — latest 5.x line. POI logs through log4j-api, which Spring Boot's
+    // log4j-to-slf4j bridge (spring-boot-starter-logging) routes to Logback: no log4j-core on the classpath.
+    implementation("org.apache.poi:poi-ooxml:5.5.1")
+
     // Web3j codegen — only used by generateRegistryWrapper task, not deployed
     web3jCodegen("org.web3j:codegen:4.12.2")
 

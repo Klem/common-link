@@ -146,7 +146,9 @@ class SecurityConfig(
      * - `Authorization`, e.g. for token rotation;
      * - `Content-Disposition`, so a document downloaded through the API (e.g. the association
      *   re-downloading its own KYB document, `GET /api/association/documents/{id}/content`) is
-     *   saved under its original file name.
+     *   saved under its original file name;
+     * - `X-Export-Id` and `X-Operation-Count`, sent with an accounting export file
+     *   ([org.commonlink.controller.AccountingExportController]) so the front can refresh the history and toast the count.
      */
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
@@ -160,7 +162,7 @@ class SecurityConfig(
         config.allowedOrigins = listOf(frontendUrl.trimEnd('/'))
         config.allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
         config.allowedHeaders = listOf("Authorization", "Content-Type")
-        config.exposedHeaders = listOf("Authorization", "Content-Disposition")
+        config.exposedHeaders = listOf("Authorization", "Content-Disposition", "X-Export-Id", "X-Operation-Count")
         config.allowCredentials = true
         val source = UrlBasedCorsConfigurationSource()
         source.registerCorsConfiguration("/**", config)

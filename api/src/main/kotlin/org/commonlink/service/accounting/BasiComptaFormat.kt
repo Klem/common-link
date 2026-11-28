@@ -15,4 +15,11 @@ object BasiComptaFormat {
 
     /** Maximum number of operations (data rows) per BasiCompta file: [ROWS_PER_FILE_WITH_HEADER] minus the header. */
     const val OPERATIONS_PER_FILE = ROWS_PER_FILE_WITH_HEADER - 1
+
+    /**
+     * Number of BasiCompta files for [operationCount] operations: `ceil(operationCount / OPERATIONS_PER_FILE)`, 0 when
+     * there is no operation (nothing is produced).
+     */
+    fun fileCount(operationCount: Int): Int =
+        if (operationCount <= 0) 0 else (operationCount + OPERATIONS_PER_FILE - 1) / OPERATIONS_PER_FILE
 }
