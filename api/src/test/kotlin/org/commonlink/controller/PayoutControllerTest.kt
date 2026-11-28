@@ -2,7 +2,9 @@ package org.commonlink.controller
 
 import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
+import io.mockk.verify
 import org.commonlink.dto.PayoutDto
+import org.commonlink.dto.PayoutProofDto
 import org.commonlink.dto.PayoutSummaryDto
 import org.commonlink.entity.PayoutBlockingReason
 import org.commonlink.entity.PayoutKind
@@ -10,27 +12,40 @@ import org.commonlink.entity.PayoutStatus
 import org.commonlink.exception.ConflictException
 import org.commonlink.exception.FundsNotAvailableException
 import org.commonlink.exception.NotFoundException
+import org.commonlink.exception.UnprocessableEntityException
 import org.commonlink.repository.UserRepository
 import org.commonlink.security.JwtAuthenticationFilter
 import org.commonlink.security.JwtService
 import org.commonlink.security.SecurityConfig
 import org.commonlink.security.UserDetailsServiceImpl
+import org.commonlink.service.PayoutProofFile
+import org.commonlink.service.PayoutProofService
 import org.commonlink.service.PayoutService
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.nullValue
+import org.hamcrest.Matchers.startsWith
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
 import org.springframework.data.domain.PageImpl
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @WebMvcTest(PayoutController::class)
@@ -44,6 +59,7 @@ class PayoutControllerTest {
     @Autowired private lateinit var mockMvc: MockMvc
 
     @MockkBean private lateinit var payoutService: PayoutService
+    @MockkBean private lateinit var payoutProofService: PayoutProofService
     @MockkBean private lateinit var jwtService: JwtService
     @MockkBean private lateinit var userDetailsService: UserDetailsServiceImpl
     @MockkBean private lateinit var userRepository: UserRepository
@@ -261,5 +277,121 @@ class PayoutControllerTest {
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.code").value("FUNDS_NOT_AVAILABLE"))
             .andExpect(jsonPath("$.disbursable").value(0))
+    }
+
+    // ── EXP-2: payout proof ─────────────────────────────────────────────────
+
+    private val proofUrl = "/api/campaigns/$campaignId/payments/$payoutId/proof"
+    private val pdf = MockMultipartFile("file", "facture.pdf", "application/pdf", "%PDF-1.4 test".toByteArray())
+
+    private fun putProof() = multipart(HttpMethod.PUT, proofUrl)
+
+    @Test
+    fun `PUT proof - 401 without JWT`() {
+        mockMvc.perform(putProof().param("reference", "FAC-1")).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `PUT proof - 403 for DONOR role`() {
+        mockMvc.perform(putProof().param("reference", "FAC-1").with(user("donor-user").roles("DONOR")))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `GET proof file - 403 for DONOR role`() {
+        mockMvc.perform(get("$proofUrl/file").with(user("donor-user").roles("DONOR")))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `PUT proof - 200 returns the payout with its proof, date parsed and fields passed through`() {
+        val proof = PayoutProofDto(LocalDate.of(2026, 11, 20), "FAC-1", "facture.pdf", hasFile = true)
+        every {
+            payoutProofService.saveProof(campaignId, payoutId, assocId, LocalDate.of(2026, 11, 20), "FAC-1", any())
+        } returns sampleDto.copy(status = PayoutStatus.CONFIRMED, proof = proof)
+
+        mockMvc.perform(
+            putProof().file(pdf).param("date", "2026-11-20").param("reference", "FAC-1")
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.proof.date").value("2026-11-20"))
+            .andExpect(jsonPath("$.proof.reference").value("FAC-1"))
+            .andExpect(jsonPath("$.proof.fileName").value("facture.pdf"))
+            .andExpect(jsonPath("$.proof.hasFile").value(true))
+        verify {
+            payoutProofService.saveProof(campaignId, payoutId, assocId, any(), any(), match { it.originalFilename == "facture.pdf" })
+        }
+    }
+
+    @Test
+    fun `PUT proof - empty date binds to null, no file is passed as null, proof null when deleted`() {
+        every { payoutProofService.saveProof(campaignId, payoutId, assocId, null, "", null) } returns
+            sampleDto.copy(status = PayoutStatus.CONFIRMED, proof = null)
+
+        mockMvc.perform(
+            putProof().param("date", "").param("reference", "")
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        )
+            .andExpect(status().isOk)
+            // Serialised as `"proof": null` (no NON_NULL inclusion), not omitted: value() fails on an absent path.
+            .andExpect(jsonPath("$.proof").value(nullValue()))
+    }
+
+    @Test
+    fun `PUT proof - 400 on an unparseable date`() {
+        mockMvc.perform(
+            putProof().param("date", "20/11/2026").with(user(assocId.toString()).roles("ASSOCIATION"))
+        ).andExpect(status().isBadRequest)
+        verify(exactly = 0) { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `PUT proof - 422 when the service refuses the reference or the file`() {
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
+            UnprocessableEntityException("File type 'text/plain' is not allowed")
+
+        mockMvc.perform(
+            putProof().file(MockMultipartFile("file", "a.txt", "text/plain", "hello".toByteArray()))
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        ).andExpect(status().isUnprocessableEntity)
+    }
+
+    @Test
+    fun `PUT proof - 404 when the payout is not the association's`() {
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws NotFoundException("Payout not found")
+
+        mockMvc.perform(putProof().param("reference", "FAC-1").with(user(assocId.toString()).roles("ASSOCIATION")))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `PUT proof - 409 when the payout is not CONFIRMED`() {
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws ConflictException("PENDING")
+
+        mockMvc.perform(putProof().param("reference", "FAC-1").with(user(assocId.toString()).roles("ASSOCIATION")))
+            .andExpect(status().isConflict)
+    }
+
+    @Test
+    fun `GET proof file - streams the file as a UTF-8 attachment`() {
+        val bytes = "%PDF-1.4 test".toByteArray()
+        every { payoutProofService.downloadFile(campaignId, payoutId, assocId) } returns
+            PayoutProofFile("facture œuvre.pdf", "application/pdf", bytes)
+
+        mockMvc.perform(get("$proofUrl/file").with(user(assocId.toString()).roles("ASSOCIATION")))
+            .andExpect(status().isOk)
+            .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
+            .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, startsWith("attachment;")))
+            .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("filename*=UTF-8''facture%20%C5%93uvre.pdf")))
+            .andExpect(content().bytes(bytes))
+    }
+
+    @Test
+    fun `GET proof file - 404 when there is no proof file`() {
+        every { payoutProofService.downloadFile(any(), any(), any()) } throws NotFoundException("No proof file")
+
+        mockMvc.perform(get("$proofUrl/file").with(user(assocId.toString()).roles("ASSOCIATION")))
+            .andExpect(status().isNotFound)
     }
 }

@@ -5,8 +5,10 @@ import org.commonlink.entity.Payout
 import org.commonlink.entity.PayoutErrorCode
 import org.commonlink.entity.PayoutKind
 import org.commonlink.entity.PayoutStatus
+import org.commonlink.repository.PayoutProofSummary
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -27,6 +29,9 @@ import java.util.UUID
  * @param createdAt When the payout was created.
  * @param confirmedAt When the payout was confirmed; null if still PENDING.
  * @param onchainJobId UUID of the on-chain job enqueued on confirmation; null until confirmed.
+ * @param proof Proof (« justificatif ») entered by the association, or null when there is none. Only a CONFIRMED
+ *   payout can carry one; filled by list/get/proof endpoints, null on create/confirm/cancel (a payout that is not
+ *   CONFIRMED yet cannot have one).
  */
 data class PayoutDto(
     val id: UUID,
@@ -71,9 +76,39 @@ data class PayoutDto(
      * appears when Bridge reports the transaction, so a payout that never reached a bank has none.
      */
     val bridgePaymentTransactionId: String? = null,
+    val proof: PayoutProofDto? = null,
 )
 
-fun Payout.toDto() = PayoutDto(
+/**
+ * Proof (« justificatif ») of a payout as shown to the association, without the file itself (downloaded separately).
+ *
+ * @param date Date of the proof document, if entered.
+ * @param reference Reference of the proof document (e.g. invoice number), if entered.
+ * @param fileName Name of the stored file, or null when the proof has no file.
+ * @param hasFile Whether a file can be downloaded (`GET …/proof/file`).
+ */
+data class PayoutProofDto(
+    val date: LocalDate?,
+    val reference: String?,
+    val fileName: String?,
+    val hasFile: Boolean,
+)
+
+/** Maps the file-less projection of a proof to its DTO. */
+fun PayoutProofSummary.toDto() = PayoutProofDto(
+    date = proofDate,
+    reference = reference,
+    fileName = fileName,
+    hasFile = fileName != null,
+)
+
+/**
+ * Maps a payout to its DTO.
+ *
+ * @param proof The payout's proof, looked up by the caller in one batch query (null when it has none, or when the
+ *   caller knows none can exist).
+ */
+fun Payout.toDto(proof: PayoutProofDto? = null) = PayoutDto(
     id = id,
     campaignId = campaign.id!!,
     payeeId = payee.id!!,
@@ -93,4 +128,5 @@ fun Payout.toDto() = PayoutDto(
     bridgeLastErrorCode = bridgeLastErrorCode,
     bridgeCheckoutUrl = bridgeCheckoutUrl,
     bridgePaymentTransactionId = bridgePaymentTransactionId,
+    proof = proof,
 )

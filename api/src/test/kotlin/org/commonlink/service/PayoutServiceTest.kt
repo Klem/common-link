@@ -7,6 +7,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
 import org.commonlink.dto.CreatePayoutRequest
+import org.commonlink.dto.PayoutProofDto
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.BridgePaymentStatus
 import org.commonlink.exception.BadGatewayException
@@ -34,7 +35,10 @@ import org.commonlink.repository.PayeeRepository
 import org.commonlink.repository.PayoutRepository
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
 import org.springframework.mock.env.MockEnvironment
+import java.time.LocalDate
 import java.math.BigDecimal
 import java.util.Optional
 import java.util.UUID
@@ -49,18 +53,19 @@ class PayoutServiceTest {
     private val donationRepository            = mockk<DonationRepository>()
     private val confirmer                     = mockk<PayoutConfirmer>()
     private val bridgeInitiation              = mockk<BridgePaymentInitiationService>()
+    private val payoutProofService            = mockk<PayoutProofService>()
 
     private val service = PayoutService(
         payoutRepository, campaignRepository, associationProfileRepository,
         payeeRepository, payeeIbanRepository, donationRepository, confirmer,
-        bridgeInitiation, FRONTEND_URL, MockEnvironment()
+        bridgeInitiation, payoutProofService, FRONTEND_URL, MockEnvironment()
     )
 
     /** Same service under the prod profile, where a simulated payout must not be offered. */
     private val prodService = PayoutService(
         payoutRepository, campaignRepository, associationProfileRepository,
         payeeRepository, payeeIbanRepository, donationRepository, confirmer,
-        bridgeInitiation, FRONTEND_URL, MockEnvironment().apply { setActiveProfiles("prod") }
+        bridgeInitiation, payoutProofService, FRONTEND_URL, MockEnvironment().apply { setActiveProfiles("prod") }
     )
 
     private val userId     = UUID.randomUUID()   // JWT subject (User.id)
@@ -713,5 +718,36 @@ class PayoutServiceTest {
     fun `computeAvailableBalance - available donations minus confirmed and pending payouts`() {
         stubBalance(confirmed = "300", pending = "200", raised = "1000")
         assertThat(service.computeAvailableBalance(campaignId)).isEqualByComparingTo("500")
+    }
+
+    // ── EXP-2: proofs attached to listed payouts ────────────────────────────
+
+    @Test
+    fun `list - attaches each payout's proof from one batch lookup`() {
+        val proven = Payout(campaign = campaign, payee = payee, payeeIbanId = ibanId, payeeIbanValue = payeeIban.iban,
+            amount = BigDecimal("80"), kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat fournitures",
+            status = PayoutStatus.CONFIRMED)
+        val proof = PayoutProofDto(LocalDate.of(2026, 11, 20), "FAC-42", "facture.pdf", hasFile = true)
+        val pageable = PageRequest.of(0, 20)
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
+        every { payoutRepository.findByCampaignIdOrderByCreatedAtDesc(campaignId, pageable) } returns
+            PageImpl(listOf(proven, pendingPayout), pageable, 2)
+        every { payoutProofService.proofsByPayoutId(listOf(proven.id, pendingPayout.id)) } returns mapOf(proven.id to proof)
+
+        val result = service.list(campaignId, userId, pageable).content
+
+        assertThat(result.map { it.proof }).containsExactly(proof, null)
+        verify(exactly = 1) { payoutProofService.proofsByPayoutId(any()) }
+    }
+
+    @Test
+    fun `get - attaches the payout's proof`() {
+        val proof = PayoutProofDto(null, "FAC-42", null, hasFile = false)
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, pendingPayout.id, assocId) } returns pendingPayout
+        every { payoutProofService.proofOf(pendingPayout.id) } returns proof
+
+        assertThat(service.get(campaignId, pendingPayout.id, userId).proof).isEqualTo(proof)
     }
 }
