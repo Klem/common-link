@@ -3768,3 +3768,9 @@ tr:hover .acx-clip.add{opacity:.7}
 .cm-table .acx-cell-md{font-size:13px}
 .frow.acx-dates{margin-top:10px;gap:12px}
 .acx-sx-cols{font-size:12px;color:var(--slate-lavender)}
+/* EXP-8: the mock-up relies on the browser button look for ‹ › (Tailwind preflight resets it): pointer + dimmed disabled state */
+.acx-nav-btn{padding:2px 6px;cursor:pointer}
+.acx-nav-btn:disabled{opacity:.35;cursor:not-allowed}
+/* EXP-8: balance colour of the chart totals (mock-up sets style.color inline) */
+.acx-total-v.acx-total-pos{color:var(--teal-dark)}
+.acx-total-v.acx-total-neg{color:var(--warm-coral)}

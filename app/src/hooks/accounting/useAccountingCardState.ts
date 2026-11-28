@@ -1,0 +1,66 @@
+'use client';
+
+import { useCallback, useMemo, useState } from 'react';
+import { chartWindow, parisToday, type ChartWindow } from '@/lib/accountingChart';
+import { ChartScale } from '@/types/accounting';
+
+/** Tab of the « Recettes et dépenses » card. */
+export const AccountingCardTab = {
+  CHART: 'chart',
+  DATA: 'data',
+} as const;
+export type AccountingCardTab = (typeof AccountingCardTab)[keyof typeof AccountingCardTab];
+
+/** State of the « Recettes et dépenses » card, shared by its Graphique (EXP-8) and Données (EXP-9) tabs. */
+export interface AccountingCardState {
+  tab: AccountingCardTab;
+  setTab: (tab: AccountingCardTab) => void;
+  /** Selected campaign, null for « Toutes les campagnes ». */
+  campaignId: string | null;
+  /** Changes the campaign; the window offset is kept (mock-up `f-camp`). */
+  setCampaignId: (campaignId: string | null) => void;
+  scale: ChartScale;
+  /** Changes the scale and goes back to the current period (mock-up `f-scale`). */
+  setScale: (scale: ChartScale) => void;
+  /** Periods before the current one (0 = current week / month / year, -1 = previous one…). */
+  offset: number;
+  /** ‹ : one period back. */
+  goBack: () => void;
+  /** › : one period forward (callers disable it on the current period). */
+  goForward: () => void;
+  /** « Ce mois-ci / Cette semaine / Cette année » link. */
+  goToCurrent: () => void;
+  /** Europe/Paris day the card was opened on. */
+  today: string;
+  /** Inclusive window of the current scale and offset: the `from` / `to` sent by both tabs. */
+  window: ChartWindow;
+}
+
+/**
+ * State of the « Recettes et dépenses » card: tab, campaign, scale (month by default) and offset of the window.
+ * Lifted in the card so that the Données tab (EXP-9) filters on the same campaign and window as the chart.
+ *
+ * @param initialToday Europe/Paris day to start from (defaults to {@link parisToday}; tests may inject it).
+ * @returns the state, its setters and the derived window.
+ */
+export function useAccountingCardState(initialToday?: string): AccountingCardState {
+  const [today] = useState(() => initialToday ?? parisToday());
+  const [tab, setTab] = useState<AccountingCardTab>(AccountingCardTab.CHART);
+  const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [scale, setScaleState] = useState<ChartScale>(ChartScale.MONTH);
+  const [offset, setOffset] = useState(0);
+
+  const setScale = useCallback((next: ChartScale) => {
+    setScaleState(next);
+    setOffset(0);
+  }, []);
+  const goBack = useCallback(() => setOffset((o) => o - 1), []);
+  const goForward = useCallback(() => setOffset((o) => Math.min(0, o + 1)), []);
+  const goToCurrent = useCallback(() => setOffset(0), []);
+
+  const window = useMemo(() => chartWindow(scale, offset, today), [scale, offset, today]);
+
+  return {
+    tab, setTab, campaignId, setCampaignId, scale, setScale, offset, goBack, goForward, goToCurrent, today, window,
+  };
+}

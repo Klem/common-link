@@ -1340,6 +1340,57 @@
       "accounting": {
         "page": {
           "subtitle": "Receipts and expenses of all your campaigns, ready for your treasurer."
+        },
+        "card": {
+          "title": "Receipts and expenses",
+          "tabs": {
+            "chart": "Chart",
+            "data": "Data"
+          },
+          "campaign": {
+            "label": "Campaign",
+            "all": "All campaigns"
+          },
+          "scale": {
+            "label": "Scale",
+            "week": "Week",
+            "month": "Month",
+            "year": "Year"
+          },
+          "nav": {
+            "previous": "Previous period",
+            "next": "Next period",
+            "current": {
+              "week": "This week",
+              "month": "This month",
+              "year": "This year"
+            },
+            "label": {
+              "weekSameMonth": "{startDay} – {endDay} {endMonth} {year}",
+              "weekTwoMonths": "{startDay} {startMonth} – {endDay} {endMonth} {year}",
+              "month": "{month} {year}",
+              "year": "{year}"
+            }
+          },
+          "chart": {
+            "receipts": "Receipts",
+            "expenses": "Expenses",
+            "balance": "Balance",
+            "ariaPerDay": "Receipts and expenses, per day",
+            "ariaPerMonth": "Receipts and expenses, per month",
+            "barIn": "{period} — receipts: {amount}",
+            "barOut": "{period} — expenses: {amount}",
+            "hint": "Hover over a bar for the exact amount · The line-by-line detail is in the <link>Data</link> tab"
+          },
+          "states": {
+            "loadError": "Your operations could not be loaded.",
+            "retry": "Retry",
+            "noOperationTitle": "No operation yet",
+            "noOperationText": "As soon as you receive your first donation or settle your first payment, you will see it here.",
+            "emptyPeriodTitle": "No operation in this period",
+            "emptyPeriodWider": "Try a wider scale or another period.",
+            "emptyPeriodOther": "Pick another campaign or period."
+          }
         }
       }
     },

@@ -145,4 +145,19 @@ describe('accounting read hooks', () => {
 
     await waitFor(() => expect(result.current.error).toBe('common.errors.serverError'));
   });
+
+  it('useAccountingChart loads nothing while disabled, then loads once enabled', async () => {
+    mockChart.mockResolvedValue({ bars: [] });
+
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useAccountingChart(null, ChartScale.MONTH, '2026-11-01', '2026-11-30', enabled),
+      { initialProps: { enabled: false } },
+    );
+    expect(result.current.isLoading).toBe(false);
+    expect(mockChart).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.data).toEqual({ bars: [] }));
+    expect(mockChart).toHaveBeenCalledTimes(1);
+  });
 });

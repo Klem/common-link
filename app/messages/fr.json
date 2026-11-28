@@ -1340,6 +1340,57 @@
       "accounting": {
         "page": {
           "subtitle": "Les recettes et dépenses de toutes vos campagnes, prêtes pour votre trésorier."
+        },
+        "card": {
+          "title": "Recettes et dépenses",
+          "tabs": {
+            "chart": "Graphique",
+            "data": "Données"
+          },
+          "campaign": {
+            "label": "Campagne",
+            "all": "Toutes les campagnes"
+          },
+          "scale": {
+            "label": "Échelle",
+            "week": "Semaine",
+            "month": "Mois",
+            "year": "Année"
+          },
+          "nav": {
+            "previous": "Période précédente",
+            "next": "Période suivante",
+            "current": {
+              "week": "Cette semaine",
+              "month": "Ce mois-ci",
+              "year": "Cette année"
+            },
+            "label": {
+              "weekSameMonth": "{startDay} – {endDay} {endMonth} {year}",
+              "weekTwoMonths": "{startDay} {startMonth} – {endDay} {endMonth} {year}",
+              "month": "{month} {year}",
+              "year": "{year}"
+            }
+          },
+          "chart": {
+            "receipts": "Recettes",
+            "expenses": "Dépenses",
+            "balance": "Solde",
+            "ariaPerDay": "Recettes et dépenses, par jour",
+            "ariaPerMonth": "Recettes et dépenses, par mois",
+            "barIn": "{period} — recettes : {amount}",
+            "barOut": "{period} — dépenses : {amount}",
+            "hint": "Survolez une barre pour le montant exact · Le détail ligne par ligne est dans l’onglet <link>Données</link>"
+          },
+          "states": {
+            "loadError": "Impossible de charger vos opérations.",
+            "retry": "Réessayer",
+            "noOperationTitle": "Pas encore d’opération",
+            "noOperationText": "Dès votre premier don reçu ou paiement réglé, vous le verrez ici.",
+            "emptyPeriodTitle": "Aucune opération sur cette période",
+            "emptyPeriodWider": "Essayez une échelle plus large ou une autre période.",
+            "emptyPeriodOther": "Changez de campagne ou de période."
+          }
         }
       }
     },
