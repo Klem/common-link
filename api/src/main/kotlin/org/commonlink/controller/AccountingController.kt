@@ -40,7 +40,7 @@ import java.util.UUID
  */
 @RestController
 @RequestMapping("/api/association/accounting")
-@Tag(name = "Association · Accounting", description = "Accounting page: operations, summary and chart")
+@Tag(name = "Association · Accounting", description = "Accounting page: operations, summary, chart and custom export formats")
 class AccountingController(
     private val accountingService: AccountingOperationService,
 ) {

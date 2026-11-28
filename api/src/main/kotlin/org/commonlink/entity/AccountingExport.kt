@@ -12,7 +12,10 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-/** File type of an export format; values mirror the `accounting_exports_file_type_check` constraint (V104). */
+/**
+ * File type of an export format; values mirror the `accounting_exports_file_type_check` (V104) and
+ * `accounting_export_profiles_file_type_check` (V105) constraints: a new value needs both.
+ */
 enum class ExportFileType { XLSX, CSV, TSV }
 
 /**

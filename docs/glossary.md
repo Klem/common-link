@@ -323,7 +323,7 @@ One of the three login methods. Users register with an email and a password (min
 `functional` `security`
 
 ### Export profile (Format d'export personnalisé)
-A custom export format saved by an association: a name (unique per association, case-insensitive), a file type (Excel, CSV with `;` or `,` separator, TSV) and an ordered list of columns, each mapping one exportable field (date, income or expense, signed amount, income amount, expense amount, label, donor or payee, campaign, category, ledger code, proof reference, operation number) to a header the association names. Deleting a profile never alters past exports. The association's default format (BasiCompta or one of its profiles) is remembered in the browser only.
+A custom export format saved by an association: a name (at most 100 characters, unique per association, case-insensitive), a file type (Excel, CSV with a required `;` or `,` separator, TSV) and an ordered list of at least one column, each mapping one exportable field, at most once (date, income or expense, signed amount, income amount, expense amount, label, donor or payee, tax receipt number, campaign, category, ledger code, ledger account label, proof reference, operation number) to a header the association names (at most 100 characters, unique case-insensitively). Deleting a profile never alters past exports. The association's default format (BasiCompta or one of its profiles) is remembered in the browser only.
 `functional`
 
 ---

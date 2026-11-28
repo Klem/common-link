@@ -370,6 +370,18 @@ class GlobalExceptionHandler(
     }
 
     /**
+     * Handles [ExportProfileInvalidException] with its `code` property (HTTP 422), so the format editor shows the
+     * message of the rule that failed. Logged at DEBUG like [handleUnprocessableEntity]: a user mistake.
+     */
+    @ExceptionHandler(ExportProfileInvalidException::class)
+    fun handleExportProfileInvalid(ex: ExportProfileInvalidException, request: HttpServletRequest?): ResponseEntity<ProblemDetail> {
+        appLogger.debug("Export profile refused on {}: {}", path(request), ex.code)
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.message ?: ex.code.name)
+        problem.setProperty("code", ex.code.name)
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(problem)
+    }
+
+    /**
      * Handles [MolliePaymentException] when the Mollie payment gateway is unreachable or returns an error (HTTP 502).
      *
      * Alerted: this is the donation path failing. Every occurrence is a donor who tried to give and
