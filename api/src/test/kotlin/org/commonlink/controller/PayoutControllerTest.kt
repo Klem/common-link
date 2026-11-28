@@ -57,7 +57,8 @@ class PayoutControllerTest {
     private val sampleDto = PayoutDto(
         id = payoutId, campaignId = campaignId, payeeId = payeeId, payeeName = "École Kaolack",
         payeeIbanId = ibanId, ibanValue = "FR7630006000011234567890189",
-        amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "60-mat",
+        amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "606-mat",
+        publicRef = UUID.fromString("9b2c4f1e-0000-4000-8000-000000000001"),
         label = "Achat matériel pédagogique", status = PayoutStatus.PENDING,
         createdAt = Instant.now(), confirmedAt = null, onchainJobId = null,
     )
@@ -66,7 +67,7 @@ class PayoutControllerTest {
     fun `POST create returns 201`() {
         every { payoutService.create(any(), any(), any()) } returns sampleDto
 
-        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"60-mat","label":"Achat matériel pédagogique"}"""
+        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"606-mat","label":"Achat matériel pédagogique"}"""
         mockMvc.perform(
             post("/api/campaigns/$campaignId/payments")
                 .with(user(assocId.toString()).roles("ASSOCIATION"))
@@ -80,7 +81,7 @@ class PayoutControllerTest {
 
     @Test
     fun `POST create returns 422 when label is too short`() {
-        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"60-mat","label":"ab"}"""
+        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"606-mat","label":"ab"}"""
         mockMvc.perform(
             post("/api/campaigns/$campaignId/payments")
                 .with(user(assocId.toString()).roles("ASSOCIATION"))
@@ -93,7 +94,7 @@ class PayoutControllerTest {
     fun `POST create returns 404 when campaign not found`() {
         every { payoutService.create(any(), any(), any()) } throws NotFoundException("Campaign not found")
 
-        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"60-mat","label":"Achat matériel pédago"}"""
+        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"606-mat","label":"Achat matériel pédago"}"""
         mockMvc.perform(
             post("/api/campaigns/$campaignId/payments")
                 .with(user(assocId.toString()).roles("ASSOCIATION"))
@@ -219,7 +220,7 @@ class PayoutControllerTest {
         every { payoutService.create(any(), any(), any()) } throws
             FundsNotAvailableException(BigDecimal("42.50"), BigDecimal("371.00"), BigDecimal("40.00"))
 
-        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"60-mat","label":"Achat matériel pédagogique"}"""
+        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"606-mat","label":"Achat matériel pédagogique"}"""
         mockMvc.perform(
             post("/api/campaigns/$campaignId/payments")
                 .with(user(assocId.toString()).roles("ASSOCIATION"))
@@ -238,7 +239,7 @@ class PayoutControllerTest {
         every { payoutService.create(any(), any(), any()) } throws
             ConflictException("Payout blocked: INSUFFICIENT_BALANCE, DESCRIPTION_TOO_SHORT")
 
-        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"60-mat","label":"Achat matériel pédagogique"}"""
+        val body = """{"payeeId":"$payeeId","payeeIbanId":"$ibanId","amount":500.00,"kind":"EXPENSE","typeCode":"606-mat","label":"Achat matériel pédagogique"}"""
         mockMvc.perform(
             post("/api/campaigns/$campaignId/payments")
                 .with(user(assocId.toString()).roles("ASSOCIATION"))

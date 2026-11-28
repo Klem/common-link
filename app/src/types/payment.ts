@@ -109,8 +109,10 @@ export interface PayoutDto {
   ibanValue: string;
   amount: number;
   kind: PayoutKind;
-  /** French plan comptable code, e.g. "60-mat", "64-rem". */
+  /** French plan comptable code, e.g. "606-mat", "641-rem". */
   typeCode: string;
+  /** Opaque public reference (« N° d'opération » of accounting exports); null for older payouts. */
+  publicRef: string | null;
   label: string;
   status: PayoutStatus;
   createdAt: string;

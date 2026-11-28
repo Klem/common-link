@@ -25,8 +25,9 @@ class ReportingController(private val reportingService: ReportingService) {
     @Operation(
         summary = "Get budget variance",
         description = "Returns planned vs actual budget variance for each section of a campaign. " +
-            "Charges: CONFIRMED payouts grouped by typeCode prefix. " +
-            "Produits: confirmed donations grouped by typeCode.",
+            "Charges: CONFIRMED payouts; produits: confirmed donations. An operation counts under the section " +
+            "whose code its account (typeCode before '-') starts with, the longest code winning " +
+            "(payout 606-mat -> section 60; donation 7541 -> section 75 or 754).",
     )
     @ApiResponses(
         ApiResponse(

@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.commonlink.dto.BudgetVarianceDto
 import org.commonlink.dto.CampaignStoryDto
+import org.commonlink.dto.SectionVarianceDto
 import org.commonlink.dto.TotalsVarianceDto
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AuthProvider
@@ -86,12 +87,21 @@ class DonorCampaignReportServiceTest {
         every { campaignMilestoneRepository.findAllByCampaignIdOrderBySortOrder(campaignId) } returns emptyList()
         val payout = Payout(
             campaign = campaign, payee = payee, payeeIbanId = UUID.randomUUID(), payeeIbanValue = "FR7630006000011234567890189",
-            amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "60-mat", label = "Achat matériel",
+            amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat matériel",
             status = PayoutStatus.CONFIRMED, confirmedAt = Instant.parse("2026-02-01T00:00:00Z"),
         )
-        every { payoutRepository.findByCampaignIdAndStatusOrderByConfirmedAtAscIdAsc(campaignId, PayoutStatus.CONFIRMED) } returns listOf(payout)
+        // No budget section starts "64": listed under its bare account.
+        val salary = Payout(
+            campaign = campaign, payee = payee, payeeIbanId = UUID.randomUUID(), payeeIbanValue = "FR7630006000011234567890189",
+            amount = BigDecimal("300"), kind = PayoutKind.REMUNERATION, typeCode = "641-rem", label = "Salaire",
+            status = PayoutStatus.CONFIRMED, confirmedAt = Instant.parse("2026-02-02T00:00:00Z"),
+        )
+        every { payoutRepository.findByCampaignIdAndStatusOrderByConfirmedAtAscIdAsc(campaignId, PayoutStatus.CONFIRMED) } returns listOf(payout, salary)
         every { donationRepository.sumConfirmedAmountByDonorIdAndCampaignId(donorId, campaignId) } returns BigDecimal("150")
-        every { reportingService.getVarianceForDonor(campaignId, donorId) } returns emptyVariance
+        val variance = emptyVariance.copy(
+            charges = listOf(SectionVarianceDto("60", "Achats", BigDecimal("1000"), BigDecimal("500"), BigDecimal("-500"))),
+        )
+        every { reportingService.getVarianceForDonor(campaignId, donorId) } returns variance
         every { campaignStoryService.getPublishedStory(campaignId) } returns null
 
         val report = service.getReport(userId, campaignId)
@@ -100,10 +110,12 @@ class DonorCampaignReportServiceTest {
         assertThat(report.campaignName).isEqualTo("Camp")
         assertThat(report.associationName).isEqualTo("Asso")
         assertThat(report.donorContribution).isEqualByComparingTo("150")
-        assertThat(report.confirmedPayouts).hasSize(1)
+        assertThat(report.confirmedPayouts).hasSize(2)
         assertThat(report.confirmedPayouts[0].payeeName).isEqualTo("Fournisseur")
+        // Same attachment rule as the variance: 606 is counted, and listed, under section 60.
         assertThat(report.confirmedPayouts[0].sectionCode).isEqualTo("60")
-        assertThat(report.variance).isSameAs(emptyVariance)
+        assertThat(report.confirmedPayouts[1].sectionCode).isEqualTo("641")
+        assertThat(report.variance).isSameAs(variance)
         assertThat(report.registryBannerText).isEqualTo(REGISTRY_BANNER_TEXT)
     }
 

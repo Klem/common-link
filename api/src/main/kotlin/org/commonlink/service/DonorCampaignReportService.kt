@@ -52,6 +52,9 @@ class DonorCampaignReportService(
         val campaign = campaignRepository.findById(campaignId)
             .orElseThrow { NotFoundException("Campaign not found: $campaignId") }
 
+        val variance = reportingService.getVarianceForDonor(campaignId, donorId)
+        // Same attachment rule as the variance itself, so each payout is listed under the section it is counted in.
+        val chargeSectionCodes = variance.charges.map { it.sectionCode }
         val confirmedPayouts = payoutRepository
             .findByCampaignIdAndStatusOrderByConfirmedAtAscIdAsc(campaignId, PayoutStatus.CONFIRMED)
             .map {
@@ -61,7 +64,8 @@ class DonorCampaignReportService(
                     amount = it.amount,
                     payeeName = it.payee.name,
                     confirmedAt = it.confirmedAt!!,
-                    sectionCode = it.typeCode.substringBefore('-'),
+                    sectionCode = BudgetSectionMatcher.sectionFor(it.typeCode, chargeSectionCodes)
+                        ?: BudgetSectionMatcher.accountOf(it.typeCode),
                 )
             }
 
@@ -78,7 +82,7 @@ class DonorCampaignReportService(
                 .sumConfirmedAmountByDonorIdAndCampaignId(donorId, campaignId) ?: BigDecimal.ZERO,
             milestones = campaignMilestoneRepository.findAllByCampaignIdOrderBySortOrder(campaignId).map { it.toDto() },
             confirmedPayouts = confirmedPayouts,
-            variance = reportingService.getVarianceForDonor(campaignId, donorId),
+            variance = variance,
             registryBannerText = REGISTRY_BANNER_TEXT,
             story = campaignStoryService.getPublishedStory(campaignId),
         )

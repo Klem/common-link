@@ -1793,15 +1793,16 @@
           "PENDING": "Pending"
         },
         "typeCodes": {
-          "60-mat": "60 · Materials / supplies",
-          "60-svc": "60 · Services",
-          "61-ent": "61 · Maintenance",
-          "61-loc": "61 · Rental",
-          "62-pub": "62 · Communication",
-          "62-tra": "62 · Transport",
-          "64-rem": "64 · Remuneration",
-          "64-soc": "64 · Social charges",
-          "65-ges": "65 · Management fees",
+          "604-svc": "604 · Services",
+          "606-mat": "606 · Materials / supplies",
+          "613-loc": "613 · Rental",
+          "615-ent": "615 · Maintenance",
+          "623-pub": "623 · Communication",
+          "624-tma": "624 · Equipment transport",
+          "625-dep": "625 · Travel",
+          "628-ges": "628 · Management fees",
+          "641-rem": "641 · Remuneration",
+          "645-soc": "645 · Social charges",
           "custom": "Other (specify)"
         },
         "typeGroups": {

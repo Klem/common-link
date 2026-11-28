@@ -77,7 +77,7 @@ class PayoutConfirmerTest {
         bridgeStatus: BridgePaymentStatus? = null,
     ) = Payout(
         campaign = campaign, payee = payee, payeeIbanId = ibanId, payeeIbanValue = verifiedIban.iban,
-        amount = BigDecimal(amount), kind = PayoutKind.EXPENSE, typeCode = "60-mat",
+        amount = BigDecimal(amount), kind = PayoutKind.EXPENSE, typeCode = "606-mat",
         label = "Achat matériel pédagogique", status = status, bridgeStatus = bridgeStatus,
     )
 

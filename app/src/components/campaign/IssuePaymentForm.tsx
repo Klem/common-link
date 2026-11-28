@@ -42,13 +42,13 @@ interface Props {
   onFundsChanged?: () => void;
 }
 
-const REMUNERATION_CODES = new Set(['64-rem', '64-soc']);
+const REMUNERATION_CODES = new Set(['641-rem', '645-soc']);
 
 /** Preset accounting codes, grouped as offered in the type select. Each has a `typeCodes.*` label. */
 const TYPE_CODE_GROUPS = {
-  operational: ['60-mat', '60-svc', '61-loc', '61-ent', '62-tra', '62-pub'],
-  personnel: ['64-rem', '64-soc'],
-  other: ['65-ges'],
+  operational: ['606-mat', '604-svc', '613-loc', '615-ent', '624-tma', '625-dep', '623-pub'],
+  personnel: ['641-rem', '645-soc'],
+  other: ['628-ges'],
 } as const;
 const MIN_LABEL_LENGTH = 16;
 

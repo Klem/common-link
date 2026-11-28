@@ -30,7 +30,7 @@ class CreatePayoutRequestValidationTest {
                 payeeIbanId = UUID.randomUUID(),
                 amount = amount,
                 kind = PayoutKind.EXPENSE,
-                typeCode = "60-mat",
+                typeCode = "606-mat",
                 label = "Achat matériel pédagogique",
             )
         ).map { it.propertyPath.toString() }.toSet()

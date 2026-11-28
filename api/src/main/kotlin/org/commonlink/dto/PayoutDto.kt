@@ -20,7 +20,8 @@ import java.util.UUID
  * @param ibanValue Masked or full IBAN string.
  * @param amount Amount in euros.
  * @param kind High-level category (REMUNERATION or EXPENSE).
- * @param typeCode French plan comptable code, e.g. "60-mat", "64-rem".
+ * @param typeCode French plan comptable code, e.g. "606-mat", "641-rem".
+ * @param publicRef Opaque public reference (« N° d'opération » of accounting exports); null for older payouts.
  * @param label Justification text provided by the association.
  * @param status Current lifecycle status.
  * @param createdAt When the payout was created.
@@ -37,6 +38,7 @@ data class PayoutDto(
     val amount: BigDecimal,
     val kind: PayoutKind,
     val typeCode: String,
+    val publicRef: UUID?,
     val label: String,
     val status: PayoutStatus,
     val createdAt: Instant,
@@ -81,6 +83,7 @@ fun Payout.toDto() = PayoutDto(
     amount = amount,
     kind = kind,
     typeCode = typeCode,
+    publicRef = publicRef,
     label = label,
     status = status,
     createdAt = createdAt,

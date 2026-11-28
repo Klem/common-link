@@ -53,7 +53,7 @@ class DonationAllocationServiceTest {
     private fun payout(amount: String, confirmedAt: Instant, label: String = "Achat matériel"): Payout =
         Payout(
             campaign = campaign, payee = payee, payeeIbanId = UUID.randomUUID(), payeeIbanValue = "FR7630006000011234567890189",
-            amount = BigDecimal(amount), kind = PayoutKind.EXPENSE, typeCode = "60-mat", label = label,
+            amount = BigDecimal(amount), kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = label,
             status = PayoutStatus.CONFIRMED, confirmedAt = confirmedAt,
         )
 

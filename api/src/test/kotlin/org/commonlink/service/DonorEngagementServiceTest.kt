@@ -79,7 +79,7 @@ class DonorEngagementServiceTest {
         payeeIbanValue = "FR7630006000011234567890189",
         amount = java.math.BigDecimal("100.00"),
         kind = PayoutKind.EXPENSE,
-        typeCode = "60-mat",
+        typeCode = "606-mat",
         label = "Achat matériel",
         status = PayoutStatus.CONFIRMED,
     ).also { it.confirmedAt = confirmedAt }

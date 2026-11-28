@@ -93,7 +93,8 @@ const samplePayout: PayoutDto = {
   ibanValue: 'FR76 0000 0000 0000 0000',
   amount: 250,
   kind: 'EXPENSE',
-  typeCode: '60-mat',
+  typeCode: '606-mat',
+  publicRef: '9b2c4f1e-0000-4000-8000-000000000001',
   label: 'Achat fournitures',
   status: 'CONFIRMED',
   createdAt: '2026-06-01T10:00:00Z',
@@ -237,7 +238,7 @@ function fillValidForm(form: ReturnType<typeof issueForm>) {
   // Select payee (auto-fills IBAN since only one VERIFIED)
   fireEvent.change(form.getAllByRole('combobox')[1], { target: { value: 'payee-1' } });
   // Select typeCode
-  fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '60-mat' } });
+  fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '606-mat' } });
   fireEvent.change(form.getByPlaceholderText('0,00'), { target: { value: '100' } });
   fireEvent.change(form.getByPlaceholderText('form.labelPlaceholder'), {
     target: { value: 'Achat de fournitures diverses' },
@@ -378,7 +379,7 @@ describe('CampaignPaymentsTab', () => {
           payeeIbanId: 'iban-1',
           amount: 100,
           kind: 'EXPENSE',
-          typeCode: '60-mat',
+          typeCode: '606-mat',
           label: 'Achat de fournitures diverses',
         }),
       );
@@ -387,13 +388,13 @@ describe('CampaignPaymentsTab', () => {
     await waitFor(() => expect((issueForm().getByPlaceholderText('0,00') as HTMLInputElement).value).toBe(''));
   });
 
-  it('typeCode=64-rem sets kind to REMUNERATION', async () => {
+  it('typeCode=641-rem sets kind to REMUNERATION', async () => {
     setupMocks([samplePayeePerson]);
     render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
     const form = issueForm();
 
     // REMUNERATION typeCodes only list PERSON payees — select type first so the payee list updates
-    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '64-rem' } });
+    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '641-rem' } });
     fireEvent.change(form.getAllByRole('combobox')[1], { target: { value: 'payee-person-1' } });
     fireEvent.change(form.getByPlaceholderText('0,00'), { target: { value: '1000' } });
     fireEvent.change(form.getByPlaceholderText('form.labelPlaceholder'), {
@@ -409,7 +410,7 @@ describe('CampaignPaymentsTab', () => {
 
     await waitFor(() => {
       expect(defaultSubmit).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'REMUNERATION', typeCode: '64-rem' }),
+        expect.objectContaining({ kind: 'REMUNERATION', typeCode: '641-rem' }),
       );
     });
   });
@@ -467,7 +468,7 @@ describe('CampaignPaymentsTab', () => {
     const form = issueForm();
 
     fireEvent.change(form.getAllByRole('combobox')[1], { target: { value: 'payee-1' } });
-    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '60-mat' } });
+    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '606-mat' } });
     fireEvent.change(form.getByPlaceholderText('0,00'), { target: { value: '100' } });
     fireEvent.change(form.getByPlaceholderText('form.labelPlaceholder'), {
       target: { value: 'dfgdfg' },
@@ -500,8 +501,8 @@ describe('CampaignPaymentsTab', () => {
 
     const row = journalRows()[0];
     expect(row.querySelector('.pj-payee')?.textContent).toBe('ACME Corp');
-    expect(row.querySelector('.pj-type')?.textContent).toBe('typeCodes.60-mat');
-    expect(row.querySelector('.pj-code')?.textContent).toBe('60-mat');
+    expect(row.querySelector('.pj-type')?.textContent).toBe('typeCodes.606-mat');
+    expect(row.querySelector('.pj-code')?.textContent).toBe('606-mat');
     // The reference is Bridge's own transaction id — the payout's only identifier that also
     // exists outside CommonLink.
     expect(row.querySelector('.pj-ref')?.textContent).toBe('bridge-tx-1');
@@ -527,11 +528,11 @@ describe('CampaignPaymentsTab', () => {
 
   it('shows the translated label of a preset type code, in journal and breakdown', () => {
     setupMocks();
-    const payout = { ...samplePayout, typeCode: '60-svc' };
+    const payout = { ...samplePayout, typeCode: '604-svc' };
     const { container } = render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [payout] })} />);
 
-    expect(container.querySelector('.pj-type')?.textContent).toBe('typeCodes.60-svc');
-    expect(container.querySelector('.breakdown-label')?.textContent).toBe('typeCodes.60-svc');
+    expect(container.querySelector('.pj-type')?.textContent).toBe('typeCodes.604-svc');
+    expect(container.querySelector('.breakdown-label')?.textContent).toBe('typeCodes.604-svc');
     // Lone category: the donut still draws its ring.
     expect(container.querySelector('path.donut-segment')).not.toBeNull();
   });
@@ -549,18 +550,18 @@ describe('CampaignPaymentsTab', () => {
   it('lists each expense line under the donut, with its settled transactions in an expandable entry', () => {
     setupMocks();
     const payouts = [
-      { ...samplePayout, id: 'a', typeCode: '60-svc', amount: 100, payeeName: 'Alpha' },
-      { ...samplePayout, id: 'b', typeCode: '60-svc', amount: 50, payeeName: 'Beta' },
-      { ...samplePayout, id: 'c', typeCode: '60-mat', amount: 400, payeeName: 'Gamma' },
+      { ...samplePayout, id: 'a', typeCode: '604-svc', amount: 100, payeeName: 'Alpha' },
+      { ...samplePayout, id: 'b', typeCode: '604-svc', amount: 50, payeeName: 'Beta' },
+      { ...samplePayout, id: 'c', typeCode: '606-mat', amount: 400, payeeName: 'Gamma' },
       // Not settled: stays out of the breakdown.
-      { ...inFlightPayout, id: 'd', typeCode: '60-svc', amount: 999, payeeName: 'Delta' },
+      { ...inFlightPayout, id: 'd', typeCode: '604-svc', amount: 999, payeeName: 'Delta' },
     ];
     const { container } = render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
 
     const items = container.querySelectorAll('details.breakdown-item');
     expect(items).toHaveLength(2);
     // Largest line first.
-    expect(items[0].querySelector('.breakdown-label')?.textContent).toBe('typeCodes.60-mat');
+    expect(items[0].querySelector('.breakdown-label')?.textContent).toBe('typeCodes.606-mat');
     expect(items[1].querySelector('.breakdown-count')?.textContent).toBe('breakdown.count:{"count":2}');
     const names = [...items[1].querySelectorAll('.pay-row-name')].map((n) => n.textContent);
     expect(names).toEqual(['Alpha', 'Beta']);
@@ -580,8 +581,8 @@ describe('CampaignPaymentsTab', () => {
   it('keeps a single expense line expanded at a time', () => {
     setupMocks();
     const payouts = [
-      { ...samplePayout, id: 'a', typeCode: '60-svc', amount: 100 },
-      { ...samplePayout, id: 'c', typeCode: '60-mat', amount: 400 },
+      { ...samplePayout, id: 'a', typeCode: '604-svc', amount: 100 },
+      { ...samplePayout, id: 'c', typeCode: '606-mat', amount: 400 },
     ];
     const { container } = render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
     const [first, second] = [...container.querySelectorAll<HTMLDetailsElement>('details.breakdown-item')];
@@ -681,7 +682,7 @@ describe('CampaignPaymentsTab', () => {
     setupMocks();
     const payouts = [
       { ...samplePayout, id: 'a', payeeName: 'Scale That' },
-      { ...samplePayout, id: 'b', payeeName: 'Autre Fournisseur', typeCode: '65-ges' },
+      { ...samplePayout, id: 'b', payeeName: 'Autre Fournisseur', typeCode: '628-ges' },
     ];
     render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
 

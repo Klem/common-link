@@ -43,7 +43,7 @@ const samplePage = {
       ibanValue: 'FR76 0000 0000 0000 0000',
       amount: 250,
       kind: 'EXPENSE',
-      typeCode: '60-mat',
+      typeCode: '606-mat',
       label: 'Achat fournitures',
       status: 'CONFIRMED',
       createdAt: '2026-06-01T10:00:00Z',
@@ -116,7 +116,7 @@ describe('usePayments', () => {
       payeeIbanId: 'iban-1',
       amount: 250,
       kind: 'EXPENSE' as const,
-      typeCode: '60-mat',
+      typeCode: '606-mat',
       label: 'Achat fournitures bureau',
     };
 
@@ -145,7 +145,7 @@ describe('usePayments', () => {
       payeeIbanId: 'iban-1',
       amount: 100,
       kind: 'EXPENSE' as const,
-      typeCode: '60-mat',
+      typeCode: '606-mat',
       label: 'Test label text',
     };
 

@@ -69,7 +69,7 @@ class DonorPayoutBreakdownServiceTest {
     private val payout = Payout(
         campaign = campaign, payee = payee, payeeIbanId = UUID.randomUUID(),
         payeeIbanValue = "FR7630006000011234567890189", amount = BigDecimal("100"), kind = PayoutKind.EXPENSE,
-        typeCode = "60-mat", label = "Achat matériel", status = PayoutStatus.CONFIRMED,
+        typeCode = "606-mat", label = "Achat matériel", status = PayoutStatus.CONFIRMED,
         confirmedAt = Instant.parse("2026-01-10T00:00:00Z"),
     ).setId(payoutId)
 
@@ -195,7 +195,7 @@ class DonorPayoutBreakdownServiceTest {
         val foreignPayout = Payout(
             campaign = otherCampaign, payee = payee, payeeIbanId = UUID.randomUUID(),
             payeeIbanValue = "FR7630006000011234567890189", amount = BigDecimal("50"), kind = PayoutKind.EXPENSE,
-            typeCode = "60-mat", label = "Autre dépense", status = PayoutStatus.CONFIRMED,
+            typeCode = "606-mat", label = "Autre dépense", status = PayoutStatus.CONFIRMED,
             confirmedAt = Instant.parse("2026-01-10T00:00:00Z"),
         ).setId(payoutId)
         every { payoutRepository.findById(payoutId) } returns Optional.of(foreignPayout)

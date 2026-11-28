@@ -1793,15 +1793,16 @@
           "PENDING": "En attente"
         },
         "typeCodes": {
-          "60-mat": "60 · Matières / fournitures",
-          "60-svc": "60 · Prestations de services",
-          "61-ent": "61 · Entretien / réparations",
-          "61-loc": "61 · Location",
-          "62-pub": "62 · Communication",
-          "62-tra": "62 · Transports",
-          "64-rem": "64 · Rémunérations",
-          "64-soc": "64 · Charges sociales",
-          "65-ges": "65 · Frais de gestion",
+          "604-svc": "604 · Prestations de services",
+          "606-mat": "606 · Matières / fournitures",
+          "613-loc": "613 · Location",
+          "615-ent": "615 · Entretien / réparations",
+          "623-pub": "623 · Communication",
+          "624-tma": "624 · Transport de matériel",
+          "625-dep": "625 · Déplacements",
+          "628-ges": "628 · Frais de gestion",
+          "641-rem": "641 · Rémunérations",
+          "645-soc": "645 · Charges sociales",
           "custom": "Autre (préciser)"
         },
         "typeGroups": {

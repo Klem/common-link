@@ -39,7 +39,7 @@ function renderForm(f: CampaignFunds | null, extra: Record<string, unknown> = {}
 function fill(amount: string) {
   const selects = screen.getAllByRole('combobox');
   fireEvent.change(selects[1], { target: { value: 'payee-1' } });
-  fireEvent.change(selects[0], { target: { value: '60-mat' } });
+  fireEvent.change(selects[0], { target: { value: '606-mat' } });
   fireEvent.change(screen.getByPlaceholderText('0,00'), { target: { value: amount } });
   fireEvent.change(screen.getByPlaceholderText('form.labelPlaceholder'), { target: { value: 'Achat de fournitures diverses' } });
 }

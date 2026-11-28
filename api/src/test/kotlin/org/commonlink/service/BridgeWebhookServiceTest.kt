@@ -55,7 +55,7 @@ class BridgeWebhookServiceTest {
     private val payout = Payout(
         campaign = campaign, payee = payee, payeeIbanId = UUID.randomUUID(),
         payeeIbanValue = "FR7630006000011234567890189", amount = BigDecimal("500"),
-        kind = PayoutKind.EXPENSE, typeCode = "60-mat", label = "Achat materiel pedagogique",
+        kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat materiel pedagogique",
         bridgePaymentLinkId = LINK_ID, bridgeStatus = BridgePaymentStatus.CREA,
     )
 

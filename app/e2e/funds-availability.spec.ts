@@ -123,7 +123,7 @@ test.describe('Funds availability (HelloAsso payouts)', () => {
     await expect(page.getByText('Aucun fonds disponible pour un paiement.')).toBeHidden();
 
     const form = page.locator('.pay-form-grid .cm-card').first();
-    await form.getByRole('combobox').nth(0).selectOption('60-mat');
+    await form.getByRole('combobox').nth(0).selectOption('606-mat');
     await form.getByRole('combobox').nth(1).selectOption('payee-1');
     await form.getByPlaceholder('0,00').fill('30');
     await form.locator('textarea').fill('Achat de graines et de terreau');
