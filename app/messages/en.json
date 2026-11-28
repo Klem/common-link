@@ -1336,6 +1336,11 @@
         "conversionRate": "Conversion rate",
         "fundsRaised": "Funds raised",
         "uniqueDonors": "Unique donors"
+      },
+      "accounting": {
+        "page": {
+          "subtitle": "Receipts and expenses of all your campaigns, ready for your treasurer."
+        }
       }
     },
     "campaigns": {
@@ -2357,7 +2362,8 @@
       "overview": "Dashboard",
       "payees": "Beneficiaries",
       "reporting": "Reporting",
-      "settings": "Settings"
+      "settings": "Settings",
+      "accounting": "Accounting"
     },
     "payees": {
       "addPayee": "Add a beneficiary",

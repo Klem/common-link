@@ -134,7 +134,33 @@ export interface PayoutDto {
    * than inventing a reference: a payout that never reached a bank has none to show.
    */
   bridgePaymentTransactionId: string | null;
+  /** Proof (« justificatif ») of a CONFIRMED payout; null when none. */
+  proof: PayoutProofDto | null;
 }
+
+/**
+ * Proof (« justificatif ») attached to a CONFIRMED payout (`PUT …/payments/{id}/proof`, accounting-export EXP-2).
+ * Every part is optional: a proof may carry only a date, only a reference, or only a file.
+ */
+export interface PayoutProofDto {
+  /** Date printed on the proof (ISO `yyyy-MM-dd`), null when not given. */
+  date: string | null;
+  /** Reference of the proof (invoice number…), at most {@link PROOF_REFERENCE_MAX_LENGTH} characters. */
+  reference: string | null;
+  /** Original name of the stored file, null without file. */
+  fileName: string | null;
+  /** Whether a file is stored (downloadable from `GET …/proof/file`). */
+  hasFile: boolean;
+}
+
+/** Maximum length of a proof reference, mirrored from the backend (422 beyond). */
+export const PROOF_REFERENCE_MAX_LENGTH = 100;
+
+/** Maximum size of a proof file in bytes (10 MB), mirrored from the backend (422 or 413 beyond). */
+export const PROOF_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/** Content types accepted for a proof file, mirrored from the backend (PDF, JPEG, PNG). */
+export const PROOF_ACCEPTED_CONTENT_TYPES: readonly string[] = ['application/pdf', 'image/jpeg', 'image/png'];
 
 /** True while the payout's transfer is engaged but not yet settled by the bank. */
 export function isPayoutInFlight(payout: PayoutDto): boolean {

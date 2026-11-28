@@ -1,0 +1,216 @@
+import axios, { type AxiosResponse } from 'axios';
+import api from '@/lib/api';
+import { fileNameFromDisposition } from '@/lib/api/association-documents';
+import type {
+  AccountingChartDto,
+  AccountingChartQuery,
+  AccountingEntriesDto,
+  AccountingEntriesQuery,
+  AccountingExportHistoryDto,
+  AccountingExportPreviewDto,
+  AccountingExportRequest,
+  AccountingSummaryDto,
+  DownloadedFile,
+  ExportedFile,
+  ExportProfileDto,
+  ExportProfileRequest,
+} from '@/types/accounting';
+
+/**
+ * Accounting page (« Comptabilité ») API — accounting-export sprint, endpoints delivered in EXP-3 to EXP-6.
+ * Every call is scoped server-side to the caller's association (a campaign, format or export of another association
+ * answers 404). 422 refusals carry a `code` property: read it with {@link problemCodeOf}.
+ */
+const BASE = '/api/association/accounting';
+const PROFILES = `${BASE}/export-profiles`;
+const EXPORTS = `${BASE}/exports`;
+
+/** Header carrying the id of the export a `POST …/exports` just recorded. */
+export const HEADER_EXPORT_ID = 'x-export-id';
+/** Header carrying the number of operations of an export (total across every part). */
+export const HEADER_OPERATION_COUNT = 'x-operation-count';
+
+/** Drops null, undefined and blank-string values so that axios does not send them as query parameters. */
+function compactParams(params: object): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'string' && value.trim() === '') continue;
+    out[key] = value as string | number | boolean;
+  }
+  return out;
+}
+
+/**
+ * Reads the `code` property of a Problem Detail refusal (422 of the export and format endpoints).
+ *
+ * @param error rejection of an API call of this module.
+ * @return the code, or null when the error carries none (network error, 400, 404…).
+ */
+export function problemCodeOf(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null;
+  const data = error.response?.data as { code?: unknown } | undefined;
+  return typeof data?.code === 'string' ? data.code : null;
+}
+
+/**
+ * Error bodies of `responseType: 'blob'` requests arrive as a Blob: parses a JSON body back into an object so that
+ * {@link problemCodeOf} reads its `code` like for any other call. Leaves any other error untouched.
+ */
+async function parseBlobErrorBody(error: unknown): Promise<never> {
+  if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+    try {
+      error.response.data = JSON.parse(await error.response.data.text());
+    } catch {
+      // Not a JSON body: keep the Blob; the caller only gets the status.
+    }
+  }
+  throw error;
+}
+
+/** Builds the downloaded file of a blob response; `fallbackName` is used when `Content-Disposition` has no name. */
+function toDownloadedFile(response: AxiosResponse<Blob>, fallbackName: string): DownloadedFile {
+  const disposition = String(response.headers?.['content-disposition'] ?? '');
+  return { blob: response.data, fileName: fileNameFromDisposition(disposition) ?? fallbackName };
+}
+
+/** Parses a numeric header, null when absent or not a number. */
+function numberHeader(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Saves a downloaded file in the browser (object URL + `<a download>`; no CSP change needed).
+ *
+ * @param file blob and file name returned by a download function of this module.
+ */
+export function saveDownloadedFile(file: DownloadedFile): void {
+  const url = URL.createObjectURL(file.blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = file.fileName;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+// ── Read side ────────────────────────────────────────────────────────────────
+
+/**
+ * Header of the accounting page: new operations since the last reference export, last reference export, whether
+ * any export exists, total count, oldest day and BasiCompta rows per file.
+ * Calls `GET /api/association/accounting/summary`.
+ */
+export const getAccountingSummary = (): Promise<AccountingSummaryDto> =>
+  api.get<AccountingSummaryDto>(`${BASE}/summary`).then((r) => r.data);
+
+/**
+ * One page of the operations table, filtered (campaign, period, direction, search) and sorted on the whole set
+ * server-side, then sliced by offset / limit. 422 when offset < 0, limit outside 1..100, from after to or q longer
+ * than 200 characters; 404 for a campaign of another association.
+ * Calls `GET /api/association/accounting/entries`.
+ *
+ * @param query filters, sort and slice; null / blank values are not sent.
+ */
+export const getAccountingEntries = (query: AccountingEntriesQuery): Promise<AccountingEntriesDto> =>
+  api.get<AccountingEntriesDto>(`${BASE}/entries`, { params: compactParams(query) }).then((r) => r.data);
+
+/**
+ * Bars of the accounting chart, one per day (week / month scale) or per month (year scale) of [from, to], zero bars
+ * included. 422 when from is after to or the window exceeds 366 days.
+ * Calls `GET /api/association/accounting/chart`.
+ *
+ * @param query campaign (optional), scale and window.
+ */
+export const getAccountingChart = (query: AccountingChartQuery): Promise<AccountingChartDto> =>
+  api.get<AccountingChartDto>(`${BASE}/chart`, { params: compactParams(query) }).then((r) => r.data);
+
+// ── Custom export formats ────────────────────────────────────────────────────
+
+/**
+ * Custom export formats of the association, sorted by name (case-insensitive).
+ * Calls `GET /api/association/accounting/export-profiles`.
+ */
+export const listExportProfiles = (): Promise<ExportProfileDto[]> =>
+  api.get<ExportProfileDto[]>(PROFILES).then((r) => r.data);
+
+/**
+ * Creates a custom export format. 422 with an `ExportProfileErrorCode` when a rule fails (first failing rule).
+ * Calls `POST /api/association/accounting/export-profiles` (201).
+ *
+ * @param request name, file type, separator (CSV only) and ordered columns.
+ */
+export const createExportProfile = (request: ExportProfileRequest): Promise<ExportProfileDto> =>
+  api.post<ExportProfileDto>(PROFILES, request).then((r) => r.data);
+
+/**
+ * Replaces a custom export format (the name may stay the same: uniqueness excludes the format itself).
+ * Calls `PUT /api/association/accounting/export-profiles/{id}`.
+ *
+ * @param id format id.
+ * @param request the complete new definition.
+ */
+export const updateExportProfile = (id: string, request: ExportProfileRequest): Promise<ExportProfileDto> =>
+  api.put<ExportProfileDto>(`${PROFILES}/${id}`, request).then((r) => r.data);
+
+/**
+ * Deletes a custom export format; the export history keeps the format's name.
+ * Calls `DELETE /api/association/accounting/export-profiles/{id}` (204).
+ *
+ * @param id format id.
+ */
+export const deleteExportProfile = (id: string): Promise<void> =>
+  api.delete(`${PROFILES}/${id}`).then(() => undefined);
+
+// ── Exports ──────────────────────────────────────────────────────────────────
+
+/**
+ * Counter of the export window: operations the settings select and files they produce. May answer 422 with any
+ * `AccountingExportErrorCode` except `EXPORT_NO_OPERATIONS`.
+ * Calls `GET /api/association/accounting/exports/preview`.
+ *
+ * @param request export settings (from / to only matter for CUSTOM).
+ */
+export const previewExport = (request: AccountingExportRequest): Promise<AccountingExportPreviewDto> =>
+  api.get<AccountingExportPreviewDto>(`${EXPORTS}/preview`, { params: compactParams(request) }).then((r) => r.data);
+
+/**
+ * Generates an export, records it in the history and returns its file (xlsx, csv, tsv or zip) with the export id
+ * and operation count read from the `X-Export-Id` / `X-Operation-Count` headers. A 422 body is parsed back from
+ * the blob, so {@link problemCodeOf} returns its `AccountingExportErrorCode`.
+ * Calls `POST /api/association/accounting/exports`.
+ *
+ * @param request export settings.
+ */
+export async function createExport(request: AccountingExportRequest): Promise<ExportedFile> {
+  const response = await api
+    .post<Blob>(EXPORTS, request, { responseType: 'blob' })
+    .catch(parseBlobErrorBody);
+  return {
+    ...toDownloadedFile(response, 'export'),
+    exportId: (response.headers?.[HEADER_EXPORT_ID] as string | undefined) ?? null,
+    operationCount: numberHeader(response.headers?.[HEADER_OPERATION_COUNT]),
+  };
+}
+
+/**
+ * Every past export of the association, newest first, not paginated (sort client-side on the whole list).
+ * Calls `GET /api/association/accounting/exports`.
+ */
+export const listExports = (): Promise<AccountingExportHistoryDto[]> =>
+  api.get<AccountingExportHistoryDto[]>(EXPORTS).then((r) => r.data);
+
+/**
+ * Downloads the stored file of a past export, byte-identical to the original.
+ * Calls `GET /api/association/accounting/exports/{id}/file`.
+ *
+ * @param id export id.
+ * @param fallbackName file name used when the response carries none (e.g. the history row's `fileName`).
+ */
+export async function downloadExportFile(id: string, fallbackName: string): Promise<DownloadedFile> {
+  const response = await api
+    .get<Blob>(`${EXPORTS}/${id}/file`, { responseType: 'blob' })
+    .catch(parseBlobErrorBody);
+  return toDownloadedFile(response, fallbackName);
+}

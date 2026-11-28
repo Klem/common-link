@@ -1336,6 +1336,11 @@
         "conversionRate": "Taux de conversion",
         "fundsRaised": "Fonds collectés",
         "uniqueDonors": "Donateurs uniques"
+      },
+      "accounting": {
+        "page": {
+          "subtitle": "Les recettes et dépenses de toutes vos campagnes, prêtes pour votre trésorier."
+        }
       }
     },
     "campaigns": {
@@ -2357,7 +2362,8 @@
       "overview": "Tableau de bord",
       "payees": "Bénéficiaires",
       "reporting": "Mon reporting",
-      "settings": "Paramètres"
+      "settings": "Paramètres",
+      "accounting": "Comptabilité"
     },
     "payees": {
       "addPayee": "Ajouter un bénéficiaire",

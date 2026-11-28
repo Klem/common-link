@@ -71,6 +71,19 @@ describe('Sidebar', () => {
     expect(screen.queryByText('nav.donations')).not.toBeInTheDocument();
   });
 
+  it('lists Accounting in the Gestion group, right before Beneficiaries, with no badge', () => {
+    render(<Sidebar user={associationUser} currentPath="/dashboard/association/accounting" />);
+    const accounting = screen.getByRole('link', { name: /nav\.accounting/ });
+    expect(accounting).toHaveAttribute('href', '/fr/dashboard/association/accounting');
+    expect(accounting).toHaveClass('active');
+    expect(accounting).toHaveTextContent('📒');
+    expect(accounting.querySelector('.badge-count')).toBeNull();
+
+    const gestion = screen.getByText('nav.group.gestion').nextElementSibling as HTMLElement;
+    const labels = Array.from(gestion.querySelectorAll('a')).map((a) => a.textContent);
+    expect(labels).toEqual(['📒nav.accounting', '👤nav.payees']);
+  });
+
   it('renders snav-label group headers for association', () => {
     render(<Sidebar user={associationUser} currentPath="/dashboard/association" />);
     expect(screen.getByText('nav.group.principal')).toBeInTheDocument();

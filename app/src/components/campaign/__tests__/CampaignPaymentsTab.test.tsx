@@ -104,6 +104,7 @@ const samplePayout: PayoutDto = {
   bridgeLastErrorCode: null,
   bridgeCheckoutUrl: null,
   bridgePaymentTransactionId: 'bridge-tx-1',
+  proof: null,
 };
 
 /** Transfer authorised at the bank but not settled yet — still PENDING for accounting. */

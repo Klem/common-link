@@ -36,6 +36,7 @@ function payout(overrides: Partial<PayoutDto> = {}): PayoutDto {
     bridgeLastErrorCode: null,
     bridgeCheckoutUrl: 'https://pay.bridgeapi.io/link/abc',
     bridgePaymentTransactionId: null,
+    proof: null,
     ...overrides,
   };
 }
