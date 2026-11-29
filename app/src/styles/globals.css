@@ -3780,3 +3780,7 @@ tr:hover .acx-clip.add{opacity:.7}
 .alert.acx-modal-alert{margin-top:16px;padding:10px 14px;font-size:13px}
 /* EXP-9: proof column of the payments journal — never narrower than the journal's 64px resize floor */
 .cm-table.pj-table .pj-th-proof{width:64px}
+/* EXP-10: file badge colours of the format editor (mock-up FILE_TYPES[k].color, set inline there) */
+.acx-fbadge.acx-fbadge-xlsx{background:#1D7A46}
+.acx-fbadge.acx-fbadge-csv{background:#32327D}
+.acx-fbadge.acx-fbadge-tsv{background:#62627D}

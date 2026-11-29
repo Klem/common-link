@@ -440,7 +440,10 @@
     "paymentCancelled": "Paiement annulé : son montant est de nouveau disponible.",
     "paymentCancelError": "Impossible d'annuler ce paiement. Veuillez réessayer.",
     "cashOutConfirmed": "Virement confirmé : les fonds sont disponibles",
-    "proofSaved": "Justificatif enregistré"
+    "proofSaved": "Justificatif enregistré",
+    "exportProfileCreated": "Format « {name} » créé : il vous attend à chaque export.",
+    "exportProfileSaved": "Format « {name} » enregistré.",
+    "exportProfileDeleted": "Format « {name} » supprimé"
   },
   "compliance": {
     "alerts": {
@@ -1450,6 +1453,107 @@
             "notFound": "Paiement introuvable. Rechargez la page.",
             "generic": "Impossible d’enregistrer le justificatif. Réessayez.",
             "download": "Impossible de télécharger le fichier. Réessayez."
+          }
+        },
+        "editor": {
+          "titleCreate": "Créer mon format",
+          "titleEdit": "Modifier « {name} »",
+          "close": "Fermer",
+          "nameLabel": "Nom du format",
+          "startFrom": "Partir de",
+          "modelGroup": "Modèle",
+          "models": {
+            "compta": "Expert-comptable",
+            "simple": "Simple",
+            "full": "Complet"
+          },
+          "file": "Fichier",
+          "fileTypeGroup": "Type de fichier",
+          "fileTypes": {
+            "XLSX": "Excel",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "fileBadges": {
+            "XLSX": "XLS",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "separatorGroup": "Séparateur",
+          "separatorTitle": "Séparateur {separator}",
+          "columnCount": "{count} col.",
+          "dragTitle": "Glisser pour déplacer",
+          "moveLeft": "Déplacer « {header} » à gauche",
+          "moveRight": "Déplacer « {header} » à droite",
+          "headerInput": "Nom de la colonne {letter} ({field})",
+          "removeColumn": "Retirer la colonne {header}",
+          "addInformation": "Ajouter une information",
+          "addColumn": "Ajouter une colonne",
+          "done": "Terminé",
+          "customize": "Personnaliser les colonnes",
+          "delete": "Supprimer ce format",
+          "cancel": "Annuler",
+          "create": "Créer mon format",
+          "save": "Enregistrer",
+          "deleteConfirm": {
+            "title": "Supprimer ce format",
+            "message": "Supprimer le format « {name} » ? Les exports déjà faits restent téléchargeables.",
+            "confirm": "Supprimer"
+          },
+          "fields": {
+            "date": "Date",
+            "kind": "Recette ou dépense",
+            "amount": "Montant (+/−)",
+            "inAmt": "Montant recette",
+            "outAmt": "Montant dépense",
+            "label": "Libellé",
+            "who": "Donateur ou bénéficiaire",
+            "receipt": "N° reçu fiscal",
+            "camp": "Campagne",
+            "cat": "Catégorie",
+            "code": "Compte comptable",
+            "accountLabel": "Libellé du compte",
+            "ref": "Réf. justificatif",
+            "id": "N° d’opération"
+          },
+          "headers": {
+            "date": "Date",
+            "account": "Compte",
+            "accountLabel": "Libellé du compte",
+            "category": "Catégorie",
+            "label": "Libellé",
+            "analytics": "Analytique",
+            "debit": "Débit",
+            "credit": "Crédit",
+            "who": "Donateur ou bénéficiaire",
+            "amount": "Montant"
+          },
+          "fileValues": {
+            "IN": "Recette",
+            "OUT": "Dépense",
+            "donation": "Don"
+          },
+          "sample": {
+            "donor1": "Marie D.",
+            "donor2": "Jean-Pierre L.",
+            "campaign": "Classe verte 2026",
+            "expenseLabel": "Transport aller-retour",
+            "payee": "Autocars Martin",
+            "donationCategory": "Dons",
+            "donationAccountLabel": "Dons manuels",
+            "expenseCategory": "Déplacements",
+            "expenseAccountLabel": "Déplacements, missions et réceptions"
+          },
+          "errors": {
+            "nameRequired": "Donnez un nom à ce format.",
+            "nameTooLong": "Ce nom est trop long : {max} caractères maximum.",
+            "nameTaken": "Un format porte déjà ce nom.",
+            "columnsRequired": "Gardez au moins une colonne.",
+            "headerRequired": "Chaque colonne a besoin d’un nom.",
+            "headerTooLong": "Un nom de colonne est trop long : {max} caractères maximum.",
+            "headerDuplicate": "Deux colonnes portent le même nom.",
+            "generic": "Impossible d’enregistrer ce format. Réessayez.",
+            "deleteFailed": "Impossible de supprimer ce format. Réessayez."
           }
         }
       }

@@ -253,14 +253,17 @@ export interface AccountingEntriesDto {
   counts: AccountingCountsDto;
 }
 
-/** Query of `GET /entries`. `from` and `to` should always be sent (the card's window). */
+/**
+ * Query of `GET /entries`. The Données tab always sends `from` and `to` (the card's window); the format editor's
+ * sample rows omit them to read the latest operations of every date.
+ */
 export interface AccountingEntriesQuery {
   /** One campaign of the association; every campaign when null / absent. */
   campaignId?: string | null;
-  /** First day, inclusive (ISO `yyyy-MM-dd`). */
-  from: string;
-  /** Last day, inclusive (ISO `yyyy-MM-dd`). */
-  to: string;
+  /** First day, inclusive (ISO `yyyy-MM-dd`); no lower bound when absent. */
+  from?: string;
+  /** Last day, inclusive (ISO `yyyy-MM-dd`); no upper bound when absent. */
+  to?: string;
   direction?: DirectionFilter;
   /** Search text, at most {@link ENTRIES_SEARCH_MAX_LENGTH} characters; blank → no search. */
   q?: string;

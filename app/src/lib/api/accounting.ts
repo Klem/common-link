@@ -137,31 +137,34 @@ export const listExportProfiles = (): Promise<ExportProfileDto[]> =>
 
 /**
  * Creates a custom export format. 422 with an `ExportProfileErrorCode` when a rule fails (first failing rule).
+ * Silent (no global error toast): the format editor explains every refusal itself.
  * Calls `POST /api/association/accounting/export-profiles` (201).
  *
  * @param request name, file type, separator (CSV only) and ordered columns.
  */
 export const createExportProfile = (request: ExportProfileRequest): Promise<ExportProfileDto> =>
-  api.post<ExportProfileDto>(PROFILES, request).then((r) => r.data);
+  api.post<ExportProfileDto>(PROFILES, request, { silentErrors: true }).then((r) => r.data);
 
 /**
  * Replaces a custom export format (the name may stay the same: uniqueness excludes the format itself).
+ * Silent, like {@link createExportProfile}.
  * Calls `PUT /api/association/accounting/export-profiles/{id}`.
  *
  * @param id format id.
  * @param request the complete new definition.
  */
 export const updateExportProfile = (id: string, request: ExportProfileRequest): Promise<ExportProfileDto> =>
-  api.put<ExportProfileDto>(`${PROFILES}/${id}`, request).then((r) => r.data);
+  api.put<ExportProfileDto>(`${PROFILES}/${id}`, request, { silentErrors: true }).then((r) => r.data);
 
 /**
- * Deletes a custom export format; the export history keeps the format's name.
+ * Deletes a custom export format; the export history keeps the format's name. Silent, like
+ * {@link createExportProfile}.
  * Calls `DELETE /api/association/accounting/export-profiles/{id}` (204).
  *
  * @param id format id.
  */
 export const deleteExportProfile = (id: string): Promise<void> =>
-  api.delete(`${PROFILES}/${id}`).then(() => undefined);
+  api.delete(`${PROFILES}/${id}`, { silentErrors: true }).then(() => undefined);
 
 // ── Exports ──────────────────────────────────────────────────────────────────
 

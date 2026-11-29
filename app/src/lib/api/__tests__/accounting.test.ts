@@ -2,17 +2,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import {
   createExport,
+  createExportProfile,
+  deleteExportProfile,
   downloadExportFile,
   getAccountingEntries,
   previewExport,
   problemCodeOf,
   saveDownloadedFile,
+  updateExportProfile,
 } from '../accounting';
 import { downloadPaymentProof, savePaymentProof } from '../payment';
 import { AccountingExportErrorCode, ExportOperationType, ExportPeriod } from '@/types/accounting';
 
-const { mockGet, mockPost, mockPut } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPost: vi.fn(), mockPut: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get: mockGet, post: mockPost, put: mockPut } }));
+const { mockGet, mockPost, mockPut, mockDelete } = vi.hoisted(() => ({
+  mockGet: vi.fn(), mockPost: vi.fn(), mockPut: vi.fn(), mockDelete: vi.fn(),
+}));
+vi.mock('@/lib/api', () => ({ default: { get: mockGet, post: mockPost, put: mockPut, delete: mockDelete } }));
 
 /** An axios error as the response interceptor rejects it. */
 function axiosError(status: number, data: unknown): AxiosError {
@@ -34,6 +39,23 @@ describe('accounting API', () => {
     mockGet.mockReset();
     mockPost.mockReset();
     mockPut.mockReset();
+    mockDelete.mockReset();
+  });
+
+  it('sends the custom format calls silently: the format editor explains every refusal itself', async () => {
+    const request = { name: 'Cabinet Morel', fileType: 'CSV' as const, separator: ';' as const, columns: [] };
+    mockPost.mockResolvedValue({ data: { id: 'p1' } });
+    mockPut.mockResolvedValue({ data: { id: 'p1' } });
+    mockDelete.mockResolvedValue({});
+
+    await createExportProfile(request);
+    await updateExportProfile('p1', request);
+    await deleteExportProfile('p1');
+
+    const url = '/api/association/accounting/export-profiles';
+    expect(mockPost).toHaveBeenCalledWith(url, request, { silentErrors: true });
+    expect(mockPut).toHaveBeenCalledWith(`${url}/p1`, request, { silentErrors: true });
+    expect(mockDelete).toHaveBeenCalledWith(`${url}/p1`, { silentErrors: true });
   });
 
   it('sends the entries query without null or blank parameters', async () => {

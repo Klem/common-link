@@ -440,7 +440,10 @@
     "paymentCancelled": "Payout cancelled: its amount is available again.",
     "paymentCancelError": "This payout could not be cancelled. Please try again.",
     "cashOutConfirmed": "Transfer confirmed: the funds are available",
-    "proofSaved": "Proof saved"
+    "proofSaved": "Proof saved",
+    "exportProfileCreated": "Format “{name}” created: it is ready for every export.",
+    "exportProfileSaved": "Format “{name}” saved.",
+    "exportProfileDeleted": "Format “{name}” deleted"
   },
   "compliance": {
     "alerts": {
@@ -1450,6 +1453,107 @@
             "notFound": "Payment not found. Reload the page.",
             "generic": "Could not save the proof. Try again.",
             "download": "Could not download the file. Try again."
+          }
+        },
+        "editor": {
+          "titleCreate": "Create my format",
+          "titleEdit": "Edit “{name}”",
+          "close": "Close",
+          "nameLabel": "Format name",
+          "startFrom": "Start from",
+          "modelGroup": "Model",
+          "models": {
+            "compta": "Accountant",
+            "simple": "Simple",
+            "full": "Complete"
+          },
+          "file": "File",
+          "fileTypeGroup": "File type",
+          "fileTypes": {
+            "XLSX": "Excel",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "fileBadges": {
+            "XLSX": "XLS",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "separatorGroup": "Separator",
+          "separatorTitle": "Separator {separator}",
+          "columnCount": "{count} col.",
+          "dragTitle": "Drag to move",
+          "moveLeft": "Move “{header}” left",
+          "moveRight": "Move “{header}” right",
+          "headerInput": "Name of column {letter} ({field})",
+          "removeColumn": "Remove the column {header}",
+          "addInformation": "Add an information",
+          "addColumn": "Add a column",
+          "done": "Done",
+          "customize": "Customise the columns",
+          "delete": "Delete this format",
+          "cancel": "Cancel",
+          "create": "Create my format",
+          "save": "Save",
+          "deleteConfirm": {
+            "title": "Delete this format",
+            "message": "Delete the format “{name}”? Exports already made stay downloadable.",
+            "confirm": "Delete"
+          },
+          "fields": {
+            "date": "Date",
+            "kind": "Receipt or expense",
+            "amount": "Amount (+/−)",
+            "inAmt": "Receipt amount",
+            "outAmt": "Expense amount",
+            "label": "Label",
+            "who": "Donor or payee",
+            "receipt": "Tax receipt no.",
+            "camp": "Campaign",
+            "cat": "Category",
+            "code": "Ledger account",
+            "accountLabel": "Account label",
+            "ref": "Proof ref.",
+            "id": "Operation no."
+          },
+          "headers": {
+            "date": "Date",
+            "account": "Account",
+            "accountLabel": "Account label",
+            "category": "Category",
+            "label": "Label",
+            "analytics": "Analytical",
+            "debit": "Debit",
+            "credit": "Credit",
+            "who": "Donor or payee",
+            "amount": "Amount"
+          },
+          "fileValues": {
+            "IN": "Recette",
+            "OUT": "Dépense",
+            "donation": "Don"
+          },
+          "sample": {
+            "donor1": "Mary D.",
+            "donor2": "John L.",
+            "campaign": "Green class trip 2026",
+            "expenseLabel": "Return coach trip",
+            "payee": "Martin Coaches",
+            "donationCategory": "Donations",
+            "donationAccountLabel": "Manual donations",
+            "expenseCategory": "Travel",
+            "expenseAccountLabel": "Travel, assignments and receptions"
+          },
+          "errors": {
+            "nameRequired": "Give this format a name.",
+            "nameTooLong": "This name is too long: {max} characters maximum.",
+            "nameTaken": "A format already has this name.",
+            "columnsRequired": "Keep at least one column.",
+            "headerRequired": "Every column needs a name.",
+            "headerTooLong": "A column name is too long: {max} characters maximum.",
+            "headerDuplicate": "Two columns have the same name.",
+            "generic": "Could not save this format. Try again.",
+            "deleteFailed": "Could not delete this format. Try again."
           }
         }
       }
