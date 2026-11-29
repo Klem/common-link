@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import HelloAssoLinkAttemptsDashboard from '../HelloAssoLinkAttemptsDashboard';
 import { getHelloAssoLinkAttemptStats, listHelloAssoLinkAttempts } from '@/lib/api/admin';
-import { HelloAssoLinkOutcome, type HelloAssoLinkAttemptStats } from '@/types/admin';
+import { HelloAssoLinkAttemptSort, HelloAssoLinkOutcome, type HelloAssoLinkAttemptStats } from '@/types/admin';
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -91,6 +91,63 @@ describe('HelloAssoLinkAttemptsDashboard', () => {
     await waitFor(() =>
       expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: null })),
     );
+  });
+
+  it('loads the attempts with no sort (server default, newest first) until a column is chosen', async () => {
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('FOOTBALL CLUB DE MOUGINS');
+
+    const firstCall = vi.mocked(listHelloAssoLinkAttempts).mock.calls[0][0];
+    expect(firstCall).not.toHaveProperty('sort');
+    expect(firstCall).not.toHaveProperty('direction');
+  });
+
+  it('sorts the attempts server-side: header click sends sort + direction and goes back to page 0', async () => {
+    vi.mocked(listHelloAssoLinkAttempts).mockResolvedValue({
+      content: [row], page: 0, size: 20, totalElements: 41, totalPages: 3,
+    });
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('FOOTBALL CLUB DE MOUGINS');
+    fireEvent.click(screen.getByRole('button', { name: 'list.next' }));
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })),
+    );
+
+    const header = screen.getByRole('button', { name: /col\.organizationRna/ });
+    fireEvent.click(header);
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.ORGANIZATION_RNA, direction: 'asc', page: 0 }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /col\.organizationRna/ }));
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.ORGANIZATION_RNA, direction: 'desc', page: 0 }),
+      ),
+    );
+  });
+
+  it('renders the attempts in the order received from the server (no client re-sort)', async () => {
+    vi.mocked(listHelloAssoLinkAttempts).mockResolvedValue({
+      content: [
+        { ...row, id: 'z', associationName: 'ZETA' },
+        { ...row, id: 'a', associationName: 'ALPHA' },
+      ],
+      page: 0, size: 20, totalElements: 2, totalPages: 1,
+    });
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('ZETA');
+
+    fireEvent.click(screen.getByRole('button', { name: /col\.association"/ }));
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.ASSOCIATION, direction: 'asc' }),
+      ),
+    );
+    const names = screen.getAllByText(/^(ZETA|ALPHA)$/).map((el) => el.textContent);
+    expect(names).toEqual(['ZETA', 'ALPHA']);
   });
 
   it('reloads both endpoints over 7 days when that period is chosen', async () => {

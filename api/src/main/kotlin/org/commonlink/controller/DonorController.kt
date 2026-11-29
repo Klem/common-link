@@ -1,6 +1,7 @@
 package org.commonlink.controller
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -22,6 +23,7 @@ import org.commonlink.dto.PageResponse
 import org.commonlink.dto.PayoutFundingBreakdownDto
 import org.commonlink.dto.UpdateDonorProfileRequest
 import org.commonlink.dto.toPageResponse
+import org.commonlink.repository.DonorDonationSort
 import org.commonlink.service.CampaignReportPdfService
 import org.commonlink.service.DonorAssociationService
 import org.commonlink.service.DonorCampaignReportService
@@ -33,6 +35,7 @@ import org.commonlink.service.DonorPayoutBreakdownService
 import org.commonlink.service.DonorReceiptsService
 import org.commonlink.service.DonorRecommendationService
 import org.commonlink.service.DonorService
+import org.springframework.data.domain.Sort
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -101,18 +104,26 @@ class DonorController(
     ): ResponseEntity<DonorProfileDto> =
         ResponseEntity.ok(donorService.updateProfile(UUID.fromString(principal.username), req))
 
+    /**
+     * The authenticated donor's confirmed donations, paged; see [DonorDashboardService.listDonations]. The history is
+     * sorted on the whole filtered set before the page is cut, ties broken by donation id. [sort] and [direction] are
+     * parsed against a whitelist ([DonorDonationSort], asc/desc, case-insensitive): anything else → 400. Defaults: date,
+     * descending (newest first).
+     */
     @GetMapping("/me/donations")
     @Operation(
         summary = "List the donor's donations",
-        description = "Confirmed donations of the authenticated donor, newest first. " +
-            "Both filters are optional: omit them to get the whole history."
+        description = "Confirmed donations of the authenticated donor. " +
+            "Both filters are optional: omit them to get the whole history. Sorted on the whole filtered set " +
+            "before paging, ties broken by donation id: sort = date (default) | project | association " +
+            "(names case-insensitive) | amount; direction = asc | desc (default)."
     )
     @ApiResponses(
         ApiResponse(
             responseCode = "200", description = "Donation page returned",
             content = [Content(schema = Schema(implementation = PageResponse::class))]
         ),
-        ApiResponse(responseCode = "400", description = "Paging or year out of range", content = [Content()]),
+        ApiResponse(responseCode = "400", description = "Paging or year out of range, unknown sort or direction", content = [Content()]),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "404", description = "Donor profile not found", content = [Content()])
     )
@@ -122,10 +133,17 @@ class DonorController(
         @RequestParam(defaultValue = "20") size: Int,
         @RequestParam(required = false) associationId: UUID?,
         @RequestParam(required = false) year: Int?,
+        @Parameter(description = "date | project | association | amount")
+        @RequestParam(defaultValue = "date") sort: String,
+        @Parameter(description = "asc | desc")
+        @RequestParam(defaultValue = "desc") direction: String,
     ): ResponseEntity<PageResponse<DonorDonationDto>> =
         ResponseEntity.ok(
             donorDashboardService
-                .listDonations(UUID.fromString(principal.username), associationId, year, page, size)
+                .listDonations(
+                    UUID.fromString(principal.username), associationId, year,
+                    DonorDonationSort.fromParam(sort), Sort.Direction.fromString(direction.trim()), page, size,
+                )
                 .toPageResponse()
         )
 

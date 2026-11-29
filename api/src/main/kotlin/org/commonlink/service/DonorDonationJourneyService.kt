@@ -6,9 +6,11 @@ import org.commonlink.dto.JourneyStepDto
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.OnchainJobStatus
 import org.commonlink.repository.DonationRepository
+import org.commonlink.repository.DonorDonationSort
 import org.commonlink.repository.OnchainJobRepository
 import org.commonlink.security.DonorReadScope
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -79,7 +81,10 @@ class DonorDonationJourneyService(
      */
     private fun navigationNeighbours(donorId: UUID, donationId: UUID): Pair<UUID?, UUID?> {
         val history = donationRepository
-            .findByDonorIdFiltered(donorId, null, null, PageRequest.of(0, MAX_HISTORY_FOR_NAVIGATION))
+            .findByDonorIdFiltered(
+                donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC,
+                PageRequest.of(0, MAX_HISTORY_FOR_NAVIGATION),
+            )
             .content
         val index = history.indexOfFirst { it.id == donationId }
         if (index < 0) return null to null

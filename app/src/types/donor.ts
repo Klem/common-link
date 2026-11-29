@@ -1,6 +1,7 @@
 import type { Page } from '@/types/payment';
 import type { BudgetVariance } from '@/types/reporting';
 import type { CampaignCause, CampaignStatus, MilestoneDto } from '@/types/campaign';
+import type { SortDirection } from '@/types/donor-campaign';
 
 /**
  * Read model for a donor's profile as returned by `GET`/`PATCH /api/donor/me`.
@@ -120,12 +121,28 @@ export interface DonorAssociationDto {
   campaignName: string | null;
 }
 
+/**
+ * Sortable columns of the donor's donation history — the `sort` values accepted by `GET /api/donor/me/donations`
+ * (server whitelist, any other value → 400). « % utilisé » is computed per page and is not sortable.
+ */
+export const DonorDonationSort = {
+  DATE: 'date',
+  PROJECT: 'project',
+  ASSOCIATION: 'association',
+  AMOUNT: 'amount',
+} as const;
+export type DonorDonationSort = (typeof DonorDonationSort)[keyof typeof DonorDonationSort];
+
 /** Parameters accepted by `GET /api/donor/me/donations`. */
 export interface DonorDonationsQuery {
   page?: number;
   size?: number;
   associationId?: string;
   year?: number;
+  /** Column sorted server-side on the whole filtered history before paging; absent = date, newest first. */
+  sort?: DonorDonationSort;
+  /** Sort direction; absent = descending. */
+  direction?: SortDirection;
 }
 
 export type DonorDonationsPage = Page<DonorDonationDto>;

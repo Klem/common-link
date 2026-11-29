@@ -1,0 +1,84 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { useDonorDonations } from '@/hooks/dashboard/useDonorDonations';
+import { getDonorDonations } from '@/lib/api/donor';
+import { DonorDonationSort } from '@/types/donor';
+import { SortDirection } from '@/types/donor-campaign';
+
+vi.mock('@/lib/api/donor', () => ({
+  getDonorDonations: vi.fn(),
+}));
+
+const emptyPage = {
+  content: [],
+  totalElements: 0,
+  totalPages: 0,
+  number: 0,
+  size: 20,
+  first: true,
+  last: true,
+};
+
+beforeEach(() => {
+  vi.mocked(getDonorDonations).mockReset().mockResolvedValue(emptyPage);
+});
+
+describe('useDonorDonations', () => {
+  it('sends no sort until a column is chosen (server default: newest first)', async () => {
+    const { result } = renderHook(() => useDonorDonations());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(getDonorDonations).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      associationId: undefined,
+      year: undefined,
+      sort: undefined,
+      direction: undefined,
+    });
+    expect(result.current.sort).toBeNull();
+  });
+
+  it('toggleSort asks the server: new column ascending, same column flips, other column back to ascending', async () => {
+    const { result } = renderHook(() => useDonorDonations());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => result.current.toggleSort(DonorDonationSort.AMOUNT));
+    await waitFor(() =>
+      expect(getDonorDonations).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: DonorDonationSort.AMOUNT, direction: SortDirection.ASC, page: 0 }),
+      ),
+    );
+
+    act(() => result.current.toggleSort(DonorDonationSort.AMOUNT));
+    await waitFor(() =>
+      expect(getDonorDonations).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: DonorDonationSort.AMOUNT, direction: SortDirection.DESC }),
+      ),
+    );
+
+    act(() => result.current.toggleSort(DonorDonationSort.PROJECT));
+    await waitFor(() =>
+      expect(getDonorDonations).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: DonorDonationSort.PROJECT, direction: SortDirection.ASC }),
+      ),
+    );
+    expect(result.current.sort).toBe(DonorDonationSort.PROJECT);
+  });
+
+  it('a sort change goes back to page 0, keeping the filters', async () => {
+    const { result } = renderHook(() => useDonorDonations());
+    act(() => result.current.setYear(2025));
+    act(() => result.current.setPage(2));
+    await waitFor(() => expect(getDonorDonations).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+
+    act(() => result.current.toggleSort(DonorDonationSort.DATE));
+
+    expect(result.current.page).toBe(0);
+    await waitFor(() =>
+      expect(getDonorDonations).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 0, year: 2025, sort: DonorDonationSort.DATE, direction: SortDirection.ASC }),
+      ),
+    );
+  });
+});

@@ -29,6 +29,8 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
+import org.commonlink.repository.DonorDonationSort
+import org.springframework.data.domain.Sort
 
 private fun <T> T.setId(id: UUID): T = also {
     it!!.javaClass.getDeclaredField("id").also { f -> f.isAccessible = true }.set(it, id)
@@ -84,7 +86,7 @@ class DonorDonationJourneyServiceTest {
         every { donationAllocationService.allocateCampaign(campaignId) } returns listOf(
             DonationAllocationDto(donationId, usedAmount = BigDecimal("100"), remainingAmount = BigDecimal.ZERO, fundedPayouts = emptyList())
         )
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
 
         val journey = service.getJourney(userId, donationId)
@@ -102,7 +104,7 @@ class DonorDonationJourneyServiceTest {
         val payoutId = UUID.randomUUID()
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { onchainJobRepository.findByCorrelationKey("DONATION:$donationId") } returns null
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
         every { donationAllocationService.allocateCampaign(campaignId) } returns listOf(
             DonationAllocationDto(
@@ -129,7 +131,7 @@ class DonorDonationJourneyServiceTest {
         val d = donation(camp)
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { onchainJobRepository.findByCorrelationKey("DONATION:$donationId") } returns null
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
 
@@ -147,7 +149,7 @@ class DonorDonationJourneyServiceTest {
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { onchainJobRepository.findByCorrelationKey("DONATION:$donationId") } returns null
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
 
         val journey = service.getJourney(userId, donationId)
@@ -161,7 +163,7 @@ class DonorDonationJourneyServiceTest {
         val d = donation(camp)
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
 
         for (status in listOf(OnchainJobStatus.PENDING, OnchainJobStatus.RUNNING, OnchainJobStatus.FAILED)) {
@@ -179,7 +181,7 @@ class DonorDonationJourneyServiceTest {
         val d = donation(camp)
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { onchainJobRepository.findByCorrelationKey("DONATION:$donationId") } returns null
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
 
         every { donationAllocationService.allocateCampaign(campaignId) } returns listOf(
@@ -199,7 +201,7 @@ class DonorDonationJourneyServiceTest {
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { onchainJobRepository.findByCorrelationKey("DONATION:$donationId") } returns null
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d), PageRequest.of(0, 1000), 1)
 
         assertThat(service.getJourney(userId, donationId).steps.first { it.step == JourneyStep.IMPACT_REPORTED }.reached).isFalse()
@@ -214,7 +216,7 @@ class DonorDonationJourneyServiceTest {
         every { onchainJobRepository.findByCorrelationKey(any()) } returns null
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
         // newest first: d is at index 0
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d, older), PageRequest.of(0, 1000), 2)
 
         val journey = service.getJourney(userId, donationId)
@@ -232,7 +234,7 @@ class DonorDonationJourneyServiceTest {
         every { onchainJobRepository.findByCorrelationKey(any()) } returns null
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
         // newest first: newer at index 0, d (tail) at index 1
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(newer, d), PageRequest.of(0, 1000), 2)
 
         val journey = service.getJourney(userId, donationId)
@@ -250,7 +252,7 @@ class DonorDonationJourneyServiceTest {
         every { donationRepository.findById(donationId) } returns Optional.of(d)
         every { onchainJobRepository.findByCorrelationKey(any()) } returns null
         every { donationAllocationService.allocateCampaign(campaignId) } returns noAllocation()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(newest, d, oldest), PageRequest.of(0, 1000), 3)
 
         val journey = service.getJourney(userId, donationId)

@@ -11,11 +11,13 @@ import org.commonlink.entity.DonationReceipt
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.DonationReceiptRepository
 import org.commonlink.repository.DonationRepository
+import org.commonlink.repository.DonorDonationSort
 import org.commonlink.repository.FiscalMandateRepository
 import org.commonlink.security.DonorReadScope
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -49,11 +51,14 @@ class DonorDashboardService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * Returns the donor's confirmed donations, newest first, with both filters optional.
+     * Returns the donor's confirmed donations with both filters optional, sorted on the whole filtered set before
+     * the page is cut (ties broken by donation id; see [DonationRepository.findByDonorIdFiltered]).
      *
      * @param userId UUID of the authenticated user.
      * @param associationId restrict to one association; null keeps them all.
      * @param year restrict to one calendar year; null keeps them all.
+     * @param sort column to sort on; the endpoint's default is [DonorDonationSort.DATE].
+     * @param direction sort direction; the endpoint's default is descending (newest first).
      * @param page zero-based page index; a negative value is rejected.
      * @param size page size, clamped to 1..[MAX_PAGE_SIZE].
      * @return a page of [DonorDonationDto], receipt availability resolved for each row.
@@ -65,6 +70,8 @@ class DonorDashboardService(
         userId: UUID,
         associationId: UUID?,
         year: Int?,
+        sort: DonorDonationSort,
+        direction: Sort.Direction,
         page: Int,
         size: Int,
     ): Page<DonorDonationDto> {
@@ -72,9 +79,9 @@ class DonorDashboardService(
         validatePaging(page, size)
         validateYear(year)
 
-        // The ordering is fixed by the query itself — the Pageable carries page and size only.
+        // Sorted in the query, before paging — the Pageable carries page and size only.
         val donations = donationRepository.findByDonorIdFiltered(
-            donor.id!!, associationId, year, PageRequest.of(page, size.coerceIn(1, MAX_PAGE_SIZE)),
+            donor.id!!, associationId, year, sort, direction, PageRequest.of(page, size.coerceIn(1, MAX_PAGE_SIZE)),
         )
 
         // One receipt lookup for the whole page, not one per row.

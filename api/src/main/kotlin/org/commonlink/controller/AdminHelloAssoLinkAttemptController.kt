@@ -1,6 +1,7 @@
 package org.commonlink.controller
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -9,7 +10,9 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.commonlink.dto.HelloAssoLinkAttemptPageResponse
 import org.commonlink.dto.HelloAssoLinkAttemptStatsResponse
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
+import org.commonlink.repository.HelloAssoLinkAttemptSort
 import org.commonlink.service.HelloAssoLinkAttemptStatsService
+import org.springframework.data.domain.Sort
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -51,12 +54,19 @@ class AdminHelloAssoLinkAttemptController(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: Instant?,
     ): ResponseEntity<HelloAssoLinkAttemptStatsResponse> = ResponseEntity.ok(statsService.stats(from, to))
 
-    /** Attempts of a period, newest first; see [HelloAssoLinkAttemptStatsService.list]. */
+    /**
+     * Attempts of a period, sorted server-side on the whole filtered set before paging (default: newest first); see
+     * [HelloAssoLinkAttemptStatsService.list]. [sort] and [direction] are parsed against a whitelist: any other value
+     * → 400.
+     */
     @GetMapping
     @Operation(
         summary = "List HelloAsso key checks",
-        description = "Attempts over [from, to), newest first, with the association, what HelloAsso returned (name, " +
-            "type, RNA) and CommonLink's RNA at that moment. Optional outcome filter. Page size max " +
+        description = "Attempts over [from, to) with the association, what HelloAsso returned (name, type, RNA) and " +
+            "CommonLink's RNA at that moment. Optional outcome filter. Sorted on the whole filtered set before " +
+            "paging, ties broken by attempt id: sort = date (default) | association | outcome (enum declaration " +
+            "order) | organization | organization_rna | association_rna (text columns case-insensitive, a missing " +
+            "value sorts as empty); direction = asc | desc (default). Page size max " +
             "${HelloAssoLinkAttemptStatsService.MAX_PAGE_SIZE}.",
     )
     @ApiResponses(
@@ -64,6 +74,7 @@ class AdminHelloAssoLinkAttemptController(
             responseCode = "200", description = "Attempts returned",
             content = [Content(schema = Schema(implementation = HelloAssoLinkAttemptPageResponse::class))],
         ),
+        ApiResponse(responseCode = "400", description = "Unknown sort or direction", content = [Content()]),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Insufficient role", content = [Content()]),
         ApiResponse(responseCode = "422", description = "from is not before to, or page/size out of range", content = [Content()]),
@@ -72,8 +83,17 @@ class AdminHelloAssoLinkAttemptController(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: Instant?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: Instant?,
         @RequestParam(required = false) outcome: HelloAssoLinkAttemptOutcome?,
+        @Parameter(description = "date | association | outcome | organization | organization_rna | association_rna")
+        @RequestParam(defaultValue = "date") sort: String,
+        @Parameter(description = "asc | desc")
+        @RequestParam(defaultValue = "desc") direction: String,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,
     ): ResponseEntity<HelloAssoLinkAttemptPageResponse> =
-        ResponseEntity.ok(statsService.list(from, to, outcome, page, size))
+        ResponseEntity.ok(
+            statsService.list(
+                from, to, outcome, HelloAssoLinkAttemptSort.fromParam(sort), Sort.Direction.fromString(direction.trim()),
+                page, size,
+            )
+        )
 }

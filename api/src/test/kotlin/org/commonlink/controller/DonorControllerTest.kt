@@ -67,6 +67,8 @@ import org.springframework.data.domain.PageRequest
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
+import org.commonlink.repository.DonorDonationSort
+import org.springframework.data.domain.Sort
 
 @WebMvcTest(DonorController::class)
 @Import(SecurityConfig::class, JwtAuthenticationFilter::class)
@@ -236,7 +238,7 @@ class DonorControllerTest {
 
     @Test
     fun `listDonations - 200 returns a paginated envelope`() {
-        every { donorDashboardService.listDonations(userId, null, null, 0, 20) } returns
+        every { donorDashboardService.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20) } returns
             PageImpl(listOf(sampleDonation), PageRequest.of(0, 20), 1)
 
         mockMvc.perform(
@@ -257,7 +259,7 @@ class DonorControllerTest {
 
     @Test
     fun `listDonations - forwards paging and both filters`() {
-        every { donorDashboardService.listDonations(userId, associationId, 2026, 2, 5) } returns
+        every { donorDashboardService.listDonations(userId, associationId, 2026, DonorDonationSort.DATE, Sort.Direction.DESC, 2, 5) } returns
             PageImpl(emptyList(), PageRequest.of(2, 5), 0)
 
         mockMvc.perform(
@@ -274,7 +276,7 @@ class DonorControllerTest {
 
     @Test
     fun `listDonations - 400 when the service rejects the paging values`() {
-        every { donorDashboardService.listDonations(userId, null, null, 0, 500) } throws
+        every { donorDashboardService.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 500) } throws
             IllegalArgumentException("size must be between 1 and 100")
 
         mockMvc.perform(
@@ -283,6 +285,36 @@ class DonorControllerTest {
                 .with(user(userId.toString()).roles("DONOR"))
         )
             .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `listDonations - forwards the whitelisted sort and direction, case-insensitively`() {
+        every {
+            donorDashboardService.listDonations(userId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, 0, 20)
+        } returns PageImpl(emptyList(), PageRequest.of(0, 20), 0)
+
+        mockMvc.perform(
+            get("/api/donor/me/donations")
+                .param("sort", "AMOUNT")
+                .param("direction", "asc")
+                .with(user(userId.toString()).roles("DONOR"))
+        )
+            .andExpect(status().isOk)
+
+        verify { donorDashboardService.listDonations(userId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, 0, 20) }
+    }
+
+    @Test
+    fun `listDonations - 400 on a sort outside the whitelist, used share included, or an unknown direction`() {
+        listOf("sort" to "used_percent", "sort" to "confirmedAt", "direction" to "up").forEach { (name, value) ->
+            mockMvc.perform(
+                get("/api/donor/me/donations")
+                    .param(name, value)
+                    .with(user(userId.toString()).roles("DONOR"))
+            )
+                .andExpect(status().isBadRequest)
+        }
+        verify(exactly = 0) { donorDashboardService.listDonations(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

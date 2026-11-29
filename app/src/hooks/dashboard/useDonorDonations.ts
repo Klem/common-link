@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { getDonorDonations } from '@/lib/api/donor';
-import type { DonorDonationsPage } from '@/types/donor';
+import type { DonorDonationSort, DonorDonationsPage } from '@/types/donor';
+import { SortDirection } from '@/types/donor-campaign';
 
 interface UseDonorDonationsReturn {
   /** Current page of the donor's confirmed donations, or null while loading. */
@@ -10,22 +11,32 @@ interface UseDonorDonationsReturn {
   page: number;
   associationId: string | null;
   year: number | null;
+  /** Column sorted server-side, or null for the server default (date, newest first). */
+  sort: DonorDonationSort | null;
+  /** Direction of [sort]; meaningless while [sort] is null. */
+  direction: SortDirection;
   isLoading: boolean;
   error: string | null;
   setPage: (page: number) => void;
   setAssociationId: (associationId: string | null) => void;
   setYear: (year: number | null) => void;
+  /** Same column → flip the direction; other column → sort it ascending. Always back to page 0. */
+  toggleSort: (sort: DonorDonationSort) => void;
 }
 
 /**
  * Manages the paginated donation history of the authenticated donor.
- * Resets to page 0 whenever a filter (association or year) changes.
+ * Sorting is server-side over the whole filtered history (the API sorts before paging); until a column is chosen no
+ * sort is sent and the server returns newest first. Resets to page 0 whenever a filter (association or year) or the
+ * sort changes.
  */
 export function useDonorDonations(size = 20): UseDonorDonationsReturn {
   const [donationsPage, setDonationsPage] = useState<DonorDonationsPage | null>(null);
   const [page, setPage] = useState(0);
   const [associationId, setAssociationIdRaw] = useState<string | null>(null);
   const [year, setYearRaw] = useState<number | null>(null);
+  const [sort, setSort] = useState<DonorDonationSort | null>(null);
+  const [direction, setDirection] = useState<SortDirection>(SortDirection.ASC);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +50,19 @@ export function useDonorDonations(size = 20): UseDonorDonationsReturn {
     setPage(0);
   }, []);
 
+  const toggleSort = useCallback(
+    (key: DonorDonationSort) => {
+      if (key === sort) {
+        setDirection((d) => (d === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC));
+      } else {
+        setSort(key);
+        setDirection(SortDirection.ASC);
+      }
+      setPage(0);
+    },
+    [sort],
+  );
+
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
@@ -48,6 +72,8 @@ export function useDonorDonations(size = 20): UseDonorDonationsReturn {
       size,
       associationId: associationId ?? undefined,
       year: year ?? undefined,
+      sort: sort ?? undefined,
+      direction: sort ? direction : undefined,
     })
       .then((data) => {
         if (!cancelled) setDonationsPage(data);
@@ -61,7 +87,20 @@ export function useDonorDonations(size = 20): UseDonorDonationsReturn {
     return () => {
       cancelled = true;
     };
-  }, [page, size, associationId, year]);
+  }, [page, size, associationId, year, sort, direction]);
 
-  return { donationsPage, page, associationId, year, isLoading, error, setPage, setAssociationId, setYear };
+  return {
+    donationsPage,
+    page,
+    associationId,
+    year,
+    sort,
+    direction,
+    isLoading,
+    error,
+    setPage,
+    setAssociationId,
+    setYear,
+    toggleSort,
+  };
 }

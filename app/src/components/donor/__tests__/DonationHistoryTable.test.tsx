@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { DonationHistoryTable } from '../DonationHistoryTable';
-import type { DonorDonationDto } from '@/types/donor';
+import { DonorDonationSort, type DonorDonationDto } from '@/types/donor';
+import { SortDirection } from '@/types/donor-campaign';
 
 vi.mock('next-intl', () => ({
   useLocale: () => 'fr',
@@ -40,10 +41,14 @@ const donation2: DonorDonationDto = {
 
 const noop = () => {};
 
+/** Server default order: no column chosen. */
+const unsorted = { sortKey: null, sortDirection: SortDirection.ASC, onSort: noop };
+
 describe('DonationHistoryTable', () => {
   it('renders loading state', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[]}
         isLoading
         error={null}
@@ -57,6 +62,7 @@ describe('DonationHistoryTable', () => {
   it('renders error state', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[]}
         isLoading={false}
         error="error"
@@ -70,6 +76,7 @@ describe('DonationHistoryTable', () => {
   it('renders empty state when there are no donations', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[]}
         isLoading={false}
         error={null}
@@ -83,6 +90,7 @@ describe('DonationHistoryTable', () => {
   it('renders the table with donation rows (desktop layout)', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1, donation2]}
         isLoading={false}
         error={null}
@@ -98,6 +106,7 @@ describe('DonationHistoryTable', () => {
   it('renders stacked cards for mobile alongside the table', () => {
     const { container } = render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -111,6 +120,7 @@ describe('DonationHistoryTable', () => {
   it('renders the donated amounts and a used-share badge for both donations', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1, donation2]}
         isLoading={false}
         error={null}
@@ -129,6 +139,7 @@ describe('DonationHistoryTable', () => {
   it('mobile cards: show a download button only when a receipt is available, text labels (not icon-only)', () => {
     const { container } = render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1, donation2]}
         isLoading={false}
         error={null}
@@ -146,6 +157,7 @@ describe('DonationHistoryTable', () => {
     const onDownloadReceipt = vi.fn();
     const { container } = render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -162,6 +174,7 @@ describe('DonationHistoryTable', () => {
     const onOpenTraceability = vi.fn();
     const { container } = render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -177,6 +190,7 @@ describe('DonationHistoryTable', () => {
   it('desktop table: traceability column comes before receipt, uses icon buttons and a badge', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1, donation2]}
         isLoading={false}
         error={null}
@@ -197,6 +211,7 @@ describe('DonationHistoryTable', () => {
     const onOpenTraceability = vi.fn();
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -213,6 +228,7 @@ describe('DonationHistoryTable', () => {
     const onDownloadReceipt = vi.fn();
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -228,6 +244,7 @@ describe('DonationHistoryTable', () => {
   it('links the campaign name to its report page', () => {
     render(
       <DonationHistoryTable
+        {...unsorted}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -237,5 +254,75 @@ describe('DonationHistoryTable', () => {
     );
     const link = screen.getAllByRole('link', { name: /Reforestation/ })[0];
     expect(link).toHaveAttribute('href', '/fr/dashboard/donor/campaigns/camp-1');
+  });
+
+  it('« % utilisé » is a plain, non-sortable header; the four other data columns are sortable', () => {
+    render(
+      <DonationHistoryTable
+        {...unsorted}
+        donations={[donation1, donation2]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    const table = screen.getByRole('table', { name: 'tableLabel' });
+
+    const usedHeader = within(table).getAllByRole('columnheader').find((h) => h.textContent === 'table.usedAmount')!;
+    expect(usedHeader).toBeDefined();
+    expect(within(usedHeader).queryByRole('button')).toBeNull();
+    // Four sortable columns: date, project, association, amount
+    expect(table.querySelectorAll('thead .th-sort')).toHaveLength(4);
+  });
+
+  it('each sortable header sends its own whitelisted key', () => {
+    const onSort = vi.fn();
+    render(
+      <DonationHistoryTable
+        {...unsorted}
+        onSort={onSort}
+        donations={[donation1]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    const buttons = screen.getByRole('table', { name: 'tableLabel' }).querySelectorAll<HTMLButtonElement>('thead .th-sort');
+    buttons.forEach((b) => fireEvent.click(b));
+    expect(onSort.mock.calls.map((c) => c[0])).toEqual([
+      DonorDonationSort.DATE,
+      DonorDonationSort.PROJECT,
+      DonorDonationSort.ASSOCIATION,
+      DonorDonationSort.AMOUNT,
+    ]);
+  });
+
+  it('renders rows in the order received from the server, even with an active sort (no client re-sort)', () => {
+    // donation2 (50 €) after donation1 (100 €) while « amount ascending » is active: the page is shown as received.
+    const { container } = render(
+      <DonationHistoryTable
+        sortKey={DonorDonationSort.AMOUNT}
+        sortDirection={SortDirection.ASC}
+        onSort={noop}
+        donations={[donation1, donation2]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    const table = screen.getByRole('table', { name: 'tableLabel' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Reforestation');
+    expect(rows[1]).toHaveTextContent('Aide alimentaire');
+    const cards = container.querySelectorAll('.donations-cards .donation-card-title');
+    expect(cards[0]).toHaveTextContent('Reforestation');
+    expect(cards[1]).toHaveTextContent('Aide alimentaire');
+    // The active column shows its state; the direction chevron is not flipped for ascending.
+    const active = table.querySelector('thead .th-sort.active');
+    expect(active).toHaveTextContent('table.amount');
+    expect(active?.querySelector('.th-sort-chev.desc')).toBeNull();
   });
 });

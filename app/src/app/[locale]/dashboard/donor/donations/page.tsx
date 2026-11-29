@@ -44,11 +44,14 @@ export default function DonorDonationsPage() {
     page,
     associationId,
     year,
+    sort,
+    direction,
     isLoading,
     error,
     setPage,
     setAssociationId,
     setYear,
+    toggleSort,
   } = useDonorDonations();
   const { stats, isLoading: statsLoading } = useDonorStats();
   const { associations } = useDonorAssociations();
@@ -185,6 +188,9 @@ export default function DonorDonationsPage() {
                   donations={donations}
                   isLoading={isLoading}
                   error={error}
+                  sortKey={sort}
+                  sortDirection={direction}
+                  onSort={toggleSort}
                   onDownloadReceipt={handleDownloadReceipt}
                   onOpenTraceability={(donation) => setTraceabilityDonationId(donation.id)}
                 />

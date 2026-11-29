@@ -37,9 +37,10 @@ export const updateDonorProfile = (data: UpdateDonorProfileRequest): Promise<Don
 
 /**
  * Fetches a page of the current donor's confirmed donations via `GET /api/donor/me/donations`.
- * Both `associationId` and `year` are optional filters.
+ * Both `associationId` and `year` are optional filters; `sort`/`direction` are applied server-side to the whole
+ * filtered history before paging (absent = newest first). Undefined values are not sent.
  *
- * @param query - Pagination and optional filters.
+ * @param query - Pagination, optional filters and optional sort.
  * @returns The requested page of donations.
  */
 export const getDonorDonations = (query: DonorDonationsQuery = {}): Promise<DonorDonationsPage> =>

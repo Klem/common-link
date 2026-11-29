@@ -24,6 +24,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Instant
+import org.commonlink.repository.HelloAssoLinkAttemptSort
+import org.springframework.data.domain.Sort
 
 /** [AdminHelloAssoLinkAttemptController]: CURATOR / ADMIN only, parameters passed through. */
 @WebMvcTest(AdminHelloAssoLinkAttemptController::class)
@@ -88,7 +90,11 @@ class AdminHelloAssoLinkAttemptControllerTest {
 
     @Test
     fun `list - ADMIN passes the outcome filter and paging`() {
-        every { statsService.list(null, null, HelloAssoLinkAttemptOutcome.RNA_MISMATCH, 1, 50) } returns
+        every {
+            statsService.list(
+                null, null, HelloAssoLinkAttemptOutcome.RNA_MISMATCH, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 1, 50,
+            )
+        } returns
             HelloAssoLinkAttemptPageResponse(emptyList(), 1, 50, 0, 0)
 
         mockMvc.perform(
@@ -98,5 +104,32 @@ class AdminHelloAssoLinkAttemptControllerTest {
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.page").value(1))
+    }
+
+    @Test
+    fun `list - CURATOR forwards the whitelisted sort and direction, case-insensitively`() {
+        every {
+            statsService.list(null, null, null, HelloAssoLinkAttemptSort.ORGANIZATION_RNA, Sort.Direction.ASC, 0, 20)
+        } returns HelloAssoLinkAttemptPageResponse(emptyList(), 0, 20, 0, 0)
+
+        mockMvc.perform(
+            get("/api/admin/helloasso/link-attempts")
+                .param("sort", "ORGANIZATION_RNA").param("direction", "asc")
+                .with(user("curator").roles("CURATOR"))
+        )
+            .andExpect(status().isOk)
+
+        verify { statsService.list(null, null, null, HelloAssoLinkAttemptSort.ORGANIZATION_RNA, Sort.Direction.ASC, 0, 20) }
+    }
+
+    @Test
+    fun `list - 400 on a sort outside the whitelist or an unknown direction`() {
+        listOf("sort" to "attemptedAt", "sort" to "count", "direction" to "up").forEach { (name, value) ->
+            mockMvc.perform(
+                get("/api/admin/helloasso/link-attempts").param(name, value).with(user("curator").roles("CURATOR"))
+            )
+                .andExpect(status().isBadRequest)
+        }
+        verify(exactly = 0) { statsService.list(any(), any(), any(), any(), any(), any(), any()) }
     }
 }

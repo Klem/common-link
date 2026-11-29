@@ -22,7 +22,11 @@ interface MonthlyAmountRow {
 /** Sum of a campaign's confirmed HelloAsso donations in one [org.commonlink.entity.FundsState]. */
 data class FundsStateAmount(val state: org.commonlink.entity.FundsState, val amount: BigDecimal)
 
-interface DonationRepository : JpaRepository<Donation, UUID> {
+/**
+ * Donations. The donor's sorted « Mes dons » history is the [DonorDonationHistoryQuery] fragment (`ORDER BY` built from
+ * a whitelist).
+ */
+interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHistoryQuery {
 
     fun findByProviderRef(providerRef: String): Donation?
 
@@ -414,47 +418,6 @@ interface DonationRepository : JpaRepository<Donation, UUID> {
         fun getConfirmedAt(): Instant
         fun getReceiptNumber(): String
     }
-
-    /**
-     * Paginated confirmed-donation history of a donor, newest first, with both optional filters
-     * applied in the query.
-     *
-     * [associationId] and [year] are optional: a null value disables that filter. The campaign and
-     * its association are JOIN FETCHed because every row of the history renders both — without it
-     * each row would trigger two extra selects.
-     *
-     * The count query is supplied explicitly: Spring Data cannot derive one from a query carrying
-     * fetch joins.
-     *
-     * @param pageable page and size only — the ordering is fixed by the query.
-     */
-    @Query(
-        value = """
-            SELECT d FROM Donation d
-            JOIN FETCH d.campaign c
-            JOIN FETCH c.association a
-            WHERE d.donor.id  = :donorId
-              AND d.confirmedAt IS NOT NULL
-              AND (:associationId IS NULL OR a.id = :associationId)
-              AND (:year          IS NULL OR extract(year from d.confirmedAt) = :year)
-            ORDER BY d.confirmedAt DESC
-        """,
-        countQuery = """
-            SELECT COUNT(d) FROM Donation d
-            JOIN d.campaign c
-            JOIN c.association a
-            WHERE d.donor.id  = :donorId
-              AND d.confirmedAt IS NOT NULL
-              AND (:associationId IS NULL OR a.id = :associationId)
-              AND (:year          IS NULL OR extract(year from d.confirmedAt) = :year)
-        """,
-    )
-    fun findByDonorIdFiltered(
-        @Param("donorId") donorId: UUID,
-        @Param("associationId") associationId: UUID?,
-        @Param("year") year: Int?,
-        pageable: Pageable,
-    ): Page<Donation>
 
     /**
      * Total amount confirmed by a donor, all campaigns and associations combined.

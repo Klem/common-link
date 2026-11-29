@@ -14,6 +14,8 @@ import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
 import java.time.Duration
 import java.time.Instant
+import org.commonlink.repository.HelloAssoLinkAttemptSort
+import org.springframework.data.domain.Sort
 
 /** [HelloAssoLinkAttemptStatsService]: every outcome listed, default period, input bounds. */
 class HelloAssoLinkAttemptStatsServiceTest {
@@ -55,24 +57,31 @@ class HelloAssoLinkAttemptStatsServiceTest {
     @Test
     fun `a period whose start is not before its end is refused`() {
         assertThrows<UnprocessableEntityException> { service.stats(to, from) }
-        assertThrows<UnprocessableEntityException> { service.list(to, to, null, 0, 20) }
+        assertThrows<UnprocessableEntityException> { service.list(to, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 20) }
     }
 
     @Test
     fun `list refuses a negative page or a size outside 1 to 100`() {
-        assertThrows<UnprocessableEntityException> { service.list(from, to, null, -1, 20) }
-        assertThrows<UnprocessableEntityException> { service.list(from, to, null, 0, 0) }
-        assertThrows<UnprocessableEntityException> { service.list(from, to, null, 0, 101) }
+        assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, -1, 20) }
+        assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 0) }
+        assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 101) }
     }
 
     @Test
-    fun `list passes the outcome filter and paging to the repository`() {
+    fun `list passes the outcome filter, the sort and paging to the repository`() {
         val pageable = slot<Pageable>()
-        every { repository.findRows(from, to, HelloAssoLinkAttemptOutcome.MATCHED, capture(pageable)) } answers {
+        every {
+            repository.findRows(
+                from, to, HelloAssoLinkAttemptOutcome.MATCHED, HelloAssoLinkAttemptSort.OUTCOME, Sort.Direction.ASC,
+                capture(pageable),
+            )
+        } answers {
             PageImpl(emptyList(), pageable.captured, 0)
         }
 
-        val page = service.list(from, to, HelloAssoLinkAttemptOutcome.MATCHED, 2, 25)
+        val page = service.list(
+            from, to, HelloAssoLinkAttemptOutcome.MATCHED, HelloAssoLinkAttemptSort.OUTCOME, Sort.Direction.ASC, 2, 25,
+        )
 
         assertEquals(2, pageable.captured.pageNumber)
         assertEquals(25, pageable.captured.pageSize)
