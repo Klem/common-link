@@ -39,12 +39,6 @@ export default function AccountingPage() {
     setRefreshKey((k) => k + 1);
   };
 
-  const onRetry = () => {
-    if (summary.error) void summary.refetch();
-    if (profiles.error) void profiles.refetch();
-    if (!associationId) accountingExport.retryAssociation();
-  };
-
   return (
     <div>
       <Topbar title={t('nav.accounting')} />
@@ -66,7 +60,7 @@ export default function AccountingPage() {
           onOpenExport={(preset) => setExportPreset(preset ?? {})}
           onOpenHistory={() => setHistoryOpen(true)}
           onExported={onExported}
-          onRetry={onRetry}
+          onRetry={accountingExport.retryLoad}
         />
         <AccountingCard summary={summary} refreshKey={refreshKey} />
       </div>

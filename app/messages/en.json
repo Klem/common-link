@@ -2078,17 +2078,7 @@
             "proof": "Proof"
           },
           "counter": "{count, plural, one {# payment shown} other {# payments shown}} · {total}",
-          "csv": {
-            "amount": "Amount (EUR)",
-            "code": "Code",
-            "date": "Date",
-            "filename": "payments.csv",
-            "payee": "Beneficiary",
-            "reference": "Bridge reference",
-            "status": "Status",
-            "type": "Account line"
-          },
-          "export": "Export (CSV)",
+          "export": "Export this campaign",
           "next": "Next page",
           "noMatch": {
             "hint": "Widen the period, pick another account line, or clear the search.",

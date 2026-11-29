@@ -252,6 +252,7 @@ export function CampaignPaymentsTab({ campaign, payments }: Props) {
 
       {/* ── Journal ───────────────────────────────────────────────── */}
       <PaymentJournal
+        campaignId={campaign.id}
         payouts={payouts}
         isLoading={isLoading}
         error={error}

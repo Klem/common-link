@@ -19,6 +19,30 @@ vi.mock('next-intl', () => ({
     return key;
   },
   useFormatter: () => ({ relativeTime: () => 'now', dateTime: () => '09:15' }),
+  useLocale: () => 'fr',
+}));
+
+// « Exporter cette campagne » (EXP-12): the export window loads these only once opened.
+const accountingApi = vi.hoisted(() => ({
+  getAccountingSummary: vi.fn(),
+  listExportProfiles: vi.fn(),
+  previewExport: vi.fn(),
+  getAssociationProfile: vi.fn(),
+  getCampaigns: vi.fn(),
+}));
+vi.mock('@/lib/api/accounting', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounting')>()),
+  getAccountingSummary: accountingApi.getAccountingSummary,
+  listExportProfiles: accountingApi.listExportProfiles,
+  previewExport: accountingApi.previewExport,
+}));
+vi.mock('@/lib/api/association', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/association')>()),
+  getAssociationProfile: accountingApi.getAssociationProfile,
+}));
+vi.mock('@/lib/api/campaign', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/campaign')>()),
+  getCampaigns: accountingApi.getCampaigns,
 }));
 
 // The funds block has its own tests (CampaignFundsCard, useCampaignFunds); here only its wiring into the tab.
@@ -1203,5 +1227,112 @@ describe('CampaignPaymentsTab — proof column', () => {
     await waitFor(() => expect(refetch).toHaveBeenCalledWith(true));
     expect(mockSaveProof).toHaveBeenCalledWith('camp-1', 'payout-1', { date: '', reference: 'FAC-2026-0187', file: null });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+// ── Journal: « Exporter cette campagne » (accounting-export EXP-12) ─────────
+
+describe('CampaignPaymentsTab — export this campaign', () => {
+  const SUMMARY = {
+    newCount: 3,
+    newIn: 2,
+    newOut: 1,
+    lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta' },
+    hasExports: true,
+    totalCount: 40,
+    firstOperationDate: '2026-01-05',
+    basicomptaRowsPerFile: 898,
+  };
+  const exportButton = () => screen.getByRole('button', { name: '⬇ journal.export' });
+  const exportDialog = () => screen.getByRole('dialog', { name: 'exportModal.title' });
+  const accountingRequests = () => [
+    accountingApi.getAccountingSummary, accountingApi.listExportProfiles, accountingApi.previewExport,
+    accountingApi.getAssociationProfile, accountingApi.getCampaigns,
+  ].reduce((n, fn) => n + fn.mock.calls.length, 0);
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    accountingApi.getAccountingSummary.mockResolvedValue(SUMMARY);
+    accountingApi.listExportProfiles.mockResolvedValue([]);
+    accountingApi.previewExport.mockResolvedValue({ count: 2, fileCount: 1 });
+    accountingApi.getAssociationProfile.mockResolvedValue({ id: 'asso-1' });
+    accountingApi.getCampaigns.mockResolvedValue([{ id: 'camp-1', name: 'Test Campaign' }]);
+  });
+
+  it('replaces the CSV export with « ⬇ Exporter cette campagne », enabled even on an empty journal', () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
+
+    expect(exportButton()).toHaveClass('cm-btn', 'cm-btn-ghost', 'cm-btn-sm');
+    expect(exportButton()).toBeEnabled();
+  });
+
+  it('sends no accounting request before the window is opened', async () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />);
+
+    // Let every mount effect of the tab settle: none of them may reach the accounting side.
+    await act(async () => {});
+    expect(accountingRequests()).toBe(0);
+    expect(screen.queryByRole('dialog', { name: 'exportModal.title' })).toBeNull();
+  });
+
+  it('opens the export window preset on this campaign, its expenses and the whole history (all editable)', async () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />);
+
+    fireEvent.click(exportButton());
+
+    expect(exportDialog()).toBeInTheDocument();
+    await waitFor(() => expect(accountingApi.previewExport.mock.calls.at(-1)?.[0]).toMatchObject({
+      campaignId: 'camp-1', type: 'OUT', period: 'ALL',
+    }), { timeout: 3000 });
+    const dialog = within(exportDialog());
+    expect(dialog.getByRole('button', { name: 'exportModal.types.OUT' })).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('combobox', { name: 'exportModal.rows.period' })).toHaveValue('ALL');
+    await dialog.findByRole('option', { name: 'Test Campaign' });
+    const campaignSelect = dialog.getByRole('combobox', { name: 'exportModal.rows.campaign' });
+    expect(campaignSelect).toHaveValue('camp-1');
+    expect(campaignSelect).toBeEnabled();
+    // The format editor opens from here too (the window owns it).
+    expect(dialog.getByRole('button', { name: /exportModal\.createFormat/ })).toBeEnabled();
+    expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(1);
+    expect(accountingApi.listExportProfiles).toHaveBeenCalledTimes(1);
+    expect(accountingApi.getAssociationProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an error instead of an endless skeleton when a load fails, and « Réessayer » reloads only what failed', async () => {
+    setupMocks();
+    accountingApi.getAccountingSummary.mockRejectedValueOnce(new Error('down'));
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
+
+    fireEvent.click(exportButton());
+    const error = await within(exportDialog()).findByTestId('export-modal-error');
+    expect(error).toHaveTextContent('errors.serverError');
+    expect(accountingApi.previewExport).not.toHaveBeenCalled();
+
+    fireEvent.click(within(error).getByRole('button', { name: 'exportModal.retry' }));
+
+    await waitFor(() => expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(accountingApi.previewExport.mock.calls.at(-1)?.[0]).toMatchObject({
+      campaignId: 'camp-1', type: 'OUT', period: 'ALL',
+    }), { timeout: 3000 });
+    expect(screen.queryByTestId('export-modal-error')).toBeNull();
+    expect(accountingApi.listExportProfiles).toHaveBeenCalledTimes(1);
+    expect(accountingApi.getAssociationProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the window and reloads its data on the next opening', async () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(exportDialog()).getByRole('button', { name: 'exportModal.cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'exportModal.title' })).toBeNull();
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(2));
+    expect(exportDialog()).toBeInTheDocument();
   });
 });

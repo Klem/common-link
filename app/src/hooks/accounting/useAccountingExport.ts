@@ -15,6 +15,13 @@ export interface ExportModalDataProps {
   defaultFormatKey: string | null;
   onProfilesChanged: () => void;
   onDefaultFormatReload: () => void;
+  /**
+   * True when something the window needs could not be loaded (summary, formats or association, none loaded yet): the
+   * window shows an error with « Réessayer » instead of its loading skeleton.
+   */
+  loadFailed: boolean;
+  /** « Réessayer » of that error: reloads whatever failed ({@link AccountingExportState.retryLoad}). */
+  onRetryLoad: () => void;
 }
 
 /** What a page opening the export window needs (see {@link useAccountingExport}). */
@@ -25,8 +32,8 @@ export interface AccountingExportState {
   associationId: string | null;
   /** True when the association profile failed to load (nothing to show). */
   associationFailed: boolean;
-  /** Reloads the association profile (« Réessayer »). */
-  retryAssociation: () => void;
+  /** Reloads whatever failed among the summary, the formats and the association profile (« Réessayer »). */
+  retryLoad: () => void;
   /** Default export format (browser preference, §0.7). */
   defaultFormat: DefaultExportFormat;
   /** Props of `ExportModal` derived from the above (spread them). */
@@ -71,13 +78,24 @@ export function useAccountingExport(summary: AccountingResource<AccountingSummar
   }, [hasExports, setFormatKey, refetchSummary]);
 
   const onProfilesChanged = useCallback(() => { void refetchProfiles(); }, [refetchProfiles]);
-  const retryAssociation = useCallback(() => { void refreshProfile(); }, [refreshProfile]);
+
+  const associationFailed = !association.profile && association.error !== null;
+  const summaryError = summary.error !== null;
+  const profilesError = profiles.error !== null;
+  const loadFailed = (summaryError && summary.data === null) || (profilesError && profiles.data === null)
+    || associationFailed;
+
+  const retryLoad = useCallback(() => {
+    if (summaryError) void refetchSummary();
+    if (profilesError) void refetchProfiles();
+    if (associationFailed) void refreshProfile();
+  }, [summaryError, profilesError, associationFailed, refetchSummary, refetchProfiles, refreshProfile]);
 
   return {
     profiles,
     associationId,
-    associationFailed: !association.profile && association.error !== null,
-    retryAssociation,
+    associationFailed,
+    retryLoad,
     defaultFormat,
     modalProps: {
       summary: summary.data,
@@ -86,6 +104,8 @@ export function useAccountingExport(summary: AccountingResource<AccountingSummar
       defaultFormatKey: defaultFormat.formatKey,
       onProfilesChanged,
       onDefaultFormatReload: defaultFormat.reload,
+      loadFailed,
+      onRetryLoad: retryLoad,
     },
     onExported,
   };

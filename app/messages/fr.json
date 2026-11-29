@@ -2078,17 +2078,7 @@
             "proof": "Justificatif"
           },
           "counter": "{count, plural, one {# paiement affiché} other {# paiements affichés}} · {total}",
-          "csv": {
-            "amount": "Montant (EUR)",
-            "code": "Code",
-            "date": "Date",
-            "filename": "paiements.csv",
-            "payee": "Bénéficiaire",
-            "reference": "Référence Bridge",
-            "status": "Statut",
-            "type": "Poste"
-          },
-          "export": "Exporter (CSV)",
+          "export": "Exporter cette campagne",
           "next": "Page suivante",
           "noMatch": {
             "hint": "Élargissez la période, changez de poste comptable, ou effacez la recherche.",

@@ -52,6 +52,13 @@ export interface ExportModalProps {
   /** The editor deleted a format (and possibly reset the stored default): re-read the default format. */
   onDefaultFormatReload: () => void;
   /**
+   * A data prop above failed to load (`useAccountingExport().modalProps.loadFailed`): while the window has nothing to
+   * show, it displays an error with « Réessayer » instead of its loading skeleton; the export stays disabled.
+   */
+  loadFailed: boolean;
+  /** « Réessayer » of that error: reload whatever failed (`useAccountingExport().modalProps.onRetryLoad`). */
+  onRetryLoad: () => void;
+  /**
    * The export succeeded (file saved, toast shown), just before the window closes: refresh what depends on it and,
    * while the association never exported, make `formatKey` the default format (mock-up l.1116).
    */
@@ -80,7 +87,8 @@ const TYPES: readonly ExportOperationType[] = [ExportOperationType.BOTH, ExportO
  * {@link isBaselineExport} says so.
  *
  * Self-contained (props only, its own editor): the accounting page opens it from the action banner, EXP-12 from a
- * campaign's payments journal with a preset. Rendered in a portal on `<body>`; Escape (document, bubble phase, ignored
+ * campaign's payments journal with a preset. Until its data is loaded it shows a skeleton, or an error with
+ * « Réessayer » when a load failed (`loadFailed` / `onRetryLoad`). Rendered in a portal on `<body>`; Escape (document, bubble phase, ignored
  * while its editor is open) and a backdrop click close it; the focus stays inside.
  */
 export function ExportModal(props: ExportModalProps) {
@@ -96,6 +104,8 @@ function ExportModalDialog({
   defaultFormatKey,
   onProfilesChanged,
   onDefaultFormatReload,
+  loadFailed,
+  onRetryLoad,
   onExported,
   onClose,
   today: todayProp,
@@ -218,6 +228,14 @@ function ExportModalDialog({
 
   const renderBody = () => {
     if (!settings || !summary) {
+      if (loadFailed) {
+        return (
+          <p className="cm-table-error" role="alert" data-testid="export-modal-error">
+            {tc('errors.serverError')}{' '}
+            <button type="button" className="acx-link" onClick={onRetryLoad}>{t('exportModal.retry')}</button>
+          </p>
+        );
+      }
       return (
         <div aria-busy="true" data-testid="export-modal-loading">
           <span className="sr-only">{t('exportModal.loading')}</span>

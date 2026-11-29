@@ -63,6 +63,8 @@ function props(over: Partial<ExportModalProps> = {}): ExportModalProps {
     defaultFormatKey: 'basicompta',
     onProfilesChanged: vi.fn(),
     onDefaultFormatReload: vi.fn(),
+    loadFailed: false,
+    onRetryLoad: vi.fn(),
     onExported: vi.fn(),
     onClose: vi.fn(),
     today: TODAY,
@@ -213,6 +215,28 @@ describe('ExportModal', () => {
 
     await counted('⬇ Exporter 3 opérations');
     expect(within(dialog()).getByRole('radio', { name: /Cabinet Morel/ })).toBeChecked();
+  });
+
+  it('shows an error with « Réessayer » instead of the skeleton when its data failed to load, then recovers', async () => {
+    const onRetryLoad = vi.fn();
+    const { rerender } = renderModal({ summary: null, defaultFormatKey: null, loadFailed: true, onRetryLoad });
+
+    const error = within(dialog()).getByRole('alert');
+    expect(error).toHaveClass('cm-table-error');
+    expect(error).toHaveTextContent(fr.common.errors.serverError);
+    expect(screen.queryByTestId('export-modal-loading')).not.toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+    expect(mockPreview).not.toHaveBeenCalled();
+
+    fireEvent.click(within(error).getByRole('button', { name: 'Réessayer' }));
+    expect(onRetryLoad).toHaveBeenCalledTimes(1);
+
+    // Retrying: back to the skeleton, then the window once everything is there.
+    rerender({ summary: null, defaultFormatKey: null, loadFailed: false, onRetryLoad });
+    expect(screen.getByTestId('export-modal-loading')).toBeInTheDocument();
+    rerender({ summary: SUMMARY, defaultFormatKey: 'basicompta', loadFailed: false, onRetryLoad });
+    await counted('⬇ Exporter 3 opérations');
+    expect(screen.queryByTestId('export-modal-error')).not.toBeInTheDocument();
   });
 
   describe('custom period', () => {

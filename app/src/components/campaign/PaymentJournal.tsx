@@ -9,12 +9,11 @@ import {
   PayoutSort,
   badgeClass,
   badgeDotClass,
-  buildCsv,
-  downloadCsv,
   fmtDateTime,
   fmtEur,
   matchesFilter,
 } from '@/components/campaign/payoutDisplay';
+import { CampaignExportModal } from '@/components/campaign/CampaignExportModal';
 import { PaymentProofButton } from '@/components/campaign/PaymentProofButton';
 import { PaymentProofModal, type PaymentProofTarget } from '@/components/campaign/PaymentProofModal';
 import { parisToday } from '@/lib/accountingChart';
@@ -31,6 +30,8 @@ import {
 import type { PayoutDto } from '@/types/payment';
 
 interface Props {
+  /** Campaign whose payments are listed: preselected by « Exporter cette campagne ». */
+  campaignId: string;
   payouts: PayoutDto[];
   isLoading: boolean;
   error: string | null;
@@ -77,7 +78,7 @@ const MIN_COL_WIDTH = 64;
 /** How much one arrow key press moves a column edge. */
 const KEY_RESIZE_STEP = 16;
 
-/** One journal line, with everything the filters, the sort and the export read precomputed. */
+/** One journal line, with everything the filters and the sort read precomputed. */
 interface Row {
   payout: PayoutDto;
   /** Bridge's transaction id, or empty when no transfer has been ordered. */
@@ -101,14 +102,20 @@ type SortDir = 'asc' | 'desc';
  *
  * Executed (CONFIRMED) payouts carry a proof button (📎 / « +📎 ») opening the shared
  * {@link PaymentProofModal}; `onProofSaved` lets the caller refresh the list after a save.
+ *
+ * « ⬇ Exporter cette campagne » opens the accounting export window ({@link CampaignExportModal}) preset on this
+ * campaign, its expenses and the whole history — not on the journal's own filters, which select what is reconciled
+ * here, not what the accounting file contains. Always enabled: the window counts what it would export.
  */
 export function PaymentJournal({
-  payouts, isLoading, error, isSaving, awaitingReturnPayoutId,
+  campaignId, payouts, isLoading, error, isSaving, awaitingReturnPayoutId,
   typeLabel, onRetry, onCancel, onOpen, onProofSaved,
 }: Props) {
   const t = useTranslations('dashboard.campaigns.payments');
   /** Executed payout whose proof dialog is open, null when closed. */
   const [proofPayout, setProofPayout] = useState<PaymentProofTarget | null>(null);
+  /** Whether the accounting export window is open (mounted only then: no accounting request on a mere visit). */
+  const [exportOpen, setExportOpen] = useState(false);
 
   const [search, setSearch] = useState('');
   const [typeCode, setTypeCode] = useState('');
@@ -325,30 +332,6 @@ export function PaymentJournal({
     setSearch(''); setTypeCode(''); setPeriod('all'); setFilter(PayoutFilter.ALL); setPage(0);
   }
 
-  /**
-   * Exports every matching row — what the association reconciles against its bank statement, which
-   * is also the only thing an export is for here. No free-text column: the columns are the ones a
-   * statement line carries.
-   */
-  function handleExport() {
-    const headers = [
-      t('journal.csv.date'), t('journal.csv.reference'), t('journal.csv.payee'),
-      t('journal.csv.type'), t('journal.csv.code'), t('journal.csv.amount'),
-      t('journal.csv.status'),
-    ];
-    const body = sorted.map((r) => [
-      fmtDateTime(r.payout.createdAt),
-      r.reference,
-      r.payout.payeeName,
-      r.typeLabel,
-      r.payout.typeCode,
-      // Comma decimal, no currency symbol: a French spreadsheet reads this as a number.
-      r.payout.amount.toFixed(2).replace('.', ','),
-      r.stateLabel,
-    ]);
-    downloadCsv(buildCsv(body, headers), t('journal.csv.filename'));
-  }
-
   const ariaSort = (key: PayoutSort) =>
     sort === key ? (dir === 'asc' ? 'ascending' : 'descending') : 'none';
 
@@ -417,10 +400,9 @@ export function PaymentJournal({
           <button
             type="button"
             className="cm-btn cm-btn-ghost cm-btn-sm pj-export"
-            onClick={handleExport}
-            disabled={sorted.length === 0}
+            onClick={() => setExportOpen(true)}
           >
-            {t('journal.export')}
+            ⬇ {t('journal.export')}
           </button>
         </div>
 
@@ -683,6 +665,8 @@ export function PaymentJournal({
           onSaved={(payout) => onProofSaved?.(payout)}
         />
       )}
+
+      {exportOpen && <CampaignExportModal campaignId={campaignId} onClose={() => setExportOpen(false)} />}
     </div>
   );
 }

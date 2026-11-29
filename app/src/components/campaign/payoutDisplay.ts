@@ -125,28 +125,3 @@ export const PayoutSort = {
   STATUS: 'STATUS',
 } as const;
 export type PayoutSort = (typeof PayoutSort)[keyof typeof PayoutSort];
-
-/**
- * Builds the journal's CSV export.
- *
- * Semicolon-separated and BOM-prefixed: French Excel splits on `;` and reads a comma as a decimal
- * separator, and without the BOM every accented beneficiary name arrives mojibake.
- *
- * @param rows one entry per visible payout, already formatted for display.
- * @param headers translated column headers, in the same order as a row's fields.
- */
-export function buildCsv(rows: readonly string[][], headers: readonly string[]): string {
-  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  const lines = [headers, ...rows].map((r) => r.map(escape).join(';'));
-  return `﻿${lines.join('\r\n')}\r\n`;
-}
-
-/** Hands the viewer a file to save, then releases the object URL. */
-export function downloadCsv(content: string, filename: string): void {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8;' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
