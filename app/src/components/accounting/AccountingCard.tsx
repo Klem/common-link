@@ -12,6 +12,7 @@ import { useAccountingChart } from '@/hooks/accounting/useAccountingChart';
 import { canGoBack, canGoForward, windowLabel } from '@/lib/accountingChart';
 import { ChartScale, type AccountingSummaryDto } from '@/types/accounting';
 import { AccountingChart, type ShownBars } from './AccountingChart';
+import { AccountingDataTab } from './AccountingDataTab';
 
 /** Props of {@link AccountingCard}. */
 export interface AccountingCardProps {
@@ -33,8 +34,8 @@ const PANEL_ID = 'acx-card-panel';
  * Données tabs, campaign and scale selects, ‹ label › navigation with a « back to the current period » link, and the
  * card-level states (loading, error, no operation at all) derived from the page summary.
  *
- * The campaign / scale / offset state lives in {@link useAccountingCardState} so that the Données tab (EXP-9) reads
- * the same window as the chart. ‹ is disabled once the window starts on or before the oldest operation
+ * The campaign / scale / offset state lives in {@link useAccountingCardState} so that the Données tab
+ * ({@link AccountingDataTab}) reads the same campaign and window as the chart. ‹ is disabled once the window starts on or before the oldest operation
  * (`firstOperationDate`), › on the current period.
  *
  * The chart bars are loaded here rather than in the Graphique tab, which is unmounted on the Données tab: coming back
@@ -116,8 +117,14 @@ export function AccountingCard({ summary, today }: AccountingCardProps) {
         />
       );
     }
-    // EXP-9 placeholder — Données tab: <AccountingDataTab state={state} /> (campaign, scale, window from the card state).
-    return null;
+    return (
+      <AccountingDataTab
+        campaignId={state.campaignId}
+        from={state.window.from}
+        to={state.window.to}
+        hasExports={summary.data.hasExports}
+      />
+    );
   };
 
   return (

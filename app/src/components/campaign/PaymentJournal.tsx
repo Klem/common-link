@@ -15,8 +15,13 @@ import {
   fmtEur,
   matchesFilter,
 } from '@/components/campaign/payoutDisplay';
+import { PaymentProofButton } from '@/components/campaign/PaymentProofButton';
+import { PaymentProofModal, type PaymentProofTarget } from '@/components/campaign/PaymentProofModal';
+import { parisToday } from '@/lib/accountingChart';
+import { formatOperationDay } from '@/lib/accountingFormat';
 import {
   PayoutAction,
+  PayoutStatus,
   PayoutUiState,
   canCancelPayout,
   payoutAction,
@@ -38,13 +43,34 @@ interface Props {
   onCancel: (payout: PayoutDto) => void;
   /** Opens the detail panel on a payout. */
   onOpen: (payout: PayoutDto) => void;
+  /** Called with the payout returned by a proof save (the caller refreshes its list). */
+  onProofSaved?: (payout: PayoutDto) => void;
 }
 
 const PAGE_SIZES = [25, 50, 100] as const;
 const DAY_MS = 86_400_000;
 
-/** The six columns, in order — drives both the colgroup and the resize handles. */
-const COLUMN_KEYS = ['date', 'payee', 'type', 'amount', 'status', 'action'] as const;
+/**
+ * The seven columns, in order — drives the colgroup. The proof column (📎) sits before the action, which keeps the
+ * right edge; it has no resize handle of its own (an icon column), so the status handle moves the status | proof edge.
+ */
+const COLUMN_KEYS = ['date', 'payee', 'type', 'amount', 'status', 'proof', 'action'] as const;
+
+/**
+ * Proof dialog target of an executed payout: context line in the journal's own formatting (fr-FR amounts) and the
+ * Europe/Paris day of its execution.
+ */
+function proofTarget(payout: PayoutDto): PaymentProofTarget {
+  return {
+    campaignId: payout.campaignId,
+    payoutId: payout.id,
+    label: payout.label,
+    payee: payout.payeeName,
+    amount: fmtEur(payout.amount),
+    date: formatOperationDay(parisToday(new Date(payout.confirmedAt ?? payout.createdAt)), 'fr-FR'),
+    proof: payout.proof,
+  };
+}
 
 /** Narrowest a column can be dragged to — below this its header label is unreadable. */
 const MIN_COL_WIDTH = 64;
@@ -72,12 +98,17 @@ type SortDir = 'asc' | 'desc';
  * reading "9 paiements affichés · 796,20 €" is what the association reconciles against its bank
  * statement, and it would be a lie over a twenty-row window. Paging happens at the very end, on
  * rows already searched, filtered and sorted.
+ *
+ * Executed (CONFIRMED) payouts carry a proof button (📎 / « +📎 ») opening the shared
+ * {@link PaymentProofModal}; `onProofSaved` lets the caller refresh the list after a save.
  */
 export function PaymentJournal({
   payouts, isLoading, error, isSaving, awaitingReturnPayoutId,
-  typeLabel, onRetry, onCancel, onOpen,
+  typeLabel, onRetry, onCancel, onOpen, onProofSaved,
 }: Props) {
   const t = useTranslations('dashboard.campaigns.payments');
+  /** Executed payout whose proof dialog is open, null when closed. */
+  const [proofPayout, setProofPayout] = useState<PaymentProofTarget | null>(null);
 
   const [search, setSearch] = useState('');
   const [typeCode, setTypeCode] = useState('');
@@ -461,6 +492,7 @@ export function PaymentJournal({
                     {sortButton(PayoutSort.STATUS, 'journal.col.status')}
                     {resizeHandle(4, 'journal.col.status')}
                   </th>
+                  <th className="pj-th-proof"><span className="sr-only">{t('journal.col.proof')}</span></th>
                   <th className="col-right pj-th-action">{t('journal.col.action')}</th>
                 </tr>
               </thead>
@@ -510,6 +542,15 @@ export function PaymentJournal({
                           >
                             {t(`history.${payoutErrorMessageKey(p.bridgeLastErrorCode)}`)}
                           </div>
+                        )}
+                      </td>
+                      {/*
+                        Proof of an executed payout only (the server answers 409 otherwise). Stops the
+                        click from reaching the row, like the action cell.
+                      */}
+                      <td onClick={(e) => e.stopPropagation()}>
+                        {p.status === PayoutStatus.CONFIRMED && (
+                          <PaymentProofButton proof={p.proof} onClick={() => setProofPayout(proofTarget(p))} />
                         )}
                       </td>
                       {/*
@@ -632,6 +673,15 @@ export function PaymentJournal({
             </div>
           </div>
         </>
+      )}
+
+      {proofPayout && (
+        <PaymentProofModal
+          key={proofPayout.payoutId}
+          target={proofPayout}
+          onClose={() => setProofPayout(null)}
+          onSaved={(payout) => onProofSaved?.(payout)}
+        />
       )}
     </div>
   );

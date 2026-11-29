@@ -59,6 +59,24 @@ describe('useAccountingEntries', () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it('patches one loaded row in place, keeping the rows appended by « Afficher plus »', async () => {
+    mockEntries
+      .mockResolvedValueOnce({ items: rows(0, 15), total: 40, counts })
+      .mockResolvedValueOnce({ items: rows(15, 20), total: 40, counts });
+
+    const { result } = renderHook(() => useAccountingEntries(filters));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(() => result.current.loadMore());
+
+    const proof = { date: null, reference: 'FAC-1', fileName: null, hasFile: false };
+    act(() => result.current.updateItem('op-20', { proof }));
+
+    expect(result.current.items).toHaveLength(35);
+    expect(result.current.items[20]).toEqual({ id: 'op-20', proof });
+    expect(result.current.items[19]).toEqual({ id: 'op-19' });
+    expect(mockEntries).toHaveBeenCalledTimes(2);
+  });
+
   it('reloads the first rows when a filter or the sort changes, and trims the search', async () => {
     mockEntries.mockResolvedValue({ items: rows(0, 15), total: 40, counts });
 

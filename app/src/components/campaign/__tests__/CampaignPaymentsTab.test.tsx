@@ -36,10 +36,12 @@ vi.mock('@/stores/toastStore', () => ({
 }));
 vi.mock('@/lib/api/payment', () => ({
   getBlockingReasons: vi.fn().mockResolvedValue([]),
+  savePaymentProof: vi.fn(),
+  downloadPaymentProof: vi.fn(),
 }));
 
 import { usePayees } from '@/hooks/payee/usePayees';
-import { getBlockingReasons } from '@/lib/api/payment';
+import { getBlockingReasons, savePaymentProof } from '@/lib/api/payment';
 
 const mockUsePayees = usePayees as ReturnType<typeof vi.fn>;
 const mockGetBlockingReasons = getBlockingReasons as ReturnType<typeof vi.fn>;
@@ -634,12 +636,12 @@ describe('CampaignPaymentsTab', () => {
 
     const table = container.querySelector('.pj-table')!;
     expect([...table.querySelectorAll('colgroup col')].map((c) => c.className)).toEqual([
-      'pj-col-date', 'pj-col-payee', 'pj-col-type', 'pj-col-amount', 'pj-col-status', 'pj-col-action',
+      'pj-col-date', 'pj-col-payee', 'pj-col-type', 'pj-col-amount', 'pj-col-status', 'pj-col-proof', 'pj-col-action',
     ]);
     expect([...table.querySelectorAll('colgroup col')].every((c) => !c.getAttribute('style'))).toBe(true);
     expect(table.classList.contains('pj-table-sized')).toBe(false);
 
-    // Five handles for six columns: nothing follows the last one, so its edge cannot be moved.
+    // Five handles for seven columns: nothing follows the last one, and the proof icon column has none.
     expect(container.querySelectorAll('.pj-resizer')).toHaveLength(5);
   });
 
@@ -650,7 +652,7 @@ describe('CampaignPaymentsTab', () => {
     const { container } = render(
       <CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />,
     );
-    stubHeaderWidths(container, [100, 200, 300, 100, 200, 100]);
+    stubHeaderWidths(container, [100, 200, 300, 100, 150, 50, 100]);
 
     fireEvent.keyDown(container.querySelectorAll('.pj-resizer')[0], { key: 'ArrowRight' });
 
@@ -668,7 +670,7 @@ describe('CampaignPaymentsTab', () => {
       <CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />,
     );
     // The beneficiary column is already at the 64px floor, so it can give nothing away.
-    stubHeaderWidths(container, [100, 64, 300, 100, 200, 236]);
+    stubHeaderWidths(container, [100, 64, 300, 100, 136, 64, 236]);
 
     fireEvent.keyDown(container.querySelectorAll('.pj-resizer')[0], { key: 'ArrowRight' });
 
@@ -1136,5 +1138,70 @@ describe('CampaignPaymentsTab', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(document.querySelector('.side-panel')).toBeNull();
+  });
+});
+
+// ── Journal: proof column (accounting-export EXP-9) ─────────────────────────
+
+describe('CampaignPaymentsTab — proof column', () => {
+  const mockSaveProof = savePaymentProof as ReturnType<typeof vi.fn>;
+  const proof = { date: '2026-06-02', reference: 'FAC-2026-0187', fileName: 'facture.pdf', hasFile: true };
+
+  it('offers a proof button on executed payouts only (the server refuses the others with 409)', () => {
+    setupMocks();
+    const payouts = [
+      { ...samplePayout, id: 'done' },
+      { ...inFlightPayout, id: 'in-flight' },
+      { ...releasedPayout, id: 'released' },
+      { ...samplePayout, id: 'cancelled', status: 'CANCELLED' as const },
+    ];
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
+
+    expect(screen.getAllByRole('button', { name: 'add' })).toHaveLength(1);
+    expect(document.querySelectorAll('.acx-clip')).toHaveLength(1);
+  });
+
+  it('shows 📎 titled with the reference when a proof exists, « +📎 » otherwise', () => {
+    setupMocks();
+    const payouts = [{ ...samplePayout, id: 'with', proof }, { ...samplePayout, id: 'without' }];
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
+
+    const has = screen.getByRole('button', { name: 'has:{"name":"FAC-2026-0187"}' });
+    expect(has).toHaveClass('acx-clip', 'has');
+    expect(has.textContent).toBe('📎');
+    const add = screen.getByRole('button', { name: 'add' });
+    expect(add).toHaveClass('acx-clip', 'add');
+    expect(add.textContent).toBe('+📎');
+  });
+
+  it('opens the proof dialog prefilled, without opening the detail panel', () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [{ ...samplePayout, proof }] })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^has:/ }));
+
+    expect(document.querySelector('.side-panel')).toBeNull();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveClass('mod', 'mod-sm');
+    expect(within(dialog).getByDisplayValue('2026-06-02')).toBeDefined();
+    expect(within(dialog).getByDisplayValue('FAC-2026-0187')).toBeDefined();
+    // Context line in the journal's own formatting: fr-FR amount, Paris day of the execution.
+    expect(within(dialog).getByText(/^context:/).textContent).toContain('"label":"Achat fournitures"');
+    expect(within(dialog).getByText(/^context:/).textContent).toContain('"date":"01/06/2026"');
+  });
+
+  it('saves the proof and asks the tab to refresh the payouts', async () => {
+    setupMocks();
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    mockSaveProof.mockResolvedValue({ ...samplePayout, proof });
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout], refetch })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'add' }));
+    fireEvent.change(screen.getByPlaceholderText('referencePlaceholder'), { target: { value: 'FAC-2026-0187' } });
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+
+    await waitFor(() => expect(refetch).toHaveBeenCalledWith(true));
+    expect(mockSaveProof).toHaveBeenCalledWith('camp-1', 'payout-1', { date: '', reference: 'FAC-2026-0187', file: null });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

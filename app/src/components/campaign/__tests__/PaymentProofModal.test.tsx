@@ -1,0 +1,236 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import { AxiosError, type AxiosResponse } from 'axios';
+import { PaymentProofModal, proofFileErrorKey, type PaymentProofTarget } from '../PaymentProofModal';
+import { useToastStore } from '@/stores/toastStore';
+import { PROOF_MAX_FILE_BYTES, type PayoutProofDto } from '@/types/payment';
+import fr from '../../../../messages/fr.json';
+
+// Real messages, no next-intl mock: the labels below are the mock-up wording.
+
+const { mockSave, mockDownload, mockSaveFile } = vi.hoisted(() => ({
+  mockSave: vi.fn(),
+  mockDownload: vi.fn(),
+  mockSaveFile: vi.fn(),
+}));
+vi.mock('@/lib/api/payment', () => ({ savePaymentProof: mockSave, downloadPaymentProof: mockDownload }));
+vi.mock('@/lib/api/accounting', () => ({ saveDownloadedFile: mockSaveFile }));
+
+const STORED: PayoutProofDto = { date: '2026-11-04', reference: 'FAC-2026-0187', fileName: 'facture.pdf', hasFile: true };
+
+const target = (proof: PayoutProofDto | null = null): PaymentProofTarget => ({
+  campaignId: 'c1',
+  payoutId: 'p1',
+  label: 'Location du car',
+  payee: 'Autocars Martin',
+  amount: '450,00 €',
+  date: '05/11/2026',
+  proof,
+});
+
+function renderModal(proof: PayoutProofDto | null = null) {
+  const onClose = vi.fn();
+  const onSaved = vi.fn();
+  const result = render(
+    <NextIntlClientProvider locale="fr" messages={fr}>
+      <PaymentProofModal target={target(proof)} onClose={onClose} onSaved={onSaved} />
+    </NextIntlClientProvider>,
+  );
+  return { ...result, onClose, onSaved };
+}
+
+/** A file of the given type and (declared) size. */
+function fileOf(name: string, type: string, size = 1000): File {
+  const file = new File(['x'], name, { type });
+  Object.defineProperty(file, 'size', { value: size });
+  return file;
+}
+
+const fileInput = () => screen.getByTestId('proof-file-input') as HTMLInputElement;
+const pickFile = (file: File) => fireEvent.change(fileInput(), { target: { files: [file] } });
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+const httpError = (status: number) =>
+  new AxiosError('refused', 'ERR', undefined, undefined, { status, data: {} } as AxiosResponse);
+
+beforeEach(() => {
+  mockSave.mockReset();
+  mockDownload.mockReset();
+  mockSaveFile.mockReset();
+  useToastStore.setState({ toasts: [] });
+});
+
+describe('PaymentProofModal — content', () => {
+  it('renders the context line, the optional fields and the upload zone of the mock-up', () => {
+    renderModal();
+
+    const dialog = screen.getByRole('dialog', { name: 'Justificatif' });
+    expect(dialog).toHaveClass('mod', 'mod-sm');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog.parentElement).toHaveClass('ov', 'on');
+    // Portalled: a `.card:hover` transform must not trap the fixed overlay inside the card.
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
+    expect(screen.getByText('Location du car · Autocars Martin · 450,00 € · 05/11/2026')).toHaveClass('acx-modal-ctx');
+    const reference = screen.getByLabelText(/Référence/);
+    expect(reference).toHaveAttribute('placeholder', 'ex. FAC-2026-0187');
+    expect(reference).toHaveAttribute('maxLength', '100');
+    expect(screen.getByLabelText(/Date du justificatif/)).toHaveAttribute('type', 'date');
+    expect(screen.getByLabelText(/Date du justificatif/)).toHaveFocus();
+    expect(screen.getByTestId('proof-upload')).toHaveClass('upload');
+    expect(screen.getByText('PDF, JPG ou PNG · 10 Mo max')).toBeInTheDocument();
+    expect(fileInput()).toHaveAttribute('accept', 'application/pdf,image/jpeg,image/png');
+    expect(screen.queryByTestId('proof-file-line')).toBeNull();
+  });
+
+  it('prefills date and reference from the stored proof and shows its file with « Voir »', async () => {
+    mockDownload.mockResolvedValue({ blob: new Blob(['x']), fileName: 'facture.pdf' });
+    renderModal(STORED);
+
+    expect(screen.getByLabelText(/Date du justificatif/)).toHaveValue('2026-11-04');
+    expect(screen.getByLabelText(/Référence/)).toHaveValue('FAC-2026-0187');
+    expect(screen.getByTestId('proof-file-line').textContent).toContain('📎 facture.pdf');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Voir' }));
+    await waitFor(() => expect(mockSaveFile).toHaveBeenCalledWith({ blob: expect.any(Blob), fileName: 'facture.pdf' }));
+    expect(mockDownload).toHaveBeenCalledWith('c1', 'p1', 'facture.pdf');
+  });
+
+  it('explains a failed download', async () => {
+    mockDownload.mockRejectedValue(httpError(404));
+    renderModal(STORED);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Voir' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de télécharger le fichier.');
+  });
+
+  it('closes on Escape, on the backdrop, on × and on « Annuler »', () => {
+    const { onClose } = renderModal();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    fireEvent.click(screen.getByRole('dialog')); // inside the dialog: not a backdrop click
+
+    expect(onClose).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the focus inside the dialog', () => {
+    renderModal();
+    const save = screen.getByRole('button', { name: 'Enregistrer' });
+    const close = screen.getByRole('button', { name: 'Fermer' });
+
+    save.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(save).toHaveFocus();
+  });
+});
+
+describe('PaymentProofModal — file', () => {
+  it('validates the type and the size client-side (PDF / JPG / PNG, 10 MB)', () => {
+    expect(proofFileErrorKey(fileOf('a.pdf', 'application/pdf'))).toBeNull();
+    expect(proofFileErrorKey(fileOf('a.jpg', 'image/jpeg'))).toBeNull();
+    expect(proofFileErrorKey(fileOf('a.png', 'image/png', PROOF_MAX_FILE_BYTES))).toBeNull();
+    expect(proofFileErrorKey(fileOf('a.txt', 'text/plain'))).toBe('errors.fileType');
+    expect(proofFileErrorKey(fileOf('a.pdf', 'application/pdf', PROOF_MAX_FILE_BYTES + 1))).toBe('errors.fileSize');
+  });
+
+  it('refuses a file of another type, and keeps nothing', () => {
+    renderModal();
+
+    pickFile(fileOf('notes.txt', 'text/plain'));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Format non accepté : choisissez un PDF, un JPG ou un PNG.');
+    expect(screen.queryByTestId('proof-file-line')).toBeNull();
+  });
+
+  it('refuses a file over 10 MB', () => {
+    renderModal();
+
+    pickFile(fileOf('scan.pdf', 'application/pdf', PROOF_MAX_FILE_BYTES + 1));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Fichier trop lourd : 10 Mo maximum.');
+    expect(screen.queryByTestId('proof-file-line')).toBeNull();
+  });
+
+  it('shows a picked file as « Prêt » in place of the stored one, and sends it', async () => {
+    mockSave.mockResolvedValue({ id: 'p1', proof: STORED });
+    renderModal(STORED);
+    const scan = fileOf('scan.png', 'image/png');
+
+    pickFile(scan);
+
+    const line = screen.getByTestId('proof-file-line');
+    expect(line.textContent).toContain('📎 scan.png');
+    expect(screen.getByText('Prêt')).toHaveClass('chip', 'green');
+    expect(screen.queryByRole('button', { name: 'Voir' })).toBeNull();
+    save();
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][2].file).toBe(scan);
+  });
+
+  it('accepts a dropped file', () => {
+    renderModal();
+    const zone = screen.getByTestId('proof-upload');
+
+    fireEvent.dragOver(zone);
+    expect(zone).toHaveClass('dragover');
+    fireEvent.drop(zone, { dataTransfer: { files: [fileOf('facture.pdf', 'application/pdf')] } });
+
+    expect(zone).not.toHaveClass('dragover');
+    expect(screen.getByTestId('proof-file-line').textContent).toContain('📎 facture.pdf');
+  });
+});
+
+describe('PaymentProofModal — save', () => {
+  it('sends no file when none is chosen: the stored one is kept by the server', async () => {
+    const saved = { id: 'p1', proof: { ...STORED, reference: 'FAC-2' } };
+    mockSave.mockResolvedValue(saved);
+    const { onSaved, onClose } = renderModal(STORED);
+
+    fireEvent.change(screen.getByLabelText(/Référence/), { target: { value: 'FAC-2' } });
+    save();
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(mockSave).toHaveBeenCalledWith('c1', 'p1', { date: '2026-11-04', reference: 'FAC-2', file: null });
+    expect(onClose).toHaveBeenCalled();
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ type: 'success', messageKey: 'proofSaved' }),
+    ]);
+  });
+
+  it('sends everything empty when the fields are cleared and no file exists: the server deletes the proof', async () => {
+    mockSave.mockResolvedValue({ id: 'p1', proof: null });
+    const proofWithoutFile = { ...STORED, fileName: null, hasFile: false };
+    const { onSaved } = renderModal(proofWithoutFile);
+
+    fireEvent.change(screen.getByLabelText(/Date du justificatif/), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/Référence/), { target: { value: '' } });
+    save();
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ id: 'p1', proof: null }));
+    expect(mockSave).toHaveBeenCalledWith('c1', 'p1', { date: '', reference: '', file: null });
+  });
+
+  it.each([
+    [422, 'Justificatif refusé'],
+    [413, 'Fichier trop lourd : 10 Mo maximum.'],
+    [400, 'Date illisible'],
+    [409, 'Ce paiement n’est pas exécuté'],
+    [404, 'Paiement introuvable'],
+    [500, 'Impossible d’enregistrer le justificatif.'],
+  ])('explains a %i refusal in the dialog and stays open', async (status, message) => {
+    mockSave.mockRejectedValue(httpError(status));
+    const { onSaved, onClose } = renderModal();
+
+    save();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+  });
+});

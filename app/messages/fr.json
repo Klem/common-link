@@ -439,7 +439,8 @@
     },
     "paymentCancelled": "Paiement annulé : son montant est de nouveau disponible.",
     "paymentCancelError": "Impossible d'annuler ce paiement. Veuillez réessayer.",
-    "cashOutConfirmed": "Virement confirmé : les fonds sont disponibles"
+    "cashOutConfirmed": "Virement confirmé : les fonds sont disponibles",
+    "proofSaved": "Justificatif enregistré"
   },
   "compliance": {
     "alerts": {
@@ -1391,6 +1392,65 @@
             "emptyPeriodWider": "Essayez une échelle plus large ou une autre période.",
             "emptyPeriodOther": "Changez de campagne ou de période."
           }
+        },
+        "data": {
+          "caption": "Recettes et dépenses",
+          "pills": {
+            "ALL": "Tout",
+            "IN": "Recettes",
+            "OUT": "Dépenses"
+          },
+          "pillsLabel": "Sens des opérations",
+          "searchPlaceholder": "Rechercher…",
+          "searchLabel": "Rechercher une opération",
+          "col": {
+            "date": "Date",
+            "op": "Opération",
+            "type": "Catégorie",
+            "amount": "Montant",
+            "proof": "Justificatif"
+          },
+          "sortAscending": "Trier par {column}, ordre croissant",
+          "sortDescending": "Trier par {column}, ordre décroissant",
+          "new": "Nouveau",
+          "donation": "Don",
+          "operation": "{label} · {who}",
+          "empty": "Aucune opération ne correspond.",
+          "loading": "Chargement des opérations…",
+          "more": "{count, plural, one {Afficher plus (# restante)} other {Afficher plus (# restantes)}}",
+          "loadMoreError": "Impossible de charger les opérations suivantes."
+        },
+        "proof": {
+          "title": "Justificatif",
+          "close": "Fermer",
+          "context": "{label} · {payee} · {amount} · {date}",
+          "date": "Date du justificatif",
+          "reference": "Référence",
+          "referencePlaceholder": "ex. FAC-2026-0187",
+          "file": "Fichier",
+          "optional": "(facultatif)",
+          "uploadChoose": "Choisir un fichier",
+          "uploadOrDrop": "ou glisser-déposer",
+          "uploadHint": "PDF, JPG ou PNG · 10 Mo max",
+          "view": "Voir",
+          "ready": "Prêt",
+          "cancel": "Annuler",
+          "save": "Enregistrer",
+          "button": {
+            "has": "Justificatif {name}",
+            "hasNoName": "Justificatif (sans référence)",
+            "add": "Ajouter un justificatif (facultatif)"
+          },
+          "errors": {
+            "fileType": "Format non accepté : choisissez un PDF, un JPG ou un PNG.",
+            "fileSize": "Fichier trop lourd : 10 Mo maximum.",
+            "rejected": "Justificatif refusé : la référence fait au plus 100 caractères, le fichier doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
+            "invalidDate": "Date illisible : saisissez une date valide.",
+            "notConfirmed": "Ce paiement n’est pas exécuté : un justificatif ne se joint qu’à un paiement exécuté.",
+            "notFound": "Paiement introuvable. Rechargez la page.",
+            "generic": "Impossible d’enregistrer le justificatif. Réessayez.",
+            "download": "Impossible de télécharger le fichier. Réessayez."
+          }
         }
       }
     },
@@ -1782,7 +1842,8 @@
             "date": "Date",
             "payee": "Bénéficiaire",
             "status": "Statut",
-            "type": "Poste"
+            "type": "Poste",
+            "proof": "Justificatif"
           },
           "counter": "{count, plural, one {# paiement affiché} other {# paiements affichés}} · {total}",
           "csv": {

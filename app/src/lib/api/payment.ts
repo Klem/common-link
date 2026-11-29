@@ -82,7 +82,8 @@ export interface PaymentProofInput {
  * reference are always overwritten (absent clears them), a new file replaces the stored one, no file keeps it, and
  * the proof is deleted when nothing is left. Client-side checks (type, 10 MB, reference length) are the caller's;
  * the backend re-validates: 422 (reference too long, file type / size / bytes), 413 (request over the multipart
- * limit), 400 (unreadable date), 409 (payout not CONFIRMED), 404.
+ * limit), 400 (unreadable date), 409 (payout not CONFIRMED), 404. Silent (no global 409 / 5xx toast): the proof
+ * dialog explains every refusal itself.
  * Calls `PUT /api/campaigns/{campaignId}/payments/{payoutId}/proof` as multipart form data.
  *
  * @return the payout with its `proof` (null once deleted).
@@ -96,11 +97,12 @@ export const savePaymentProof = (
   if (input.date) form.append('date', input.date);
   if (input.reference && input.reference.trim()) form.append('reference', input.reference.trim());
   if (input.file) form.append('file', input.file);
-  return api.put<PayoutDto>(`${base(campaignId)}/${payoutId}/proof`, form).then((r) => r.data);
+  return api.put<PayoutDto>(`${base(campaignId)}/${payoutId}/proof`, form, { silentErrors: true }).then((r) => r.data);
 };
 
 /**
- * Downloads the proof file of a payout under its original name (404 when it has none).
+ * Downloads the proof file of a payout under its original name (404 when it has none). Silent (no global 5xx
+ * toast): the proof dialog explains a failed download itself.
  * Calls `GET /api/campaigns/{campaignId}/payments/{payoutId}/proof/file`.
  *
  * @param fallbackName file name used when the response carries none (e.g. the proof's `fileName`).
@@ -110,7 +112,10 @@ export async function downloadPaymentProof(
   payoutId: string,
   fallbackName: string,
 ): Promise<DownloadedFile> {
-  const response = await api.get<Blob>(`${base(campaignId)}/${payoutId}/proof/file`, { responseType: 'blob' });
+  const response = await api.get<Blob>(`${base(campaignId)}/${payoutId}/proof/file`, {
+    responseType: 'blob',
+    silentErrors: true,
+  });
   const disposition = String(response.headers?.['content-disposition'] ?? '');
   return { blob: response.data, fileName: fileNameFromDisposition(disposition) ?? fallbackName };
 }

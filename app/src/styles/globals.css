@@ -3774,3 +3774,9 @@ tr:hover .acx-clip.add{opacity:.7}
 /* EXP-8: balance colour of the chart totals (mock-up sets style.color inline) */
 .acx-total-v.acx-total-pos{color:var(--teal-dark)}
 .acx-total-v.acx-total-neg{color:var(--warm-coral)}
+/* EXP-9: the shared .pj-payee has no max-width (mock-up: max-width:280px) — scoped to the Données tab */
+.pj-payee.acx-payee{max-width:280px}
+/* EXP-9: server refusal shown inside the proof dialog */
+.alert.acx-modal-alert{margin-top:16px;padding:10px 14px;font-size:13px}
+/* EXP-9: proof column of the payments journal — never narrower than the journal's 64px resize floor */
+.cm-table.pj-table .pj-th-proof{width:64px}

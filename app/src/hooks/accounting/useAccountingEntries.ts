@@ -50,6 +50,11 @@ export interface UseAccountingEntriesResult {
   loadMore: () => Promise<void>;
   /** Reloads the first {@link ENTRIES_INITIAL_LIMIT} rows with the current filters. */
   refetch: () => Promise<void>;
+  /**
+   * Patches one loaded row in place (e.g. its `proof` after a save), keeping every row appended by « Afficher plus »
+   * — a {@link refetch} would drop them. No-op when the row is not loaded.
+   */
+  updateItem: (id: string, patch: Partial<AccountingEntryDto>) => void;
 }
 
 /**
@@ -130,6 +135,10 @@ export function useAccountingEntries(filters: AccountingEntriesFilters): UseAcco
     }
   }, [query]);
 
+  const updateItem = useCallback((id: string, patch: Partial<AccountingEntryDto>) => {
+    setItems((previous) => previous.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }, []);
+
   useEffect(() => {
     void refetch();
     return () => {
@@ -148,5 +157,6 @@ export function useAccountingEntries(filters: AccountingEntriesFilters): UseAcco
     hasMore: !isLoading && total !== null && items.length < total,
     loadMore,
     refetch,
+    updateItem,
   };
 }

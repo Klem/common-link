@@ -261,6 +261,7 @@ export function CampaignPaymentsTab({ campaign, payments }: Props) {
         onRetry={handleRetry}
         onCancel={setCancelTarget}
         onOpen={(p) => setDetailPayoutId(p.id)}
+        onProofSaved={() => void payments.refetch(true)}
       />
 
       <PayoutDetailPanel

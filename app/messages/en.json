@@ -439,7 +439,8 @@
     },
     "paymentCancelled": "Payout cancelled: its amount is available again.",
     "paymentCancelError": "This payout could not be cancelled. Please try again.",
-    "cashOutConfirmed": "Transfer confirmed: the funds are available"
+    "cashOutConfirmed": "Transfer confirmed: the funds are available",
+    "proofSaved": "Proof saved"
   },
   "compliance": {
     "alerts": {
@@ -1391,6 +1392,65 @@
             "emptyPeriodWider": "Try a wider scale or another period.",
             "emptyPeriodOther": "Pick another campaign or period."
           }
+        },
+        "data": {
+          "caption": "Receipts and expenses",
+          "pills": {
+            "ALL": "All",
+            "IN": "Receipts",
+            "OUT": "Expenses"
+          },
+          "pillsLabel": "Direction of the operations",
+          "searchPlaceholder": "Search…",
+          "searchLabel": "Search an operation",
+          "col": {
+            "date": "Date",
+            "op": "Operation",
+            "type": "Category",
+            "amount": "Amount",
+            "proof": "Proof"
+          },
+          "sortAscending": "Sort by {column}, ascending",
+          "sortDescending": "Sort by {column}, descending",
+          "new": "New",
+          "donation": "Donation",
+          "operation": "{label} · {who}",
+          "empty": "No operation matches.",
+          "loading": "Loading the operations…",
+          "more": "{count, plural, one {Show more (# left)} other {Show more (# left)}}",
+          "loadMoreError": "Could not load the next operations."
+        },
+        "proof": {
+          "title": "Proof",
+          "close": "Close",
+          "context": "{label} · {payee} · {amount} · {date}",
+          "date": "Proof date",
+          "reference": "Reference",
+          "referencePlaceholder": "e.g. INV-2026-0187",
+          "file": "File",
+          "optional": "(optional)",
+          "uploadChoose": "Choose a file",
+          "uploadOrDrop": "or drag and drop",
+          "uploadHint": "PDF, JPG or PNG · 10 MB max",
+          "view": "View",
+          "ready": "Ready",
+          "cancel": "Cancel",
+          "save": "Save",
+          "button": {
+            "has": "Proof {name}",
+            "hasNoName": "Proof (no reference)",
+            "add": "Add a proof (optional)"
+          },
+          "errors": {
+            "fileType": "Format not accepted: choose a PDF, a JPG or a PNG.",
+            "fileSize": "File too large: 10 MB maximum.",
+            "rejected": "Proof refused: the reference is at most 100 characters, the file must be a valid PDF, JPG or PNG of 10 MB maximum.",
+            "invalidDate": "Unreadable date: enter a valid date.",
+            "notConfirmed": "This payment has not been executed: a proof can only be attached to an executed payment.",
+            "notFound": "Payment not found. Reload the page.",
+            "generic": "Could not save the proof. Try again.",
+            "download": "Could not download the file. Try again."
+          }
         }
       }
     },
@@ -1782,7 +1842,8 @@
             "date": "Date",
             "payee": "Beneficiary",
             "status": "Status",
-            "type": "Account line"
+            "type": "Account line",
+            "proof": "Proof"
           },
           "counter": "{count, plural, one {# payment shown} other {# payments shown}} · {total}",
           "csv": {

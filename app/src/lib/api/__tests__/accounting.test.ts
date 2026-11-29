@@ -137,8 +137,10 @@ describe('payment proof API', () => {
 
     await savePaymentProof('c1', 'p1', { date: '2026-11-02', reference: ' FAC-1 ', file });
 
-    const [url, form] = mockPut.mock.calls[0] as [string, FormData];
+    const [url, form, config] = mockPut.mock.calls[0] as [string, FormData, unknown];
     expect(url).toBe('/api/campaigns/c1/payments/p1/proof');
+    // Silent: the proof dialog explains a 409 / 5xx itself, no global toast on top.
+    expect(config).toEqual({ silentErrors: true });
     expect(form.get('date')).toBe('2026-11-02');
     expect(form.get('reference')).toBe('FAC-1');
     expect((form.get('file') as File).name).toBe('facture.pdf');
@@ -161,7 +163,10 @@ describe('payment proof API', () => {
 
     const file = await downloadPaymentProof('c1', 'p1', 'justificatif');
 
-    expect(mockGet).toHaveBeenCalledWith('/api/campaigns/c1/payments/p1/proof/file', { responseType: 'blob' });
+    expect(mockGet).toHaveBeenCalledWith('/api/campaigns/c1/payments/p1/proof/file', {
+      responseType: 'blob',
+      silentErrors: true,
+    });
     expect(file.fileName).toBe('facture.pdf');
   });
 });

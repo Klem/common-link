@@ -9,11 +9,16 @@ import en from '../../../../messages/en.json';
 
 // Real messages, no next-intl mock: the labels below are the mock-up wording.
 
-const { mockGetChart, mockGetCampaigns } = vi.hoisted(() => ({
+const { mockGetChart, mockGetCampaigns, mockGetEntries } = vi.hoisted(() => ({
   mockGetChart: vi.fn(),
   mockGetCampaigns: vi.fn(),
+  mockGetEntries: vi.fn(),
 }));
-vi.mock('@/lib/api/accounting', () => ({ getAccountingChart: mockGetChart }));
+vi.mock('@/lib/api/accounting', () => ({
+  getAccountingChart: mockGetChart,
+  getAccountingEntries: mockGetEntries,
+  saveDownloadedFile: vi.fn(),
+}));
 vi.mock('@/lib/api/campaign', () => ({ getCampaigns: mockGetCampaigns, deleteCampaign: vi.fn() }));
 
 const SUMMARY: AccountingSummaryDto = {
@@ -83,6 +88,8 @@ beforeEach(() => {
     { id: 'c2', name: 'Rénovation de la cour' },
   ]);
   chartAnswering({ '2026-11-03': [1200, 300], '2026-11-20': [0, 1500] });
+  mockGetEntries.mockReset();
+  mockGetEntries.mockResolvedValue({ items: [], total: 0, counts: { ALL: 0, IN: 0, OUT: 0 } });
 });
 
 afterEach(() => {
@@ -225,7 +232,30 @@ describe('AccountingCard — header', () => {
     }));
   });
 
-  it('switches tabs by click, by arrow keys and from the hint link (Données panel left to EXP-9)', async () => {
+  it('loads the Données tab on the card campaign and window, and follows ‹ and the campaign select', async () => {
+    renderCard();
+    fireEvent.click(screen.getByRole('tab', { name: 'Données' }));
+
+    expect(await screen.findByText('Aucune opération ne correspond.')).toBeInTheDocument();
+    expect(mockGetEntries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ campaignId: null, from: '2026-11-01', to: '2026-11-30', offset: 0, limit: 15 }),
+    );
+    expect(screen.getByRole('tabpanel').firstElementChild).toHaveClass('acx-fade');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Période précédente' }));
+    await waitFor(() =>
+      expect(mockGetEntries).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-10-01', to: '2026-10-31' })),
+    );
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Classe verte 2026' })).toBeInTheDocument());
+    fireEvent.change(screen.getByRole('combobox', { name: 'Campagne' }), { target: { value: 'c1' } });
+    await waitFor(() =>
+      expect(mockGetEntries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ campaignId: 'c1', from: '2026-10-01', to: '2026-10-31' }),
+      ),
+    );
+  });
+
+  it('switches tabs by click, by arrow keys and from the hint link', async () => {
     reducedMotion();
     const { container } = renderCard();
     await waitFor(() => expect(container.querySelector('svg.acx-chart')).toBeInTheDocument());
