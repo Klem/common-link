@@ -170,25 +170,29 @@ export const deleteExportProfile = (id: string): Promise<void> =>
 
 /**
  * Counter of the export window: operations the settings select and files they produce. May answer 422 with any
- * `AccountingExportErrorCode` except `EXPORT_NO_OPERATIONS`.
+ * `AccountingExportErrorCode` except `EXPORT_NO_OPERATIONS`. Silent (no global error toast): the export window shows
+ * every refusal inline.
  * Calls `GET /api/association/accounting/exports/preview`.
  *
  * @param request export settings (from / to only matter for CUSTOM).
  */
 export const previewExport = (request: AccountingExportRequest): Promise<AccountingExportPreviewDto> =>
-  api.get<AccountingExportPreviewDto>(`${EXPORTS}/preview`, { params: compactParams(request) }).then((r) => r.data);
+  api
+    .get<AccountingExportPreviewDto>(`${EXPORTS}/preview`, { params: compactParams(request), silentErrors: true })
+    .then((r) => r.data);
 
 /**
  * Generates an export, records it in the history and returns its file (xlsx, csv, tsv or zip) with the export id
  * and operation count read from the `X-Export-Id` / `X-Operation-Count` headers. A 422 body is parsed back from
- * the blob, so {@link problemCodeOf} returns its `AccountingExportErrorCode`.
+ * the blob, so {@link problemCodeOf} returns its `AccountingExportErrorCode`. Silent: the caller explains every
+ * failure (`exportErrorKey`).
  * Calls `POST /api/association/accounting/exports`.
  *
  * @param request export settings.
  */
 export async function createExport(request: AccountingExportRequest): Promise<ExportedFile> {
   const response = await api
-    .post<Blob>(EXPORTS, request, { responseType: 'blob' })
+    .post<Blob>(EXPORTS, request, { responseType: 'blob', silentErrors: true })
     .catch(parseBlobErrorBody);
   return {
     ...toDownloadedFile(response, 'export'),
@@ -205,7 +209,7 @@ export const listExports = (): Promise<AccountingExportHistoryDto[]> =>
   api.get<AccountingExportHistoryDto[]>(EXPORTS).then((r) => r.data);
 
 /**
- * Downloads the stored file of a past export, byte-identical to the original.
+ * Downloads the stored file of a past export, byte-identical to the original. Silent: the caller explains a failure.
  * Calls `GET /api/association/accounting/exports/{id}/file`.
  *
  * @param id export id.
@@ -213,7 +217,7 @@ export const listExports = (): Promise<AccountingExportHistoryDto[]> =>
  */
 export async function downloadExportFile(id: string, fallbackName: string): Promise<DownloadedFile> {
   const response = await api
-    .get<Blob>(`${EXPORTS}/${id}/file`, { responseType: 'blob' })
+    .get<Blob>(`${EXPORTS}/${id}/file`, { responseType: 'blob', silentErrors: true })
     .catch(parseBlobErrorBody);
   return toDownloadedFile(response, fallbackName);
 }

@@ -294,3 +294,18 @@ describe('AccountingDataTab — proof', () => {
     ]);
   });
 });
+
+describe('AccountingDataTab — refresh after an export', () => {
+  it('reloads the first rows when the page bumps refreshKey, not on mount', async () => {
+    const { rerenderTab } = renderTab({ refreshKey: 0 });
+    await waitFor(() => expect(bodyRows()).toHaveLength(3));
+    expect(mockGetEntries).toHaveBeenCalledTimes(1);
+
+    mockGetEntries.mockResolvedValue({ items: [{ ...donation, isNew: false }], total: 1, counts: COUNTS });
+    rerenderTab({ refreshKey: 1 });
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
+    expect(mockGetEntries).toHaveBeenCalledTimes(2);
+    expect(lastQuery()).toMatchObject({ offset: 0, limit: 15 });
+  });
+});

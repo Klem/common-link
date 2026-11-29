@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { PaymentProofButton } from '@/components/campaign/PaymentProofButton';
 import { PaymentProofModal, type PaymentProofTarget } from '@/components/campaign/PaymentProofModal';
@@ -30,6 +30,8 @@ export interface AccountingDataTabProps {
    * the « Nouveau » chip is hidden (page state `first`).
    */
   hasExports: boolean;
+  /** Changing it reloads the first rows with the current filters (bumped by the page after an export). */
+  refreshKey?: number;
 }
 
 /** Delay between the last keystroke and the search request. */
@@ -55,7 +57,7 @@ const COLUMNS: readonly AccountingSortKey[] = [
  * Expenses carry the proof button (📎 / « +📎 ») opening {@link PaymentProofModal}; a save patches the row in place.
  * Amounts and days follow the active locale, like the chart.
  */
-export function AccountingDataTab({ campaignId, from, to, hasExports }: AccountingDataTabProps) {
+export function AccountingDataTab({ campaignId, from, to, hasExports, refreshKey = 0 }: AccountingDataTabProps) {
   const t = useTranslations('dashboard.association.accounting');
   const locale = useLocale();
   const [direction, setDirection] = useState<DirectionFilter>(DirectionFilter.ALL);
@@ -71,6 +73,14 @@ export function AccountingDataTab({ campaignId, from, to, hasExports }: Accounti
   }, [search]);
 
   const entries = useAccountingEntries({ campaignId, from, to, direction, q, sort, dir });
+  const mountedRefreshKey = useRef(refreshKey);
+
+  // After an export: reload (skipped on mount, the hook loads by itself).
+  useEffect(() => {
+    if (refreshKey === mountedRefreshKey.current) return;
+    mountedRefreshKey.current = refreshKey;
+    void entries.refetch();
+  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Same column → flips the direction; another column → its own first direction (newest / largest / A→Z first). */
   const handleSort = (key: AccountingSortKey) => {

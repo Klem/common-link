@@ -443,7 +443,20 @@
     "proofSaved": "Proof saved",
     "exportProfileCreated": "Format “{name}” created: it is ready for every export.",
     "exportProfileSaved": "Format “{name}” saved.",
-    "exportProfileDeleted": "Format “{name}” deleted"
+    "exportProfileDeleted": "Format “{name}” deleted",
+    "accountingFormatChosen": "Format chosen: {name}",
+    "accountingExportReady": "Export ready: {count, plural, one {# operation} other {# operations}}.",
+    "accountingExportReadyFirst": "Export ready: {count, plural, one {# operation} other {# operations}}. Next time, one click will do.",
+    "accountingExportReadyZip": "Export ready: {parts} files in a .zip, to import in order.",
+    "accountingExportErrors": {
+      "EXPORT_PERIOD_DATES_REQUIRED": "Choose the first and the last day of the period.",
+      "EXPORT_PERIOD_DATES_INVERTED": "The first day must come before the last day of the period.",
+      "EXPORT_BASELINE_NOT_ALLOWED": "This export cannot be used as a reference. Reload the page, then try again.",
+      "EXPORT_NO_OPERATIONS": "Nothing to export with these settings.",
+      "EXPORT_PROOFS_TOO_LARGE": "The proofs are too large for a single export: choose a shorter period or export without the proofs.",
+      "notFound": "Format, campaign or export not found. Reload the page.",
+      "download": "The export could not be downloaded. Try again."
+    }
   },
   "compliance": {
     "alerts": {
@@ -1555,6 +1568,121 @@
             "generic": "Could not save this format. Try again.",
             "deleteFailed": "Could not delete this format. Try again."
           }
+        },
+        "newOperationsTip": "Every operation never exported, including those recorded after your last export with an earlier date (for example a donation confirmed a few days late).",
+        "basicomptaSplit": "BasiCompta accepts 900 lines per import: you will get <b>{parts} files</b> in a .zip, to import in order.",
+        "formats": {
+          "basicomptaName": "BasiCompta",
+          "basicomptaDescription": "Ready to import, nothing to set up.",
+          "customDescription": "{count, plural, one {# column} other {# columns}} · {file}",
+          "fileLabel": {
+            "XLSX": "Excel",
+            "CSV": "CSV {separator}",
+            "TSV": "TSV"
+          }
+        },
+        "hero": {
+          "loadErrorTitle": "Your operations could not be loaded",
+          "loadErrorText": "Check your connection, then try again.",
+          "retry": "Try again",
+          "emptyTitle": "Nothing to export yet",
+          "emptyText": "Your donations and payments will show up here from the first operation.",
+          "upToDateTitle": "Everything is up to date",
+          "upToDateText": "No new operation since your export of {date}.",
+          "anotherExport": "Make another export…",
+          "newTitle": "{count, plural, one {# new operation since your last export} other {# new operations since your last export}}",
+          "newDetail": "{donations, plural, one {# donation} other {# donations}} · {payouts, plural, one {# payment} other {# payments}} · all campaigns",
+          "exportFor": "Export for {format}",
+          "changeFormat": "Change the export format",
+          "menuLabel": "Export formats",
+          "moreSettings": "Choose a campaign, a period or a format…",
+          "moreSettingsHint": "Opens the export window",
+          "foot": "Last export on <b>{date}</b> · {count, plural, one {# operation} other {# operations}} · {format}",
+          "redownload": "Download again",
+          "allExports": "All exports",
+          "first": {
+            "title": "Prepare your first export",
+            "subtitle": "Three steps, only once. Then one click will do.",
+            "step1": "What will you do with this file?",
+            "basicomptaTitle": "I import into BasiCompta",
+            "basicomptaText": "File ready to import, nothing to set up.",
+            "customTitle": "I choose my columns",
+            "customText": "Excel, CSV… with the columns of your choice.",
+            "customPickedTitle": "Custom format: {name}",
+            "customPickedText": "{description} · <u>edit</u>",
+            "duplicatesTip": "If you also import your bank statements into BasiCompta, these operations may show up twice. You can export the expenses only.",
+            "step2": "Check what will be exported",
+            "recap": "<b>{count, plural, one {# operation} other {# operations}}</b> · receipts and expenses · all campaigns · since the beginning",
+            "modify": "Change",
+            "exportButton": "Export {count, plural, one {# operation} other {# operations}}",
+            "pickFirst": "First choose an option above"
+          }
+        },
+        "exportModal": {
+          "title": "Export my operations",
+          "close": "Close",
+          "cancel": "Cancel",
+          "loading": "Loading…",
+          "rows": {
+            "type": "Operations",
+            "campaign": "Campaign",
+            "period": "Period",
+            "format": "Format"
+          },
+          "types": {
+            "BOTH": "Both",
+            "IN": "Receipts",
+            "OUT": "Expenses"
+          },
+          "allCampaigns": "All campaigns",
+          "periods": {
+            "SINCE": "Since your last export ({date})",
+            "LAST_MONTH": "Last month ({month} {year})",
+            "YEAR": "Year {year}",
+            "ALL": "Since the beginning",
+            "CUSTOM": "Custom dates…"
+          },
+          "customFrom": "First day",
+          "customTo": "Last day",
+          "edit": "Edit",
+          "editTitle": "Edit the format “{name}”",
+          "createFormat": "Create my format",
+          "countLabel": "{count, plural, one {operation to export} other {operations to export}}",
+          "nothingSince": "Nothing to export with these settings: everything was already exported.",
+          "nothing": "Nothing to export with these settings.",
+          "duplicates": "If you also import your bank statements into your software, these operations may show up twice.",
+          "dismiss": "Don’t show again",
+          "moreOptions": "More options",
+          "withProofs": "Attach the proofs",
+          "withProofsHint": "The invoices are added to a .zip file, named after their reference.",
+          "exportButton": "Export {count, plural, one {# operation} other {# operations}}",
+          "exportButtonZip": "Export {count, plural, one {# operation} other {# operations}} (.zip)",
+          "exportButtonPending": "Export",
+          "previewError": "The operations could not be counted.",
+          "retry": "Try again"
+        },
+        "history": {
+          "title": "All exports",
+          "close": "Close",
+          "intro": "Every export can be downloaded again, identical.",
+          "caption": "Export history",
+          "col": {
+            "date": "Date",
+            "format": "Format",
+            "content": "Content",
+            "operations": "Operations",
+            "action": "Download again"
+          },
+          "content": {
+            "BOTH": "Receipts and expenses",
+            "IN": "Receipts (donations)",
+            "OUT": "Expenses (payments)"
+          },
+          "allCampaigns": "All campaigns",
+          "redownload": "Download again",
+          "redownloadLabel": "Download the export of {date} again",
+          "empty": "No export yet.",
+          "loading": "Loading the exports…"
         }
       }
     },

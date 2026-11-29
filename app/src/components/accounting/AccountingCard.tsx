@@ -20,6 +20,11 @@ export interface AccountingCardProps {
   summary: AccountingResource<AccountingSummaryDto>;
   /** Europe/Paris day to start from (tests); defaults to the current day. */
   today?: string;
+  /**
+   * Bumped by the page after each export: the Données tab reloads its rows (the « Nouveau » chips change). The chart
+   * is not reloaded: an export never changes the operations.
+   */
+  refreshKey?: number;
 }
 
 /** Tab order (arrow-key navigation). */
@@ -41,7 +46,7 @@ const PANEL_ID = 'acx-card-panel';
  * The chart bars are loaded here rather than in the Graphique tab, which is unmounted on the Données tab: coming back
  * redraws the last bars at once (rising from 0) instead of refetching behind a skeleton.
  */
-export function AccountingCard({ summary, today }: AccountingCardProps) {
+export function AccountingCard({ summary, today, refreshKey = 0 }: AccountingCardProps) {
   const t = useTranslations('dashboard.association.accounting.card');
   const locale = useLocale();
   const state = useAccountingCardState(today);
@@ -123,6 +128,7 @@ export function AccountingCard({ summary, today }: AccountingCardProps) {
         from={state.window.from}
         to={state.window.to}
         hasExports={summary.data.hasExports}
+        refreshKey={refreshKey}
       />
     );
   };

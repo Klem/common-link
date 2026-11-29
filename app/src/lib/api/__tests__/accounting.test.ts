@@ -87,6 +87,7 @@ describe('accounting API', () => {
     });
     expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/exports/preview', {
       params: { format: 'basicompta', type: 'BOTH', period: 'SINCE', withProofs: false, baseline: true, campaignId: 'c1' },
+      silentErrors: true,
     });
   });
 
@@ -103,7 +104,7 @@ describe('accounting API', () => {
 
     const file = await createExport(quickExport);
 
-    expect(mockPost).toHaveBeenCalledWith('/api/association/accounting/exports', quickExport, { responseType: 'blob' });
+    expect(mockPost).toHaveBeenCalledWith('/api/association/accounting/exports', quickExport, { responseType: 'blob', silentErrors: true });
     expect(file).toEqual({ blob, fileName: 'basicompta-2026-11.xlsx', exportId: 'exp-1', operationCount: 12 });
   });
 
@@ -128,7 +129,7 @@ describe('accounting API', () => {
 
     const file = await downloadExportFile('exp-1', 'basicompta-2026-10.zip');
 
-    expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/exports/exp-1/file', { responseType: 'blob' });
+    expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/exports/exp-1/file', { responseType: 'blob', silentErrors: true });
     expect(file.fileName).toBe('basicompta-2026-10.zip');
   });
 
