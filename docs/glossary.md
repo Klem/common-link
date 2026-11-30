@@ -294,7 +294,7 @@ One of the two user types on CommonLink. A donor is an individual or entity that
 `business` `functional`
 
 ### Donor Aggregate
-A consolidated view of a single donor's activity within one campaign. Aggregates all confirmed transactions into: total amount donated, transaction count, and date of last donation. Anonymous donors (`DonorProfile.anonymous = true`) appear as "Anonyme" — identity is masked at the service layer, on-chain proof (`providerRef`) is always retained. Backed by `CampaignDonorDto` from `GET /api/campaigns/{campaignId}/donors` (`DonorAggregateService`, Step 6).
+A consolidated view of a single donor's activity within one campaign. Aggregates all confirmed transactions into: total amount donated, transaction count, and date of last donation. Anonymous donors (`DonorProfile.anonymous = true`) appear as "Anonyme" — identity is masked at the service layer, on-chain proof (`providerRef`) is always retained. Backed by `CampaignDonorDto` from `GET /api/campaigns/{campaignId}/donors` (`DonorAggregateService`, Step 6). The same response carries the Donors tab's « Don moyen » (`averageAmount`): the average **per donor** of these totals (sum of the campaign's confirmed donations / number of distinct donors, 2 decimals), computed in SQL on every donor of the campaign whatever the page, sort or name search, anonymous donors included. `GET /api/campaigns/{campaignId}/donors/export` returns every donor aggregate of the campaign as a CSV (all pages, no search, list sort; UTF-8 with BOM, `;`, « Anonyme » masking, last donation as a Europe/Paris day).
 `functional` `technical`
 
 ### Donor Campaign Report

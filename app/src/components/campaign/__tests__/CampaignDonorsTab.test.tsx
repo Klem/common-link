@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { CampaignDonorsTab } from '../CampaignDonorsTab';
 import type { CampaignDto } from '@/types/campaign';
 
@@ -13,9 +13,15 @@ vi.mock('next-intl', () => ({
 }));
 
 vi.mock('@/hooks/campaign/useCampaignDonors');
+vi.mock('@/lib/api/donor-campaign', () => ({ downloadDonorsCsv: vi.fn() }));
+vi.mock('@/lib/api/accounting', () => ({ saveDownloadedFile: vi.fn() }));
 
 import { useCampaignDonors } from '@/hooks/campaign/useCampaignDonors';
+import { downloadDonorsCsv } from '@/lib/api/donor-campaign';
+import { saveDownloadedFile } from '@/lib/api/accounting';
 const mockUseDonors = useCampaignDonors as ReturnType<typeof vi.fn>;
+const mockDownload = downloadDonorsCsv as ReturnType<typeof vi.fn>;
+const mockSave = saveDownloadedFile as ReturnType<typeof vi.fn>;
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────
 
@@ -80,6 +86,7 @@ const basePage = {
   totalPages: 1,
   number: 0,
   size: 12,
+  averageAmount: 141.67,
 };
 
 const defaultHook = {
@@ -219,6 +226,61 @@ describe('CampaignDonorsTab', () => {
     render(<CampaignDonorsTab campaign={campaign} />);
     const spinners = document.querySelectorAll('.animate-spin');
     expect(spinners.length).toBeGreaterThan(0);
+  });
+
+  it('shows the server-side average per donor, not the average of the displayed page', () => {
+    render(<CampaignDonorsTab campaign={campaign} />);
+    // The page alone would give (150 + 50) / 2 = 100,00 €.
+    expect(screen.getByText(/141,67/)).toBeInTheDocument();
+    expect(screen.queryByText(/100,00/)).not.toBeInTheDocument();
+  });
+
+  it('shows — and disables the export when the campaign has no donor (averageAmount null)', () => {
+    mockUseDonors.mockReturnValue({
+      ...defaultHook,
+      donorsPage: { ...basePage, content: [], totalElements: 0, averageAmount: null },
+    });
+    render(<CampaignDonorsTab campaign={campaign} />);
+    expect(screen.getByRole('button', { name: 'exportCsv' })).toBeDisabled();
+  });
+
+  it('keeps the export enabled while a search hides every donor of a campaign that has some', () => {
+    mockUseDonors.mockReturnValue({
+      ...defaultHook,
+      search: 'zzz',
+      donorsPage: { ...basePage, content: [], totalElements: 0 },
+    });
+    render(<CampaignDonorsTab campaign={campaign} />);
+    expect(screen.getByRole('button', { name: 'exportCsv' })).toBeEnabled();
+  });
+
+  it('downloads the server CSV in the current sort and blocks a second click while it runs', async () => {
+    const file = { blob: new Blob(['x']), fileName: 'donateurs-test.csv' };
+    let resolve!: (f: typeof file) => void;
+    mockDownload.mockReturnValue(new Promise((r) => { resolve = r; }));
+    mockUseDonors.mockReturnValue({ ...defaultHook, sort: 'name', direction: 'asc' });
+    render(<CampaignDonorsTab campaign={campaign} />);
+    const button = screen.getByRole('button', { name: 'exportCsv' });
+
+    fireEvent.click(button);
+    expect(mockDownload).toHaveBeenCalledWith('camp-1', 'name', 'asc');
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
+    expect(mockDownload).toHaveBeenCalledTimes(1);
+
+    resolve(file);
+    await waitFor(() => expect(mockSave).toHaveBeenCalledWith(file));
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it('re-enables the export after a failed download without saving anything', async () => {
+    mockDownload.mockRejectedValue(new Error('500'));
+    render(<CampaignDonorsTab campaign={campaign} />);
+    const button = screen.getByRole('button', { name: 'exportCsv' });
+
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(mockSave).not.toHaveBeenCalled();
   });
 
   it('renders pager when totalPages > 1', () => {

@@ -1,11 +1,14 @@
 import api from '@/lib/api';
+import { fileNameFromDisposition } from '@/lib/api/association-documents';
 import { DonorSort, SortDirection } from '@/types/donor-campaign';
-import type { CampaignDonorDto, DonationDto, Page } from '@/types/donor-campaign';
+import type { CampaignDonorsPage, DonationDto, Page } from '@/types/donor-campaign';
+import type { DownloadedFile } from '@/types/accounting';
 
 const base = (campaignId: string) => `/api/campaigns/${campaignId}`;
 
 /**
- * Returns a paginated list of donor aggregates for a campaign, sorted server-side by [sort]/[direction].
+ * Returns a paginated list of donor aggregates for a campaign, sorted server-side by [sort]/[direction], with the
+ * campaign-wide average per donor (`averageAmount`, independent of page, sort and search).
  * Anonymous donors appear as "Anonyme" (masked by the API) and sort as such on [DonorSort.NAME].
  * Calls `GET /api/campaigns/{campaignId}/donors`.
  */
@@ -16,12 +19,31 @@ export const listDonors = (
   search?: string,
   sort: DonorSort = DonorSort.AMOUNT,
   direction: SortDirection = SortDirection.DESC,
-): Promise<Page<CampaignDonorDto>> =>
+): Promise<CampaignDonorsPage> =>
   api
-    .get<Page<CampaignDonorDto>>(`${base(campaignId)}/donors`, {
+    .get<CampaignDonorsPage>(`${base(campaignId)}/donors`, {
       params: { page, size, ...(search ? { search } : {}), sort, direction },
     })
     .then((r) => r.data);
+
+/**
+ * Downloads the CSV of every donor of a campaign (all pages, no name search), sorted like the list by
+ * [sort]/[direction]. The server builds the file (UTF-8 with BOM, `;` separator, « Anonyme » masking) and names it in
+ * `Content-Disposition`; `donateurs.csv` is used when that header carries no name.
+ * Calls `GET /api/campaigns/{campaignId}/donors/export`.
+ */
+export async function downloadDonorsCsv(
+  campaignId: string,
+  sort: DonorSort = DonorSort.AMOUNT,
+  direction: SortDirection = SortDirection.DESC,
+): Promise<DownloadedFile> {
+  const response = await api.get<Blob>(`${base(campaignId)}/donors/export`, {
+    params: { sort, direction },
+    responseType: 'blob',
+  });
+  const disposition = String(response.headers?.['content-disposition'] ?? '');
+  return { blob: response.data, fileName: fileNameFromDisposition(disposition) ?? 'donateurs.csv' };
+}
 
 /**
  * Returns a paginated list of donations made by a donor on a campaign.

@@ -41,7 +41,8 @@ class CsvExportWriter(
     }
 
     companion object {
-        private const val BOM = "﻿"
+        /** UTF-8 byte order mark opening every CSV/TSV file (Excel otherwise garbles accents). */
+        const val BOM = "﻿"
         private const val CRLF = "\r\n"
         private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
@@ -62,6 +63,14 @@ class CsvExportWriter(
 
         /** [value] between double quotes, inner quotes doubled. */
         private fun quote(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+
+        /**
+         * One line of a CSV/TSV file: every value quoted (inner quotes doubled), joined with [delimiter], ending with
+         * CRLF. Values are written as given: render or [neutralize] them first. Also used by the campaign donors CSV
+         * ([org.commonlink.service.DonorAggregateService.exportDonorsCsv]).
+         */
+        fun line(values: List<String>, delimiter: String): String =
+            values.joinToString(delimiter, postfix = CRLF) { quote(it) }
     }
 
     /** One `{baseName}.csv` / `.tsv` file: header row, then one row per operation (see the class doc). */
@@ -78,7 +87,6 @@ class CsvExportWriter(
 
     /** Appends one quoted, delimited line ending with CRLF. */
     private fun StringBuilder.appendLine(values: List<String>) {
-        values.joinTo(this, delimiter) { quote(it) }
-        append(CRLF)
+        append(line(values, delimiter))
     }
 }

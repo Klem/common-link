@@ -349,6 +349,31 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
         pageable: Pageable,
     ): Page<DonorAggregateRow>
 
+    /** Campaign-wide totals of the Donors tab: sum of the confirmed amounts and number of distinct donors. */
+    interface CampaignDonorTotalsRow {
+        /** Sum of the confirmed amounts, null when the campaign has no confirmed donation. */
+        fun getTotalAmount(): BigDecimal?
+
+        /** Number of distinct donors with at least one confirmed donation on the campaign (0 when none). */
+        fun getDonorCount(): Long
+    }
+
+    /**
+     * Sum of the confirmed donations of [campaignId] and number of distinct donors behind them, in one aggregate
+     * (same rows as [findDonorAggregatesByCampaignId], whatever the page or the search). Anonymous donors are counted:
+     * a total reveals no name.
+     */
+    @Query(
+        """
+        SELECT SUM(d.amount)              AS totalAmount,
+               COUNT(DISTINCT d.donor.id) AS donorCount
+        FROM Donation d
+        WHERE d.campaign.id = :campaignId
+          AND d.confirmedAt IS NOT NULL
+        """,
+    )
+    fun findDonorTotalsByCampaignId(@Param("campaignId") campaignId: UUID): CampaignDonorTotalsRow
+
     /**
      * Confirmed donations for a specific donor on a campaign, newest first.
      * Use [pageable] to control page size and offset.
