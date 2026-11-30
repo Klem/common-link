@@ -1732,7 +1732,7 @@
         },
         "showing": "{count} donateur(s)",
         "stats": {
-          "avg": "Don moyen",
+          "avg": "Moyenne par donateur",
           "raised": "Total collecté",
           "top": "Top donateur",
           "total": "Donateurs"

@@ -1732,7 +1732,7 @@
         },
         "showing": "{count} donor(s)",
         "stats": {
-          "avg": "Avg donation",
+          "avg": "Avg per donor",
           "raised": "Total raised",
           "top": "Top donor",
           "total": "Donors"

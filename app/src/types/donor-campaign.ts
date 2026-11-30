@@ -30,7 +30,7 @@ export interface CampaignDonorDto {
 
 /**
  * Response of `GET /api/campaigns/{campaignId}/donors`: one page of donor aggregates plus the campaign-wide
- * « Don moyen » of the Donors tab.
+ * « Moyenne par donateur » (average per donor) of the Donors tab.
  */
 export interface CampaignDonorsPage extends Page<CampaignDonorDto> {
   /**
