@@ -308,4 +308,19 @@ interface PayoutRepository : JpaRepository<Payout, UUID> {
           AND p.confirmedAt IS NOT NULL
     """)
     fun accountingStats(@Param("associationId") associationId: UUID): AccountingOperationStats
+
+    /**
+     * Oldest confirmation instant of [associationId]'s CONFIRMED payouts, per campaign (campaigns without any are
+     * absent). Same rows as [accountingStats]; one grouped query.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.CampaignFirstOperation(c.id, MIN(p.confirmedAt))
+        FROM Payout p
+        JOIN p.campaign c
+        WHERE c.association.id = :associationId
+          AND p.status = org.commonlink.entity.PayoutStatus.CONFIRMED
+          AND p.confirmedAt IS NOT NULL
+        GROUP BY c.id
+    """)
+    fun accountingFirstOperationPerCampaign(@Param("associationId") associationId: UUID): List<CampaignFirstOperation>
 }

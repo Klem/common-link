@@ -12,6 +12,7 @@ import org.commonlink.exception.UnprocessableEntityException
 import org.commonlink.repository.AccountingExportRepository
 import org.commonlink.repository.AccountingExportSummary
 import org.commonlink.repository.AccountingOperationStats
+import org.commonlink.repository.CampaignFirstOperation
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.CampaignRepository
 import org.commonlink.repository.DonationOperationRow
@@ -328,10 +329,12 @@ class AccountingOperationServiceTest {
 
     @Test
     fun `summary counts new operations, the latest baseline export and the oldest Paris day`() {
-        val last = AccountingExportSummary(UUID.randomUUID(), Instant.parse("2026-11-20T08:00:00Z"), 12, "BasiCompta")
+        val last = AccountingExportSummary(UUID.randomUUID(), Instant.parse("2026-11-20T08:00:00Z"), 12, "BasiCompta", "export.xlsx")
         every { donationRepository.accountingStats(associationId) } returns
             AccountingOperationStats(5, 2, Instant.parse("2026-01-31T23:30:00Z"))
         every { payoutRepository.accountingStats(associationId) } returns AccountingOperationStats(0, null, null)
+        every { donationRepository.accountingFirstOperationPerCampaign(associationId) } returns emptyList()
+        every { payoutRepository.accountingFirstOperationPerCampaign(associationId) } returns emptyList()
         every { exportRepository.findBaselineSummaries(associationId, any()) } returns listOf(last)
         every { exportRepository.existsByAssociationId(associationId) } returns true
 
@@ -351,6 +354,8 @@ class AccountingOperationServiceTest {
     fun `summary of an association without operations nor exports`() {
         every { donationRepository.accountingStats(associationId) } returns AccountingOperationStats(0, null, null)
         every { payoutRepository.accountingStats(associationId) } returns AccountingOperationStats(0, null, null)
+        every { donationRepository.accountingFirstOperationPerCampaign(associationId) } returns emptyList()
+        every { payoutRepository.accountingFirstOperationPerCampaign(associationId) } returns emptyList()
         every { exportRepository.findBaselineSummaries(associationId, any()) } returns emptyList()
         every { exportRepository.existsByAssociationId(associationId) } returns false
 
@@ -359,8 +364,44 @@ class AccountingOperationServiceTest {
         assertEquals(0L, summary.newCount)
         assertEquals(0L, summary.totalCount)
         assertNull(summary.firstOperationDate)
+        assertTrue(summary.firstOperationDateByCampaign.isEmpty())
         assertNull(summary.lastBaselineExport)
         assertFalse(summary.hasExports)
+    }
+
+    @Test
+    fun `summary gives each campaign the Paris day of its oldest donation or payout, whichever comes first`() {
+        val donationsFirst = UUID.randomUUID()
+        val payoutsFirst = UUID.randomUUID()
+        val donationsOnly = UUID.randomUUID()
+        every { donationRepository.accountingStats(associationId) } returns
+            AccountingOperationStats(3, 3, Instant.parse("2026-01-31T23:30:00Z"))
+        every { payoutRepository.accountingStats(associationId) } returns
+            AccountingOperationStats(2, 2, Instant.parse("2026-03-01T10:00:00Z"))
+        every { donationRepository.accountingFirstOperationPerCampaign(associationId) } returns listOf(
+            // 23:30 UTC on 31 January = 1 February in Paris.
+            CampaignFirstOperation(donationsFirst, Instant.parse("2026-01-31T23:30:00Z")),
+            CampaignFirstOperation(payoutsFirst, Instant.parse("2026-05-10T10:00:00Z")),
+            CampaignFirstOperation(donationsOnly, Instant.parse("2026-06-01T10:00:00Z")),
+        )
+        every { payoutRepository.accountingFirstOperationPerCampaign(associationId) } returns listOf(
+            CampaignFirstOperation(donationsFirst, Instant.parse("2026-04-01T10:00:00Z")),
+            CampaignFirstOperation(payoutsFirst, Instant.parse("2026-03-01T10:00:00Z")),
+        )
+        every { exportRepository.findBaselineSummaries(associationId, any()) } returns emptyList()
+        every { exportRepository.existsByAssociationId(associationId) } returns false
+
+        val summary = service.summary(userId)
+
+        assertEquals(LocalDate.of(2026, 2, 1), summary.firstOperationDate)
+        assertEquals(
+            mapOf(
+                donationsFirst to LocalDate.of(2026, 2, 1),
+                payoutsFirst to LocalDate.of(2026, 3, 1),
+                donationsOnly to LocalDate.of(2026, 6, 1),
+            ),
+            summary.firstOperationDateByCampaign,
+        )
     }
 
     // ── Params ───────────────────────────────────────────────────────────

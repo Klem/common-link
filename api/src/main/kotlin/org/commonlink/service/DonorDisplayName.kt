@@ -2,7 +2,8 @@ package org.commonlink.service
 
 /**
  * Name of a donor as an association sees it: single rule of the campaign Donors tab ([DonorAggregateService]) and of
- * the accounting page and files ([org.commonlink.service.accounting.AccountingOperationService]).
+ * the accounting page and files ([org.commonlink.service.accounting.AccountingOperationService]) and of the dashboard's
+ * recent activity ([AssociationDashboardService]).
  *
  * The civil-name snapshot of a donation (`Donation.donorFullName`, kept for the tax receipt) is never used here.
  */

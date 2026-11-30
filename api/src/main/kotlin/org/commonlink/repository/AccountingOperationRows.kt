@@ -67,3 +67,15 @@ data class AccountingOperationStats(
     val notExported: Long?,
     val firstConfirmedAt: Instant?,
 )
+
+/**
+ * Oldest confirmed operation of one kind in one campaign, for the accounting summary (bound of the card's ‹ navigation
+ * when a campaign is selected).
+ *
+ * @property campaignId The campaign.
+ * @property firstConfirmedAt Confirmation instant of its oldest operation of that kind.
+ */
+data class CampaignFirstOperation(
+    val campaignId: UUID,
+    val firstConfirmedAt: Instant,
+)

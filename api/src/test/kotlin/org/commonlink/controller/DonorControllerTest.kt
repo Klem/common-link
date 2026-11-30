@@ -13,6 +13,7 @@ import org.commonlink.dto.DonorCampaignStatus
 import org.commonlink.dto.DonorDonationDto
 import org.commonlink.dto.DonorDonationFiltersDto
 import org.commonlink.dto.DonorDonationJourneyDto
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.dto.DonorFeedItemDto
 import org.commonlink.dto.DonorFeedItemType
 import org.commonlink.dto.DonorImpactDto
@@ -67,7 +68,6 @@ import org.springframework.data.domain.PageRequest
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
-import org.commonlink.repository.DonorDonationSort
 import org.springframework.data.domain.Sort
 
 @WebMvcTest(DonorController::class)

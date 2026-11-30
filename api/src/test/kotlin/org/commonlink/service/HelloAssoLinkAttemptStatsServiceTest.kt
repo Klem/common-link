@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import org.commonlink.dto.HelloAssoLinkAttemptOutcomeCount
+import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
 import org.commonlink.exception.UnprocessableEntityException
 import org.commonlink.repository.HelloAssoLinkAttemptRepository
@@ -14,7 +15,6 @@ import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
 import java.time.Duration
 import java.time.Instant
-import org.commonlink.repository.HelloAssoLinkAttemptSort
 import org.springframework.data.domain.Sort
 
 /** [HelloAssoLinkAttemptStatsService]: every outcome listed, default period, input bounds. */
@@ -65,6 +65,14 @@ class HelloAssoLinkAttemptStatsServiceTest {
         assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, -1, 20) }
         assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 0) }
         assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 101) }
+    }
+
+    @Test
+    fun `list refuses a page whose offset overflows an Int, with the same 422 as the other paging values`() {
+        // Strict mock: reaching the repository would fail with a MockKException, not the 422 refusal.
+        assertThrows<UnprocessableEntityException> {
+            service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, Int.MAX_VALUE, 100)
+        }
     }
 
     @Test

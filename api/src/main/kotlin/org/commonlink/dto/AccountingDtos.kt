@@ -21,6 +21,8 @@ data class AccountingExportRefDto(
     val createdAt: Instant,
     val operationCount: Int,
     val formatName: String,
+    @field:Schema(description = "Name of the stored file, as a re-download delivers it")
+    val fileName: String,
 )
 
 /**
@@ -43,6 +45,11 @@ data class AccountingSummaryDto(
     val totalCount: Long,
     @field:Schema(description = "Europe/Paris day of the oldest operation, null when none")
     val firstOperationDate: LocalDate?,
+    @field:Schema(
+        description = "Europe/Paris day of the oldest operation of each campaign, keyed by campaign id; a campaign " +
+            "without operation is absent",
+    )
+    val firstOperationDateByCampaign: Map<UUID, LocalDate>,
     @field:Schema(description = "Operations per BasiCompta file (899 rows including the header)")
     val basicomptaRowsPerFile: Int,
 )
@@ -125,11 +132,12 @@ fun AccountingSummary.toDto() = AccountingSummaryDto(
     hasExports = hasExports,
     totalCount = totalCount,
     firstOperationDate = firstOperationDate,
+    firstOperationDateByCampaign = firstOperationDateByCampaign,
     basicomptaRowsPerFile = basicomptaRowsPerFile,
 )
 
 /** Maps an export's metadata to its DTO. */
-fun AccountingExportSummary.toDto() = AccountingExportRefDto(id, createdAt, operationCount, formatName)
+fun AccountingExportSummary.toDto() = AccountingExportRefDto(id, createdAt, operationCount, formatName, fileName)
 
 /** Maps an operation to its table row. */
 fun AccountingOperation.toDto() = AccountingEntryDto(

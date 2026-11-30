@@ -74,6 +74,8 @@ data class AccountingEntries(
  * @property hasExports Whether the association ever exported (false → first-export state).
  * @property totalCount Every confirmed operation of the association (0 → empty state).
  * @property firstOperationDate Europe/Paris day of the oldest operation, or null when there is none.
+ * @property firstOperationDateByCampaign Europe/Paris day of the oldest operation of each campaign that has one (a
+ *   campaign without operation is absent): bound of the card's ‹ navigation once a campaign is selected.
  * @property basicomptaRowsPerFile Operations per BasiCompta file ([BasiComptaFormat.OPERATIONS_PER_FILE]).
  */
 data class AccountingSummary(
@@ -83,6 +85,7 @@ data class AccountingSummary(
     val hasExports: Boolean,
     val totalCount: Long,
     val firstOperationDate: LocalDate?,
+    val firstOperationDateByCampaign: Map<UUID, LocalDate>,
     val basicomptaRowsPerFile: Int,
 ) {
     /** Operations no baseline export contained yet. */
@@ -170,8 +173,8 @@ class AccountingOperationService(
 
     /**
      * Header of the accounting page for the association of [userId]: new operations (absent from every baseline
-     * export), latest baseline export, whether any export exists, total count, oldest operation day and the
-     * BasiCompta file size. Five small queries, no operation row loaded.
+     * export), latest baseline export, whether any export exists, total count, oldest operation day (of the
+     * association and of each campaign) and the BasiCompta file size. Seven small queries, no operation row loaded.
      *
      * @throws UserNotFoundException when [userId] has no association profile (404).
      */
@@ -188,6 +191,7 @@ class AccountingOperationService(
             hasExports = exportRepository.existsByAssociationId(associationId),
             totalCount = donations.total + payouts.total,
             firstOperationDate = first?.let(::dayOf),
+            firstOperationDateByCampaign = firstOperationDateByCampaign(associationId),
             basicomptaRowsPerFile = BasiComptaFormat.OPERATIONS_PER_FILE,
         )
         log.debug(
@@ -196,6 +200,16 @@ class AccountingOperationService(
         )
         return summary
     }
+
+    /**
+     * Europe/Paris day of the oldest operation (donation or CONFIRMED payout) of each campaign of [associationId] that
+     * has one: the earliest of the two per-campaign minimums.
+     */
+    private fun firstOperationDateByCampaign(associationId: UUID): Map<UUID, LocalDate> =
+        (donationRepository.accountingFirstOperationPerCampaign(associationId) +
+            payoutRepository.accountingFirstOperationPerCampaign(associationId))
+            .groupBy({ it.campaignId }, { it.firstConfirmedAt })
+            .mapValues { (_, instants) -> dayOf(instants.min()) }
 
     /**
      * One page of the operations table for the association of [userId]: operations of the campaign and period of

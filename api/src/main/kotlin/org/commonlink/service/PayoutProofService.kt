@@ -7,6 +7,8 @@ import org.commonlink.entity.PayoutProof
 import org.commonlink.entity.PayoutStatus
 import org.commonlink.exception.ConflictException
 import org.commonlink.exception.NotFoundException
+import org.commonlink.exception.PayoutProofErrorCode
+import org.commonlink.exception.PayoutProofException
 import org.commonlink.exception.UnprocessableEntityException
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
@@ -80,8 +82,9 @@ class PayoutProofService(
      * @param reference Reference of the proof document; trimmed, blank means none.
      * @param file New proof file, if any.
      * @return the payout with its proof (null when deleted or nothing was ever entered).
-     * @throws UnprocessableEntityException if the reference is too long, or the file is too big, of another type than
-     *   PDF / JPEG / PNG, or its bytes do not match its declared type.
+     * @throws PayoutProofException (422) [PayoutProofErrorCode.PROOF_REFERENCE_TOO_LONG] if the reference is too long;
+     *   [PayoutProofErrorCode.PROOF_FILE_REJECTED] if the file is too big, of another type than PDF / JPEG / PNG, or its
+     *   bytes do not match its declared type.
      * @throws NotFoundException if the payout does not exist in this campaign of the user's association.
      * @throws ConflictException if the payout is not CONFIRMED.
      */
@@ -96,10 +99,12 @@ class PayoutProofService(
     ): PayoutDto {
         val cleanReference = reference?.trim()?.ifEmpty { null }
         if (cleanReference != null && cleanReference.length > REFERENCE_MAX_LENGTH) {
-            throw UnprocessableEntityException("The reference exceeds $REFERENCE_MAX_LENGTH characters")
+            throw PayoutProofException(
+                PayoutProofErrorCode.PROOF_REFERENCE_TOO_LONG, "The reference exceeds $REFERENCE_MAX_LENGTH characters",
+            )
         }
         val newFile = file?.takeUnless { it.isEmpty }
-        newFile?.let { UploadedFileValidator.validate(it, ALLOWED_MIME) }
+        newFile?.let(::validateFile)
 
         val associationId = resolveAssociationId(userId)
         payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, payoutId, associationId)
@@ -168,6 +173,23 @@ class PayoutProofService(
 
     /** Proof of a single payout, without loading its file; null when it has none. See [proofsByPayoutId]. */
     fun proofOf(payoutId: UUID): PayoutProofDto? = proofsByPayoutId(listOf(payoutId))[payoutId]
+
+    /**
+     * Runs the shared [UploadedFileValidator] and turns its refusal into [PayoutProofErrorCode.PROOF_FILE_REJECTED].
+     * The validator's message names the declared type (client input): the response carries a fixed message instead.
+     */
+    private fun validateFile(file: MultipartFile) {
+        try {
+            UploadedFileValidator.validate(file, ALLOWED_MIME)
+        } catch (rejected: UnprocessableEntityException) {
+            // Validator message deliberately dropped: it echoes the declared type.
+            throw PayoutProofException(
+                PayoutProofErrorCode.PROOF_FILE_REJECTED,
+                "The proof file must be a PDF, JPEG or PNG of at most ${UploadedFileValidator.MAX_FILE_SIZE / (1024 * 1024)} MB " +
+                    "whose content matches its type",
+            )
+        }
+    }
 
     /** The uploaded file name without any client path, capped to the column length; a generic name when absent. */
     private fun cleanFileName(file: MultipartFile): String =

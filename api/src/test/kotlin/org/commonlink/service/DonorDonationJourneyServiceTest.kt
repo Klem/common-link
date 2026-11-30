@@ -5,6 +5,7 @@ import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.commonlink.dto.DonationAllocationDto
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.dto.JourneyStep
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AuthProvider
@@ -29,7 +30,6 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
-import org.commonlink.repository.DonorDonationSort
 import org.springframework.data.domain.Sort
 
 private fun <T> T.setId(id: UUID): T = also {

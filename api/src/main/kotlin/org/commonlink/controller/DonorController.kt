@@ -13,6 +13,7 @@ import org.commonlink.dto.DonorCampaignReportDto
 import org.commonlink.dto.DonorDonationDto
 import org.commonlink.dto.DonorDonationFiltersDto
 import org.commonlink.dto.DonorDonationJourneyDto
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.dto.DonorFeedItemDto
 import org.commonlink.dto.DonorImpactDto
 import org.commonlink.dto.DonorProfileDto
@@ -23,7 +24,6 @@ import org.commonlink.dto.PageResponse
 import org.commonlink.dto.PayoutFundingBreakdownDto
 import org.commonlink.dto.UpdateDonorProfileRequest
 import org.commonlink.dto.toPageResponse
-import org.commonlink.repository.DonorDonationSort
 import org.commonlink.service.CampaignReportPdfService
 import org.commonlink.service.DonorAssociationService
 import org.commonlink.service.DonorCampaignReportService
@@ -132,10 +132,17 @@ class DonorController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,
         @RequestParam(required = false) associationId: UUID?,
+        @Parameter(description = "Calendar year in Europe/Paris (a donation of 31 December 23:30 UTC belongs to the next year)")
         @RequestParam(required = false) year: Int?,
-        @Parameter(description = "date | project | association | amount")
+        @Parameter(
+            description = "Column to sort on (case-insensitive)",
+            schema = Schema(allowableValues = ["date", "project", "association", "amount"], defaultValue = "date"),
+        )
         @RequestParam(defaultValue = "date") sort: String,
-        @Parameter(description = "asc | desc")
+        @Parameter(
+            description = "Sort direction (case-insensitive)",
+            schema = Schema(allowableValues = ["asc", "desc"], defaultValue = "desc"),
+        )
         @RequestParam(defaultValue = "desc") direction: String,
     ): ResponseEntity<PageResponse<DonorDonationDto>> =
         ResponseEntity.ok(
@@ -150,7 +157,7 @@ class DonorController(
     @GetMapping("/me/donations/filters")
     @Operation(
         summary = "Values available in the donation history filters",
-        description = "Associations funded by the authenticated donor and years with at least one confirmed donation."
+        description = "Associations funded by the authenticated donor and years (Europe/Paris) with at least one confirmed donation, most recent first."
     )
     @ApiResponses(
         ApiResponse(

@@ -1,6 +1,7 @@
 package org.commonlink.repository
 
 import org.assertj.core.api.Assertions.assertThat
+import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.HelloAssoLinkAttempt
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome

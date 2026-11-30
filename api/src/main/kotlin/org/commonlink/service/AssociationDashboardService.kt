@@ -92,7 +92,7 @@ class AssociationDashboardService(
         val recentActivity = recentDonations.map { d ->
             ActivityItemDto(
                 type = ActivityType.DONATION,
-                label = if (d.donor.anonymous) "Anonyme" else d.donor.displayName ?: "Anonyme",
+                label = DonorDisplayName.forAssociation(d.donor.displayName, d.donor.anonymous),
                 amount = d.amount,
                 occurredAt = d.confirmedAt!!,
             )

@@ -5,6 +5,7 @@ import io.mockk.every
 import io.mockk.verify
 import org.commonlink.dto.HelloAssoLinkAttemptOutcomeCount
 import org.commonlink.dto.HelloAssoLinkAttemptPageResponse
+import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.dto.HelloAssoLinkAttemptStatsResponse
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
 import org.commonlink.repository.UserRepository
@@ -24,7 +25,6 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Instant
-import org.commonlink.repository.HelloAssoLinkAttemptSort
 import org.springframework.data.domain.Sort
 
 /** [AdminHelloAssoLinkAttemptController]: CURATOR / ADMIN only, parameters passed through. */

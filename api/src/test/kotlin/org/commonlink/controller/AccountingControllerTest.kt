@@ -103,8 +103,11 @@ class AccountingControllerTest {
     fun `summary exposes the counters and the BasiCompta file size`() {
         every { service.summary(userId) } returns AccountingSummary(
             newIn = 3, newOut = 2,
-            lastBaselineExport = AccountingExportSummary(payoutId, Instant.parse("2026-11-20T08:00:00Z"), 12, "BasiCompta"),
-            hasExports = true, totalCount = 40, firstOperationDate = LocalDate.of(2026, 1, 5), basicomptaRowsPerFile = 898,
+            lastBaselineExport = AccountingExportSummary(
+                payoutId, Instant.parse("2026-11-20T08:00:00Z"), 12, "BasiCompta", "basicompta-2026-11-20.xlsx",
+            ),
+            hasExports = true, totalCount = 40, firstOperationDate = LocalDate.of(2026, 1, 5),
+            firstOperationDateByCampaign = mapOf(payoutId to LocalDate.of(2026, 3, 2)), basicomptaRowsPerFile = 898,
         )
 
         mockMvc.perform(get("/api/association/accounting/summary").with(asAssociation()))
@@ -114,9 +117,11 @@ class AccountingControllerTest {
             .andExpect(jsonPath("$.newOut").value(2))
             .andExpect(jsonPath("$.lastBaselineExport.operationCount").value(12))
             .andExpect(jsonPath("$.lastBaselineExport.formatName").value("BasiCompta"))
+            .andExpect(jsonPath("$.lastBaselineExport.fileName").value("basicompta-2026-11-20.xlsx"))
             .andExpect(jsonPath("$.hasExports").value(true))
             .andExpect(jsonPath("$.totalCount").value(40))
             .andExpect(jsonPath("$.firstOperationDate").value("2026-01-05"))
+            .andExpect(jsonPath("$.firstOperationDateByCampaign['$payoutId']").value("2026-03-02"))
             .andExpect(jsonPath("$.basicomptaRowsPerFile").value(898))
     }
 

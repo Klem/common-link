@@ -8,9 +8,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.commonlink.dto.HelloAssoLinkAttemptPageResponse
+import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.dto.HelloAssoLinkAttemptStatsResponse
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
-import org.commonlink.repository.HelloAssoLinkAttemptSort
 import org.commonlink.service.HelloAssoLinkAttemptStatsService
 import org.springframework.data.domain.Sort
 import org.springframework.format.annotation.DateTimeFormat
@@ -83,9 +83,18 @@ class AdminHelloAssoLinkAttemptController(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: Instant?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: Instant?,
         @RequestParam(required = false) outcome: HelloAssoLinkAttemptOutcome?,
-        @Parameter(description = "date | association | outcome | organization | organization_rna | association_rna")
+        @Parameter(
+            description = "Column to sort on (case-insensitive)",
+            schema = Schema(
+                allowableValues = ["date", "association", "outcome", "organization", "organization_rna", "association_rna"],
+                defaultValue = "date",
+            ),
+        )
         @RequestParam(defaultValue = "date") sort: String,
-        @Parameter(description = "asc | desc")
+        @Parameter(
+            description = "Sort direction (case-insensitive)",
+            schema = Schema(allowableValues = ["asc", "desc"], defaultValue = "desc"),
+        )
         @RequestParam(defaultValue = "desc") direction: String,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,

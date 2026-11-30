@@ -451,19 +451,21 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
     fun countDistinctAssociationsByDonorId(@Param("donorId") donorId: UUID): Long
 
     /**
-     * Years in which the donor has at least one confirmed donation, most recent first.
-     * Feeds the year selector of the history filter.
+     * Confirmation instants of the donor's confirmed donations, in no particular order. Feeds the year selector of
+     * the history filter: [org.commonlink.service.DonorDashboardService.getFilters] turns them into Europe/Paris
+     * years in memory.
      *
-     * Uses HQL `extract()` rather than native SQL so the query runs unchanged on PostgreSQL and H2.
+     * Deliberately not `SELECT DISTINCT extract(year from ...)`: that groups by the database session's timezone,
+     * which disagrees with the Paris-zone year of the filter and of the receipts on donations made within an hour of
+     * a new year (same reasoning as [findReceiptedDetailRowsByDonorId]). Bounded per-donor volume.
      */
     @Query("""
-        SELECT DISTINCT extract(year from d.confirmedAt)
+        SELECT d.confirmedAt
         FROM Donation d
         WHERE d.donor.id = :donorId
           AND d.confirmedAt IS NOT NULL
-        ORDER BY extract(year from d.confirmedAt) DESC
     """)
-    fun findDistinctYearsByDonorId(@Param("donorId") donorId: UUID): List<Int>
+    fun findConfirmedInstantsByDonorId(@Param("donorId") donorId: UUID): List<Instant>
 
     /** Associations the donor has funded, alphabetically — feeds the association selector. */
     @Query("""
@@ -739,4 +741,18 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
           AND d.confirmedAt IS NOT NULL
     """)
     fun accountingStats(@Param("associationId") associationId: UUID): AccountingOperationStats
+
+    /**
+     * Oldest confirmation instant of [associationId]'s confirmed donations, per campaign (campaigns without any are
+     * absent). Same rows as [accountingStats]; one grouped query.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.CampaignFirstOperation(c.id, MIN(d.confirmedAt))
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+        GROUP BY c.id
+    """)
+    fun accountingFirstOperationPerCampaign(@Param("associationId") associationId: UUID): List<CampaignFirstOperation>
 }

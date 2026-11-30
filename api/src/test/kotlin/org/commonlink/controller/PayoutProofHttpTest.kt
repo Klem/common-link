@@ -73,8 +73,16 @@ class PayoutProofHttpTest : RealPostgresTest() {
         return out.toByteArray()
     }
 
-    @Test
-    fun `a multipart PUT carries date, reference and file to the proof, then downloads it`() {
+    /**
+     * A CONFIRMED payout of a fresh association, ready to carry a proof.
+     *
+     * @property token Access token of the association's user.
+     * @property url Proof endpoint of the payout.
+     * @property payoutId The payout.
+     */
+    private class ProofTarget(val token: String, val url: String, val payoutId: UUID)
+
+    private fun proofTarget(): ProofTarget {
         val user = userRepository.save(TestFixtures.associationUser(email = "proof-http-${UUID.randomUUID()}@example.com"))
         val assoc = profileRepository.save(
             TestFixtures.associationProfile(user, identifier = (100_000_000..999_999_999).random().toString()),
@@ -85,8 +93,18 @@ class PayoutProofHttpTest : RealPostgresTest() {
         val payout = payoutRepository.save(
             TestFixtures.payout(campaign, payee, iban, status = PayoutStatus.CONFIRMED).also { it.confirmedAt = Instant.now() },
         )
-        val token = jwtService.generateAccessToken(user)
-        val url = "http://localhost:$port/api/campaigns/${campaign.id}/payments/${payout.id}/proof"
+        return ProofTarget(
+            token = jwtService.generateAccessToken(user),
+            url = "http://localhost:$port/api/campaigns/${campaign.id}/payments/${payout.id}/proof",
+            payoutId = payout.id,
+        )
+    }
+
+    @Test
+    fun `a multipart PUT carries date, reference and file to the proof, then downloads it`() {
+        val target = proofTarget()
+        val token = target.token
+        val url = target.url
 
         // Text parts only: they must survive the PUT, or the call would delete instead of create.
         val put = http.send(
@@ -101,7 +119,7 @@ class PayoutProofHttpTest : RealPostgresTest() {
         )
         assertEquals(200, put.statusCode(), put.body())
         assertTrue(put.body().contains("\"reference\":\"FAC-HTTP-1\""), put.body())
-        val stored = proofRepository.findByPayoutId(payout.id)!!
+        val stored = proofRepository.findByPayoutId(target.payoutId)!!
         assertEquals(LocalDate.of(2026, 11, 20), stored.proofDate)
         assertEquals("FAC-HTTP-1", stored.reference)
 
@@ -117,7 +135,7 @@ class PayoutProofHttpTest : RealPostgresTest() {
             HttpResponse.BodyHandlers.ofString(),
         )
         assertEquals(200, withFile.statusCode(), withFile.body())
-        val replaced = proofRepository.findByPayoutId(payout.id)!!
+        val replaced = proofRepository.findByPayoutId(target.payoutId)!!
         assertEquals("FAC-HTTP-2", replaced.reference)
         assertEquals("facture.pdf", replaced.fileName)
 
@@ -129,5 +147,30 @@ class PayoutProofHttpTest : RealPostgresTest() {
         assertEquals("application/pdf", download.headers().firstValue("Content-Type").orElse(null))
         assertTrue(download.headers().firstValue("Content-Disposition").orElse("").startsWith("attachment;"))
         assertArrayEquals(pdfBytes, download.body())
+    }
+
+    /**
+     * The multipart limit itself (`spring.servlet.multipart.max-file-size: 10MB`): an 11 MB file is refused by the
+     * container's multipart parsing (`MaxUploadSizeExceededException`, mapped by the `ResponseEntityExceptionHandler`
+     * that `GlobalExceptionHandler` extends) with a 413 Problem Detail, before the controller — nothing is stored.
+     */
+    @Test
+    fun `an 11 MB file is refused with 413 before reaching the controller`() {
+        val target = proofTarget()
+        val elevenMb = ByteArray(11 * 1024 * 1024).also { pdfBytes.copyInto(it) }
+
+        val put = http.send(
+            HttpRequest.newBuilder(URI.create(target.url))
+                .header("Authorization", "Bearer ${target.token}")
+                .header("Content-Type", "multipart/form-data; boundary=$boundary")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(multipart(listOf(
+                    Part("reference", "FAC-BIG".toByteArray()),
+                    Part("file", elevenMb, fileName = "big.pdf", type = "application/pdf"),
+                )))).build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+        assertEquals(413, put.statusCode(), put.body())
+        assertEquals(null, proofRepository.findByPayoutId(target.payoutId))
     }
 }

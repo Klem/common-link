@@ -2,34 +2,13 @@ package org.commonlink.repository
 
 import jakarta.persistence.EntityManager
 import org.commonlink.dto.HelloAssoLinkAttemptRow
+import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.support.PageableExecutionUtils
 import java.time.Instant
-
-/**
- * Sortable columns of the curator attempts table (`sort` query parameter of `GET /api/admin/helloasso/link-attempts`).
- * The enum is the whitelist: only these columns reach the `ORDER BY`.
- *
- * @property param Value of the `sort` query parameter (lowercase, like the other sortable endpoints).
- */
-enum class HelloAssoLinkAttemptSort(val param: String) {
-    DATE("date"),
-    ASSOCIATION("association"),
-    OUTCOME("outcome"),
-    ORGANIZATION("organization"),
-    ORGANIZATION_RNA("organization_rna"),
-    ASSOCIATION_RNA("association_rna");
-
-    companion object {
-        /** Parses the `sort` query parameter, case-insensitively; anything else → [IllegalArgumentException] (HTTP 400). */
-        fun fromParam(value: String): HelloAssoLinkAttemptSort =
-            entries.firstOrNull { it.param.equals(value.trim(), ignoreCase = true) }
-                ?: throw IllegalArgumentException("Invalid sort: $value")
-    }
-}
 
 /**
  * Sorted, paged read of the HelloAsso key-check journal, mixed into [HelloAssoLinkAttemptRepository] as a Spring Data
@@ -49,7 +28,9 @@ interface HelloAssoLinkAttemptRowQuery {
      *   sorts as an empty string — first ascending, last descending, as the former client-side sort did. Accents
      *   follow the database collation.
      *
-     * @param pageable page and size only; its own sort, if any, is ignored.
+     * @param pageable page and size only; its own sort, if any, is ignored. Its offset must fit in an `Int` (the
+     *   caller bounds `page * size`).
+     * @throws ArithmeticException if [pageable]'s offset exceeds [Int.MAX_VALUE] — never silently truncated.
      */
     fun findRows(
         from: Instant,
@@ -98,7 +79,7 @@ class HelloAssoLinkAttemptRowQueryImpl(private val entityManager: EntityManager)
         )
         rows.setParameter("from", from).setParameter("to", to)
         if (outcome != null) rows.setParameter("outcome", outcome)
-        rows.firstResult = pageable.offset.toInt()
+        rows.firstResult = Math.toIntExact(pageable.offset)
         rows.maxResults = pageable.pageSize
 
         return PageableExecutionUtils.getPage(rows.resultList, pageable) {

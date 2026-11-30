@@ -50,3 +50,27 @@ data class HelloAssoLinkAttemptPageResponse(
     val totalElements: Long,
     val totalPages: Int,
 )
+
+/**
+ * Sortable columns of the curator attempts table (`sort` query parameter of `GET /api/admin/helloasso/link-attempts`).
+ * The enum is the whitelist: only these columns reach the `ORDER BY`.
+ *
+ * API contract (parsed by the controller); the repository fragment maps each entry to its `ORDER BY` expression.
+ *
+ * @property param Value of the `sort` query parameter (lowercase, like the other sortable endpoints).
+ */
+enum class HelloAssoLinkAttemptSort(val param: String) {
+    DATE("date"),
+    ASSOCIATION("association"),
+    OUTCOME("outcome"),
+    ORGANIZATION("organization"),
+    ORGANIZATION_RNA("organization_rna"),
+    ASSOCIATION_RNA("association_rna");
+
+    companion object {
+        /** Parses the `sort` query parameter, case-insensitively; anything else → [IllegalArgumentException] (HTTP 400). */
+        fun fromParam(value: String): HelloAssoLinkAttemptSort =
+            entries.firstOrNull { it.param.equals(value.trim(), ignoreCase = true) }
+                ?: throw IllegalArgumentException("Invalid sort: $value")
+    }
+}

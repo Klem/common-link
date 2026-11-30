@@ -192,11 +192,38 @@ class AccountingOperationRepositoryTest : RealPostgresTest() {
         assertTrue(after.hasExports)
         assertEquals(baseline.id, after.lastBaselineExport!!.id)
         assertEquals(2, after.lastBaselineExport!!.operationCount)
+        assertEquals("basicompta-2026-11.xlsx", after.lastBaselineExport!!.fileName)
         assertEquals(1L, after.newIn)
         assertEquals(2L, after.newOut)
 
         val isNew = service.loadOperations(a.profile.id!!, null, null, null).associate { it.id to it.isNew }
         assertEquals(mapOf(d1.id to true, d2.id to false, p1.id to true, p2.id to true), isNew)
+    }
+
+    @Test
+    fun `summary gives each campaign its own oldest Paris day, CONFIRMED payouts only`() {
+        val a = association()
+        val second = campaignRepository.save(TestFixtures.campaign(a.profile, name = "Bibliothèque", status = CampaignStatus.LIVE))
+        val empty = campaignRepository.save(TestFixtures.campaign(a.profile, name = "Sans opération", status = CampaignStatus.LIVE))
+        // First campaign: a donation at 22:30 UTC on 31 March (1 April in Paris), a later CONFIRMED payout, and an
+        // earlier non-confirmed payout that must not count.
+        donation(a.campaign, Instant.parse("2026-03-31T22:30:00Z"))
+        payout(a.campaign, a.profile, Instant.parse("2026-05-02T09:00:00Z"), PayoutStatus.CONFIRMED)
+        payout(a.campaign, a.profile, Instant.parse("2026-01-02T09:00:00Z"), PayoutStatus.PENDING)
+        // Second campaign: its oldest operation is a payout.
+        donation(second, Instant.parse("2026-07-10T09:00:00Z"))
+        payout(second, a.profile, Instant.parse("2026-06-15T09:00:00Z"), PayoutStatus.CONFIRMED)
+        // Another association's operation never leaks in.
+        donation(association().campaign, Instant.parse("2025-01-01T09:00:00Z"))
+
+        val summary = service.summary(a.userId)
+
+        assertEquals(LocalDate.of(2026, 4, 1), summary.firstOperationDate)
+        assertEquals(
+            mapOf(a.campaign.id to LocalDate.of(2026, 4, 1), second.id to LocalDate.of(2026, 6, 15)),
+            summary.firstOperationDateByCampaign,
+        )
+        assertNull(summary.firstOperationDateByCampaign[empty.id])
     }
 
     @Test

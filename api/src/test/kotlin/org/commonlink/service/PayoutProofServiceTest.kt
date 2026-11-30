@@ -18,7 +18,8 @@ import org.commonlink.entity.User
 import org.commonlink.entity.UserRole
 import org.commonlink.exception.ConflictException
 import org.commonlink.exception.NotFoundException
-import org.commonlink.exception.UnprocessableEntityException
+import org.commonlink.exception.PayoutProofErrorCode
+import org.commonlink.exception.PayoutProofException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.PayoutProofRepository
 import org.commonlink.repository.PayoutProofSummary
@@ -223,31 +224,38 @@ class PayoutProofServiceTest {
     fun `refuses a reference longer than 100 characters, accepts exactly 100 after trim`() {
         every { proofRepository.findByPayoutId(confirmed.id) } returns null
 
-        assertThrows<UnprocessableEntityException> { save(null, "x".repeat(101), null) }
+        val refused = assertThrows<PayoutProofException> { save(null, "x".repeat(101), null) }
+        assertThat(refused.code).isEqualTo(PayoutProofErrorCode.PROOF_REFERENCE_TOO_LONG)
+        assertThat(refused.httpStatus.value()).isEqualTo(422)
         save(null, " " + "x".repeat(100) + " ", null)
     }
 
     @Test
     fun `refuses a file type other than PDF, JPEG or PNG`() {
-        assertThrows<UnprocessableEntityException> {
+        val refused = assertThrows<PayoutProofException> {
             save(null, null, MockMultipartFile("file", "a.txt", "text/plain", "hello".toByteArray()))
         }
+        assertThat(refused.code).isEqualTo(PayoutProofErrorCode.PROOF_FILE_REJECTED)
+        // Fixed message: the declared type (client input) is never echoed.
+        assertThat(refused.message).doesNotContain("text/plain")
         verify(exactly = 0) { proofRepository.save(any()) }
     }
 
     @Test
     fun `refuses a file whose bytes do not match its declared type`() {
-        assertThrows<UnprocessableEntityException> {
+        val refused = assertThrows<PayoutProofException> {
             save(null, null, MockMultipartFile("file", "fake.pdf", "application/pdf", pngBytes))
         }
+        assertThat(refused.code).isEqualTo(PayoutProofErrorCode.PROOF_FILE_REJECTED)
     }
 
     @Test
     fun `refuses a file over 10 MB`() {
         val big = ByteArray((10 * 1024 * 1024) + 1).also { pdfBytes.copyInto(it) }
-        assertThrows<UnprocessableEntityException> {
+        val refused = assertThrows<PayoutProofException> {
             save(null, null, MockMultipartFile("file", "big.pdf", "application/pdf", big))
         }
+        assertThat(refused.code).isEqualTo(PayoutProofErrorCode.PROOF_FILE_REJECTED)
     }
 
     @Test

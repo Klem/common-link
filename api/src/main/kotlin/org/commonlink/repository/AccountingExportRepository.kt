@@ -21,12 +21,14 @@ import java.util.UUID
  * @property createdAt When it was run.
  * @property operationCount Number of operations it contained.
  * @property formatName Name of its format at export time.
+ * @property fileName Name of its stored file (the one a re-download gets).
  */
 data class AccountingExportSummary(
     val id: UUID,
     val createdAt: Instant,
     val operationCount: Int,
     val formatName: String,
+    val fileName: String,
 )
 
 /**
@@ -79,7 +81,7 @@ interface AccountingExportRepository : JpaRepository<AccountingExport, UUID> {
      */
     @Query(
         """
-        SELECT new org.commonlink.repository.AccountingExportSummary(e.id, e.createdAt, e.operationCount, e.formatName)
+        SELECT new org.commonlink.repository.AccountingExportSummary(e.id, e.createdAt, e.operationCount, e.formatName, e.fileName)
         FROM AccountingExport e
         WHERE e.associationId = :associationId
           AND e.baseline = true

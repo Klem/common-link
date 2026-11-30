@@ -128,3 +128,25 @@ enum class DonorCampaignStatus {
     /** No widget-destination campaign, or it is neither live nor completed (e.g. draft, paused). */
     NONE,
 }
+
+/**
+ * Sortable columns of the donor's « Mes dons » history (`sort` query parameter of `GET /api/donor/me/donations`).
+ * The enum is the whitelist: only these columns reach the `ORDER BY`. The « % utilisé » column is computed in memory
+ * (FIFO allocation per page) and is deliberately not sortable. API contract (parsed by the controller); the repository
+ * fragment maps each entry to its `ORDER BY` expression.
+ *
+ * @property param Value of the `sort` query parameter (lowercase, like the other sortable endpoints).
+ */
+enum class DonorDonationSort(val param: String) {
+    DATE("date"),
+    PROJECT("project"),
+    ASSOCIATION("association"),
+    AMOUNT("amount");
+
+    companion object {
+        /** Parses the `sort` query parameter, case-insensitively; anything else → [IllegalArgumentException] (HTTP 400). */
+        fun fromParam(value: String): DonorDonationSort =
+            entries.firstOrNull { it.param.equals(value.trim(), ignoreCase = true) }
+                ?: throw IllegalArgumentException("Invalid sort: $value")
+    }
+}

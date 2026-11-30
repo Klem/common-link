@@ -12,7 +12,8 @@ import org.commonlink.entity.PayoutStatus
 import org.commonlink.exception.ConflictException
 import org.commonlink.exception.FundsNotAvailableException
 import org.commonlink.exception.NotFoundException
-import org.commonlink.exception.UnprocessableEntityException
+import org.commonlink.exception.PayoutProofErrorCode
+import org.commonlink.exception.PayoutProofException
 import org.commonlink.repository.UserRepository
 import org.commonlink.security.JwtAuthenticationFilter
 import org.commonlink.security.JwtService
@@ -43,6 +44,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -347,14 +349,43 @@ class PayoutControllerTest {
     }
 
     @Test
-    fun `PUT proof - 422 when the service refuses the reference or the file`() {
+    fun `PUT proof - 422 with code PROOF_FILE_REJECTED when the service refuses the file`() {
         every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
-            UnprocessableEntityException("File type 'text/plain' is not allowed")
+            PayoutProofException(PayoutProofErrorCode.PROOF_FILE_REJECTED, "The proof file must be a PDF, JPEG or PNG")
 
         mockMvc.perform(
             putProof().file(MockMultipartFile("file", "a.txt", "text/plain", "hello".toByteArray()))
                 .with(user(assocId.toString()).roles("ASSOCIATION"))
-        ).andExpect(status().isUnprocessableEntity)
+        )
+            .andExpect(status().isUnprocessableEntity)
+            .andExpect(jsonPath("$.code").value("PROOF_FILE_REJECTED"))
+    }
+
+    @Test
+    fun `PUT proof - 422 with code PROOF_REFERENCE_TOO_LONG when the service refuses the reference`() {
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
+            PayoutProofException(PayoutProofErrorCode.PROOF_REFERENCE_TOO_LONG, "The reference exceeds 100 characters")
+
+        mockMvc.perform(
+            putProof().param("reference", "x".repeat(101)).with(user(assocId.toString()).roles("ASSOCIATION"))
+        )
+            .andExpect(status().isUnprocessableEntity)
+            .andExpect(jsonPath("$.code").value("PROOF_REFERENCE_TOO_LONG"))
+    }
+
+    /**
+     * Mapping only: MockMvc never parses a multipart body, so the 10 MB limit itself cannot fire here — the exception
+     * the multipart resolver throws is simulated. [PayoutProofHttpTest] proves the real limit through Tomcat.
+     */
+    @Test
+    fun `PUT proof - 413 when the multipart limit is exceeded`() {
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
+            MaxUploadSizeExceededException(10L * 1024 * 1024)
+
+        mockMvc.perform(
+            putProof().file(MockMultipartFile("file", "big.pdf", "application/pdf", ByteArray(16)))
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        ).andExpect(status().isPayloadTooLarge)
     }
 
     @Test

@@ -1,12 +1,12 @@
 package org.commonlink.service
 
 import org.commonlink.dto.DonorDonationJourneyDto
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.dto.JourneyStep
 import org.commonlink.dto.JourneyStepDto
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.OnchainJobStatus
 import org.commonlink.repository.DonationRepository
-import org.commonlink.repository.DonorDonationSort
 import org.commonlink.repository.OnchainJobRepository
 import org.commonlink.security.DonorReadScope
 import org.springframework.data.domain.PageRequest

@@ -1,6 +1,7 @@
 package org.commonlink.repository
 
 import org.assertj.core.api.Assertions.assertThat
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.entity.CampaignCause
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.DonationReceipt
@@ -61,6 +62,9 @@ class DonationRepositoryDonorDashboardTest(
      */
     private lateinit var stored2024: Instant
     private lateinit var stored2025: Instant
+
+    /** Instants of the Europe/Paris calendar [year] (winter time: UTC+1), as `DonorDashboardService` computes them. */
+    private fun year(year: Int) = Instant.parse("${year - 1}-12-31T23:00:00Z")..<Instant.parse("$year-12-31T23:00:00Z")
 
     @BeforeEach
     fun setup() {
@@ -156,7 +160,7 @@ class DonationRepositoryDonorDashboardTest(
 
     @Test
     fun `findByDonorIdFiltered filters by year`() {
-        val page = donationRepository.findByDonorIdFiltered(donorId, null, 2025, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
+        val page = donationRepository.findByDonorIdFiltered(donorId, null, year(2025), DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
 
         assertThat(page.totalElements).isEqualTo(1)
         assertThat(page.content[0].amount).isEqualByComparingTo("50.00")
@@ -164,12 +168,12 @@ class DonationRepositoryDonorDashboardTest(
 
     @Test
     fun `findByDonorIdFiltered combines association and year filters`() {
-        val match = donationRepository.findByDonorIdFiltered(donorId, assocAId, 2024, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
+        val match = donationRepository.findByDonorIdFiltered(donorId, assocAId, year(2024), DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
         assertThat(match.totalElements).isEqualTo(1)
         assertThat(match.content[0].amount).isEqualByComparingTo("100.00")
 
         // Same year, but the association has no donation that year
-        val noMatch = donationRepository.findByDonorIdFiltered(donorId, assocBId, 2024, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
+        val noMatch = donationRepository.findByDonorIdFiltered(donorId, assocBId, year(2024), DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
         assertThat(noMatch.totalElements).isZero()
     }
 
@@ -294,11 +298,22 @@ class DonationRepositoryDonorDashboardTest(
         assertThat(donationRepository.sumConfirmedAmountByDonorId(UUID.randomUUID())).isEqualByComparingTo("0")
     }
 
+    @Test
+    fun `findByDonorIdFiltered refuses an offset beyond Int range instead of truncating it`() {
+        // 2147483647 * 100 truncated to an Int would read an arbitrary page; the service refuses such a page first.
+        org.assertj.core.api.Assertions.assertThatThrownBy {
+            donationRepository.findByDonorIdFiltered(
+                donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(Int.MAX_VALUE, 100),
+            )
+        }.isInstanceOf(ArithmeticException::class.java)
+    }
+
     // ── Filter options ────────────────────────────────────────────────────
 
     @Test
-    fun `findDistinctYearsByDonorId returns the donation years, most recent first`() {
-        assertThat(donationRepository.findDistinctYearsByDonorId(donorId)).containsExactly(2026, 2025, 2024)
+    fun `findConfirmedInstantsByDonorId returns the confirmation instant of every confirmed donation`() {
+        assertThat(donationRepository.findConfirmedInstantsByDonorId(donorId).map { it.atZone(java.time.ZoneOffset.UTC).year })
+            .containsExactlyInAnyOrder(2026, 2025, 2024)
     }
 
     @Test

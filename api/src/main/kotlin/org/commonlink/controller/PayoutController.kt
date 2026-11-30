@@ -207,8 +207,9 @@ class PayoutController(
         ApiResponse(responseCode = "404", description = "Payout not found", content = [Content()]),
         ApiResponse(responseCode = "409", description = "Payout is not CONFIRMED", content = [Content()]),
         ApiResponse(responseCode = "413", description = "Request larger than the multipart limit", content = [Content()]),
-        ApiResponse(responseCode = "422", description = "Reference longer than 100 characters, or file not a PDF / " +
-            "JPEG / PNG, larger than 10 MB, or whose bytes do not match its type", content = [Content()]),
+        ApiResponse(responseCode = "422", description = "code PROOF_REFERENCE_TOO_LONG: reference longer than 100 " +
+            "characters; code PROOF_FILE_REJECTED: file not a PDF / JPEG / PNG, larger than 10 MB, or whose bytes do " +
+            "not match its type", content = [Content()]),
     )
     fun saveProof(
         @PathVariable campaignId: UUID,

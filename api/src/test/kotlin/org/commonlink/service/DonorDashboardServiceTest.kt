@@ -6,6 +6,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AuthProvider
 import org.commonlink.entity.Campaign
@@ -36,7 +37,6 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Optional
 import java.util.UUID
-import org.commonlink.repository.DonorDonationSort
 import org.springframework.data.domain.Sort
 
 private fun <T> T.setId(id: UUID): T = also {
@@ -256,14 +256,16 @@ class DonorDashboardServiceTest {
     }
 
     @Test
-    fun `listDonations forwards both filters to the query, combined`() {
+    fun `listDonations forwards both filters to the query, the year as Europe-Paris bounds`() {
         resolvesDonor()
-        every { donationRepository.findByDonorIdFiltered(donorId, assocAId, 2024, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
+        // 1 January 00:00 Paris (UTC+1 in winter) = 31 December 23:00 UTC of the previous year.
+        val paris2024 = Instant.parse("2023-12-31T23:00:00Z")..<Instant.parse("2024-12-31T23:00:00Z")
+        every { donationRepository.findByDonorIdFiltered(donorId, assocAId, paris2024, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(emptyList(), Pageable.ofSize(20), 0)
 
         service.listDonations(userId, assocAId, 2024, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20)
 
-        verify { donationRepository.findByDonorIdFiltered(donorId, assocAId, 2024, DonorDonationSort.DATE, Sort.Direction.DESC, any()) }
+        verify { donationRepository.findByDonorIdFiltered(donorId, assocAId, paris2024, DonorDonationSort.DATE, Sort.Direction.DESC, any()) }
     }
 
     @Test
@@ -301,6 +303,29 @@ class DonorDashboardServiceTest {
     }
 
     @Test
+    fun `listDonations refuses a page whose offset overflows an Int, before any query`() {
+        resolvesDonor()
+
+        // 2147483647 * 100 would silently truncate to a negative / wrong offset if it reached the query.
+        assertThatThrownBy { service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, Int.MAX_VALUE, 100) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessage("page is out of range")
+        verify(exactly = 0) { donationRepository.findByDonorIdFiltered(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `listDonations accepts the last page whose offset still fits in an Int`() {
+        resolvesDonor()
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
+            PageImpl(emptyList(), Pageable.ofSize(1), 0)
+
+        // offset = 2147483647 * 1 = Int.MAX_VALUE: the boundary itself is legal.
+        service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, Int.MAX_VALUE, 1)
+
+        verify { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) }
+    }
+
+    @Test
     fun `getFilters returns the associations funded and the years with donations`() {
         resolvesDonor()
         every { donationRepository.findDistinctAssociationsByDonorId(donorId) } returns listOf(
@@ -309,13 +334,31 @@ class DonorDashboardServiceTest {
                 override fun getName() = "Alpha"
             }
         )
-        every { donationRepository.findDistinctYearsByDonorId(donorId) } returns listOf(2026, 2024)
+        every { donationRepository.findConfirmedInstantsByDonorId(donorId) } returns listOf(
+            Instant.parse("2024-03-01T10:00:00Z"),
+            Instant.parse("2026-02-01T10:00:00Z"),
+            Instant.parse("2024-07-01T10:00:00Z"),
+        )
 
         val filters = service.getFilters(userId)
 
         assertThat(filters.associations).singleElement()
             .satisfies({ assertThat(it.id).isEqualTo(assocAId); assertThat(it.name).isEqualTo("Alpha") })
         assertThat(filters.years).containsExactly(2026, 2024)
+    }
+
+    @Test
+    fun `getFilters files a donation of 31 December 23-30 UTC under the next Paris year`() {
+        resolvesDonor()
+        every { donationRepository.findDistinctAssociationsByDonorId(donorId) } returns emptyList()
+        every { donationRepository.findConfirmedInstantsByDonorId(donorId) } returns listOf(
+            // 1 January 2026 00:30 in Paris.
+            Instant.parse("2025-12-31T23:30:00Z"),
+            // 31 December 2024 23:30 in Paris: still 2024.
+            Instant.parse("2024-12-31T22:30:00Z"),
+        )
+
+        assertThat(service.getFilters(userId).years).containsExactly(2026, 2024)
     }
 
     // ── Receipt ───────────────────────────────────────────────────────────
