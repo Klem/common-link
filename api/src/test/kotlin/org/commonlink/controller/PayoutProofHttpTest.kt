@@ -150,6 +150,46 @@ class PayoutProofHttpTest : RealPostgresTest() {
     }
 
     /**
+     * « Retirer le fichier »: the `removeFile` text part of a multipart PUT reaches the controller — the file is dropped
+     * while date and reference stay; a second call with everything empty deletes the proof row.
+     */
+    @Test
+    fun `removeFile drops the stored file, then an empty removeFile call deletes the proof`() {
+        val target = proofTarget()
+        fun put(parts: List<Part>) = http.send(
+            HttpRequest.newBuilder(URI.create(target.url))
+                .header("Authorization", "Bearer ${target.token}")
+                .header("Content-Type", "multipart/form-data; boundary=$boundary")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(multipart(parts))).build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+        val stored = put(listOf(
+            Part("reference", "FAC-RM".toByteArray()),
+            Part("file", pdfBytes, fileName = "facture.pdf", type = "application/pdf"),
+        ))
+        assertEquals(200, stored.statusCode(), stored.body())
+        assertEquals("facture.pdf", proofRepository.findByPayoutId(target.payoutId)!!.fileName)
+
+        val removed = put(listOf(
+            Part("date", "2026-11-20".toByteArray()),
+            Part("reference", "FAC-RM".toByteArray()),
+            Part("removeFile", "true".toByteArray()),
+        ))
+        assertEquals(200, removed.statusCode(), removed.body())
+        assertTrue(removed.body().contains("\"hasFile\":false"), removed.body())
+        val kept = proofRepository.findByPayoutId(target.payoutId)!!
+        assertEquals(null, kept.fileName)
+        assertEquals(null, kept.sizeBytes)
+        assertEquals("FAC-RM", kept.reference)
+        assertEquals(LocalDate.of(2026, 11, 20), kept.proofDate)
+
+        val deleted = put(listOf(Part("reference", ByteArray(0)), Part("removeFile", "true".toByteArray())))
+        assertEquals(200, deleted.statusCode(), deleted.body())
+        assertEquals(null, proofRepository.findByPayoutId(target.payoutId))
+    }
+
+    /**
      * The multipart limit itself (`spring.servlet.multipart.max-file-size: 10MB`): an 11 MB file is refused by the
      * container's multipart parsing (`MaxUploadSizeExceededException`, mapped by the `ResponseEntityExceptionHandler`
      * that `GlobalExceptionHandler` extends) with a 413 Problem Detail, before the controller — nothing is stored.

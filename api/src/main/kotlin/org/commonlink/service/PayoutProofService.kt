@@ -39,7 +39,8 @@ class PayoutProofFile(val fileName: String, val contentType: String, val content
  *
  * Rules mirrored by the frontend (rule 8): only a [PayoutStatus.CONFIRMED] payout can carry a proof; the reference is
  * trimmed and at most [REFERENCE_MAX_LENGTH] characters; the file is a PDF, JPEG or PNG of at most 10 MB whose bytes
- * match its declared type ([UploadedFileValidator]). The date is not constrained.
+ * match its declared type ([UploadedFileValidator]); removing the stored file and sending a new one are mutually
+ * exclusive. The date is not constrained.
  *
  * Also the single place that attaches proofs to payout DTOs ([proofsByPayoutId], [proofOf]) without ever loading a
  * file.
@@ -68,9 +69,11 @@ class PayoutProofService(
 
     /**
      * Creates, replaces or deletes the proof of [payoutId] (PUT semantics, as in the accounting mock-up's proof
-     * dialog, which has no "remove file" action):
+     * dialog, plus its « Retirer le fichier » action):
      * - [date] and [reference] are always overwritten — absent (or a blank reference) clears them;
-     * - a new [file] replaces the stored one; no file (absent or an empty part) keeps the stored one;
+     * - a new [file] replaces the stored one; no file (absent or an empty part) keeps the stored one, unless
+     *   [removeFile] is set: the stored file is then dropped (a no-op when there is none, so a replay succeeds);
+     * - [removeFile] together with a new [file] is refused: the call would both drop and replace the file;
      * - when the date, the reference and the file are all empty afterwards, the proof is deleted.
      *
      * The payout row is locked for the update, so two concurrent first saves cannot both insert.
@@ -81,10 +84,12 @@ class PayoutProofService(
      * @param date Date of the proof document.
      * @param reference Reference of the proof document; trimmed, blank means none.
      * @param file New proof file, if any.
+     * @param removeFile Drops the stored file (« Retirer le fichier »); must not come with a new [file].
      * @return the payout with its proof (null when deleted or nothing was ever entered).
      * @throws PayoutProofException (422) [PayoutProofErrorCode.PROOF_REFERENCE_TOO_LONG] if the reference is too long;
      *   [PayoutProofErrorCode.PROOF_FILE_REJECTED] if the file is too big, of another type than PDF / JPEG / PNG, or its
-     *   bytes do not match its declared type.
+     *   bytes do not match its declared type; [PayoutProofErrorCode.PROOF_REMOVE_AND_REPLACE_FILE] if [removeFile] comes
+     *   with a new [file].
      * @throws NotFoundException if the payout does not exist in this campaign of the user's association.
      * @throws ConflictException if the payout is not CONFIRMED.
      */
@@ -96,6 +101,7 @@ class PayoutProofService(
         date: LocalDate?,
         reference: String?,
         file: MultipartFile?,
+        removeFile: Boolean,
     ): PayoutDto {
         val cleanReference = reference?.trim()?.ifEmpty { null }
         if (cleanReference != null && cleanReference.length > REFERENCE_MAX_LENGTH) {
@@ -104,6 +110,11 @@ class PayoutProofService(
             )
         }
         val newFile = file?.takeUnless { it.isEmpty }
+        if (removeFile && newFile != null) {
+            throw PayoutProofException(
+                PayoutProofErrorCode.PROOF_REMOVE_AND_REPLACE_FILE, "A new proof file cannot be sent with removeFile=true",
+            )
+        }
         newFile?.let(::validateFile)
 
         val associationId = resolveAssociationId(userId)
@@ -116,7 +127,8 @@ class PayoutProofService(
         }
 
         val existing = proofRepository.findByPayoutId(payoutId)
-        if (date == null && cleanReference == null && newFile == null && existing?.hasFile != true) {
+        val hadFile = existing?.hasFile == true
+        if (date == null && cleanReference == null && newFile == null && (!hadFile || removeFile)) {
             if (existing != null) {
                 proofRepository.delete(existing)
                 log.info("Payout proof deleted: payout={}, user={}", payoutId, userId)
@@ -134,11 +146,14 @@ class PayoutProofService(
         if (newFile != null) {
             // After validate(), the declared type is the one the bytes were checked against.
             proof.attachFile(cleanFileName(newFile), newFile.contentType!!, newFile.bytes)
+        } else if (removeFile) {
+            proof.detachFile()
         }
         proofRepository.save(proof)
         log.info(
-            "Payout proof {}: payout={}, user={}, fileReplaced={}",
+            "Payout proof {}: payout={}, user={}, fileReplaced={}, fileRemoved={}",
             if (existing == null) "created" else "updated", payoutId, userId, newFile != null,
+            removeFile && hadFile,
         )
         return payout.toDto(proof = proof.toDto())
     }

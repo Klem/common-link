@@ -168,6 +168,8 @@ export const PayoutProofErrorCode = {
   REFERENCE_TOO_LONG: 'PROOF_REFERENCE_TOO_LONG',
   /** The file is over 10 MB, not a PDF / JPEG / PNG, or its bytes contradict its declared type. */
   FILE_REJECTED: 'PROOF_FILE_REJECTED',
+  /** `removeFile=true` sent together with a new file (the dialog never does: picking a file cancels the removal). */
+  REMOVE_AND_REPLACE_FILE: 'PROOF_REMOVE_AND_REPLACE_FILE',
 } as const;
 export type PayoutProofErrorCode = (typeof PayoutProofErrorCode)[keyof typeof PayoutProofErrorCode];
 

@@ -1452,6 +1452,11 @@
           "uploadHint": "PDF, JPG or PNG · 10 MB max",
           "view": "View",
           "ready": "Ready",
+          "removeFile": "Remove the file",
+          "discardFile": "Remove",
+          "discardFileAria": "Remove the chosen file {name}",
+          "fileRemoved": "The file “{name}” will be removed when you save.",
+          "undoRemove": "Undo removal",
           "cancel": "Cancel",
           "save": "Save",
           "button": {
@@ -1465,6 +1470,7 @@
             "rejected": "Proof refused: the reference is at most 100 characters, the file must be a valid PDF, JPG or PNG of 10 MB maximum.",
             "referenceTooLong": "Reference too long: 100 characters maximum.",
             "fileRejected": "File refused: it must be a valid PDF, JPG or PNG of 10 MB maximum.",
+            "removeAndReplace": "Remove the file or choose a new one, not both.",
             "invalidDate": "Unreadable date: enter a valid date.",
             "notConfirmed": "This payment has not been executed: a proof can only be attached to an executed payment.",
             "notFound": "Payment not found. Reload the page.",
@@ -2367,6 +2373,25 @@
           "receipt": "Receipt",
           "sortAscendingAria": "Sort by {column}, ascending",
           "sortDescendingAria": "Sort by {column}, descending",
+          "sortLabel": "Sort donations",
+          "sortOptions": {
+            "date": {
+              "desc": "Date: newest first",
+              "asc": "Date: oldest first"
+            },
+            "project": {
+              "asc": "Project: A → Z",
+              "desc": "Project: Z → A"
+            },
+            "association": {
+              "asc": "Association: A → Z",
+              "desc": "Association: Z → A"
+            },
+            "amount": {
+              "desc": "Amount: highest first",
+              "asc": "Amount: lowest first"
+            }
+          },
           "traceability": "Traceability",
           "usedAmount": "Used share",
           "usedAmountBadge": "{used} of {total} used",

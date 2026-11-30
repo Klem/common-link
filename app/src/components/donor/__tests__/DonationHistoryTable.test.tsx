@@ -42,7 +42,7 @@ const donation2: DonorDonationDto = {
 const noop = () => {};
 
 /** Server default order: no column chosen. */
-const unsorted = { sortKey: null, sortDirection: SortDirection.ASC, onSort: noop };
+const unsorted = { sortKey: null, sortDirection: SortDirection.ASC, onSort: noop, onSortChange: noop };
 
 describe('DonationHistoryTable', () => {
   it('renders the full loading state while nothing was received yet', () => {
@@ -306,6 +306,7 @@ describe('DonationHistoryTable', () => {
         sortKey={DonorDonationSort.AMOUNT}
         sortDirection={SortDirection.ASC}
         onSort={noop}
+        onSortChange={noop}
         donations={[donation1, donation2]}
         isLoading={false}
         error={null}
@@ -372,6 +373,7 @@ describe('DonationHistoryTable', () => {
         sortKey={DonorDonationSort.AMOUNT}
         sortDirection={SortDirection.DESC}
         onSort={noop}
+        onSortChange={noop}
         donations={[donation1]}
         isLoading={false}
         error={null}
@@ -383,6 +385,56 @@ describe('DonationHistoryTable', () => {
     // Plain headers (« % utilisé », traceability, receipt) have no aria-sort.
     const plain = screen.getAllByRole('columnheader').filter((th) => !th.querySelector('.th-sort'));
     plain.forEach((th) => expect(th).not.toHaveAttribute('aria-sort'));
+  });
+
+  it('mobile: a labelled sort select offers every column in both directions, its first direction first', () => {
+    render(
+      <DonationHistoryTable
+        {...unsorted}
+        donations={[donation1]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    const select = screen.getByLabelText('table.sortLabel') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual([
+      'date:desc', 'date:asc',
+      'project:asc', 'project:desc',
+      'association:asc', 'association:desc',
+      'amount:desc', 'amount:asc',
+    ]);
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      'table.sortOptions.date.desc', 'table.sortOptions.date.asc',
+      'table.sortOptions.project.asc', 'table.sortOptions.project.desc',
+      'table.sortOptions.association.asc', 'table.sortOptions.association.desc',
+      'table.sortOptions.amount.desc', 'table.sortOptions.amount.asc',
+    ]);
+    // No column chosen: the server default order, newest first.
+    expect(select.value).toBe('date:desc');
+  });
+
+  it('mobile: choosing an option asks for that column and direction; the active sort is selected', () => {
+    const onSortChange = vi.fn();
+    const props = {
+      ...unsorted,
+      onSortChange,
+      donations: [donation1],
+      isLoading: false,
+      error: null,
+      onDownloadReceipt: noop,
+      onOpenTraceability: noop,
+    };
+    const { rerender } = render(<DonationHistoryTable {...props} />);
+
+    fireEvent.change(screen.getByLabelText('table.sortLabel'), { target: { value: 'amount:asc' } });
+    expect(onSortChange).toHaveBeenCalledWith(DonorDonationSort.AMOUNT, SortDirection.ASC);
+
+    rerender(<DonationHistoryTable {...props} sortKey={DonorDonationSort.PROJECT} sortDirection={SortDirection.DESC} isLoading />);
+    const select = screen.getByLabelText('table.sortLabel') as HTMLSelectElement;
+    // Still mounted during the reload (rows kept, aria-busy), showing the active sort.
+    expect(select.value).toBe('project:desc');
   });
 
   it('an inactive column announces its own first direction: date and amount descending, text ascending', () => {

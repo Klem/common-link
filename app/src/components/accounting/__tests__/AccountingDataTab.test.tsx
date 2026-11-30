@@ -137,12 +137,12 @@ describe('AccountingDataTab — table', () => {
     expect(screen.queryByText('Nouveau')).toBeNull();
   });
 
-  it('translates the donation label and the amounts in English', async () => {
+  it('translates the donation label and the day in English, keeps the French amount', async () => {
     renderTab({}, 'en');
 
     await screen.findByText('Donation · Marie Curie');
     expect(screen.getAllByText('11/05/2026')[0]).toHaveClass('pj-date');
-    expect(spaces(bodyRows()[0].querySelector('.pj-amount')?.textContent)).toBe('+ €1,234.50');
+    expect(spaces(bodyRows()[0].querySelector('.pj-amount')?.textContent)).toBe('+ 1 234,50 €');
   });
 
   it('shows the pill counters from the server and filters on a pill', async () => {

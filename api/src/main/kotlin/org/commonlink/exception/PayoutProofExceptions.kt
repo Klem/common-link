@@ -13,6 +13,9 @@ enum class PayoutProofErrorCode {
 
     /** The file is over 10 MB, not a PDF / JPEG / PNG, or its bytes contradict its declared type. */
     PROOF_FILE_REJECTED,
+
+    /** `removeFile=true` sent together with a new file: removing and replacing the file are mutually exclusive. */
+    PROOF_REMOVE_AND_REPLACE_FILE,
 }
 
 /**

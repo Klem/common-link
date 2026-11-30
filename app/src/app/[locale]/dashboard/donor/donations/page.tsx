@@ -52,6 +52,7 @@ export default function DonorDonationsPage() {
     setAssociationId,
     setYear,
     toggleSort,
+    setSortOrder,
   } = useDonorDonations();
   const { stats, isLoading: statsLoading } = useDonorStats();
   const { associations } = useDonorAssociations();
@@ -191,6 +192,7 @@ export default function DonorDonationsPage() {
                   sortKey={sort}
                   sortDirection={direction}
                   onSort={toggleSort}
+                  onSortChange={setSortOrder}
                   onDownloadReceipt={handleDownloadReceipt}
                   onOpenTraceability={(donation) => setTraceabilityDonationId(donation.id)}
                 />

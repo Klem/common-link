@@ -25,6 +25,11 @@ interface UseDonorDonationsReturn {
    * text A→Z: {@link defaultDonorDonationSortDirection}). Always back to page 0.
    */
   toggleSort: (sort: DonorDonationSort) => void;
+  /**
+   * Sorts on [sort] in [direction] directly (mobile sort select, which offers every column in both directions).
+   * Always back to page 0.
+   */
+  setSortOrder: (sort: DonorDonationSort, direction: SortDirection) => void;
 }
 
 /**
@@ -66,6 +71,12 @@ export function useDonorDonations(size = 20): UseDonorDonationsReturn {
     [sort],
   );
 
+  const setSortOrder = useCallback((key: DonorDonationSort, value: SortDirection) => {
+    setSort(key);
+    setDirection(value);
+    setPage(0);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
@@ -105,5 +116,6 @@ export function useDonorDonations(size = 20): UseDonorDonationsReturn {
     setAssociationId,
     setYear,
     toggleSort,
+    setSortOrder,
   };
 }

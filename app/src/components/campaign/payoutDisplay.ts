@@ -1,8 +1,18 @@
 import { PayoutUiState } from '@/types/payment';
 
-/** Money as the association reads it on its statement. */
+/**
+ * Money as the association reads it on its statement: always French formatting (`1 234,50 €`), whatever the active
+ * language, like every amount of the app.
+ */
 export function fmtEur(amount: number) {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount);
+}
+
+/** Whole euros, French formatting (`1 235 €`): totals where cents would only add noise (accounting chart). */
+export function fmtEurRounded(amount: number) {
+  return new Intl.NumberFormat('fr-FR', {
+    style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0,
+  }).format(amount);
 }
 
 /** Short date, for the compact transaction lists under the breakdown donut. */

@@ -20,7 +20,7 @@ import java.util.UUID
  * be cancelled nor failed, see [org.commonlink.service.PayoutConfirmer]): a proof never outlives that status.
  *
  * The four file fields ([fileName], [contentType], [content], [sizeBytes]) are all set or all null — enforced by the
- * `payout_proofs_file_all_or_nothing_check` constraint (V103) and by [attachFile] / [hasFile].
+ * `payout_proofs_file_all_or_nothing_check` constraint (V103) and by [attachFile] / [detachFile] / [hasFile].
  *
  * [content] is annotated LAZY like [AssociationDocument.content], but without Hibernate bytecode enhancement (not
  * enabled in this build) the hint is ignored: loading the entity loads the file. Read paths that only need the
@@ -87,5 +87,13 @@ class PayoutProof(
         contentType = type
         content = bytes
         sizeBytes = bytes.size.toLong()
+    }
+
+    /** Clears the four file fields together (« Retirer le fichier »); a no-op when no file is stored. */
+    fun detachFile() {
+        fileName = null
+        contentType = null
+        content = null
+        sizeBytes = null
     }
 }

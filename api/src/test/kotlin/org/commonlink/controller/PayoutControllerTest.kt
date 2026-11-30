@@ -309,7 +309,7 @@ class PayoutControllerTest {
     fun `PUT proof - 200 returns the payout with its proof, date parsed and fields passed through`() {
         val proof = PayoutProofDto(LocalDate.of(2026, 11, 20), "FAC-1", "facture.pdf", hasFile = true)
         every {
-            payoutProofService.saveProof(campaignId, payoutId, assocId, LocalDate.of(2026, 11, 20), "FAC-1", any())
+            payoutProofService.saveProof(campaignId, payoutId, assocId, LocalDate.of(2026, 11, 20), "FAC-1", any(), false)
         } returns sampleDto.copy(status = PayoutStatus.CONFIRMED, proof = proof)
 
         mockMvc.perform(
@@ -322,13 +322,15 @@ class PayoutControllerTest {
             .andExpect(jsonPath("$.proof.fileName").value("facture.pdf"))
             .andExpect(jsonPath("$.proof.hasFile").value(true))
         verify {
-            payoutProofService.saveProof(campaignId, payoutId, assocId, any(), any(), match { it.originalFilename == "facture.pdf" })
+            payoutProofService.saveProof(
+                campaignId, payoutId, assocId, any(), any(), match { it.originalFilename == "facture.pdf" }, false,
+            )
         }
     }
 
     @Test
     fun `PUT proof - empty date binds to null, no file is passed as null, proof null when deleted`() {
-        every { payoutProofService.saveProof(campaignId, payoutId, assocId, null, "", null) } returns
+        every { payoutProofService.saveProof(campaignId, payoutId, assocId, null, "", null, false) } returns
             sampleDto.copy(status = PayoutStatus.CONFIRMED, proof = null)
 
         mockMvc.perform(
@@ -341,16 +343,51 @@ class PayoutControllerTest {
     }
 
     @Test
+    fun `PUT proof - removeFile=true reaches the service, without a file part`() {
+        val proof = PayoutProofDto(LocalDate.of(2026, 11, 20), "FAC-1", null, hasFile = false)
+        every { payoutProofService.saveProof(campaignId, payoutId, assocId, LocalDate.of(2026, 11, 20), "FAC-1", null, true) } returns
+            sampleDto.copy(status = PayoutStatus.CONFIRMED, proof = proof)
+
+        mockMvc.perform(
+            putProof().param("date", "2026-11-20").param("reference", "FAC-1").param("removeFile", "true")
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.proof.hasFile").value(false))
+            .andExpect(jsonPath("$.proof.fileName").value(nullValue()))
+    }
+
+    @Test
+    fun `PUT proof - 400 when removeFile is not a boolean`() {
+        mockMvc.perform(
+            putProof().param("removeFile", "maybe").with(user(assocId.toString()).roles("ASSOCIATION"))
+        ).andExpect(status().isBadRequest)
+        verify(exactly = 0) { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `PUT proof - 422 with code PROOF_REMOVE_AND_REPLACE_FILE when removeFile comes with a file`() {
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), true) } throws
+            PayoutProofException(PayoutProofErrorCode.PROOF_REMOVE_AND_REPLACE_FILE, "A new proof file cannot be sent")
+
+        mockMvc.perform(
+            putProof().file(pdf).param("removeFile", "true").with(user(assocId.toString()).roles("ASSOCIATION"))
+        )
+            .andExpect(status().isUnprocessableEntity)
+            .andExpect(jsonPath("$.code").value("PROOF_REMOVE_AND_REPLACE_FILE"))
+    }
+
+    @Test
     fun `PUT proof - 400 on an unparseable date`() {
         mockMvc.perform(
             putProof().param("date", "20/11/2026").with(user(assocId.toString()).roles("ASSOCIATION"))
         ).andExpect(status().isBadRequest)
-        verify(exactly = 0) { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `PUT proof - 422 with code PROOF_FILE_REJECTED when the service refuses the file`() {
-        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) } throws
             PayoutProofException(PayoutProofErrorCode.PROOF_FILE_REJECTED, "The proof file must be a PDF, JPEG or PNG")
 
         mockMvc.perform(
@@ -363,7 +400,7 @@ class PayoutControllerTest {
 
     @Test
     fun `PUT proof - 422 with code PROOF_REFERENCE_TOO_LONG when the service refuses the reference`() {
-        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) } throws
             PayoutProofException(PayoutProofErrorCode.PROOF_REFERENCE_TOO_LONG, "The reference exceeds 100 characters")
 
         mockMvc.perform(
@@ -379,7 +416,7 @@ class PayoutControllerTest {
      */
     @Test
     fun `PUT proof - 413 when the multipart limit is exceeded`() {
-        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) } throws
             MaxUploadSizeExceededException(10L * 1024 * 1024)
 
         mockMvc.perform(
@@ -390,7 +427,7 @@ class PayoutControllerTest {
 
     @Test
     fun `PUT proof - 404 when the payout is not the association's`() {
-        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws NotFoundException("Payout not found")
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) } throws NotFoundException("Payout not found")
 
         mockMvc.perform(putProof().param("reference", "FAC-1").with(user(assocId.toString()).roles("ASSOCIATION")))
             .andExpect(status().isNotFound)
@@ -398,7 +435,7 @@ class PayoutControllerTest {
 
     @Test
     fun `PUT proof - 409 when the payout is not CONFIRMED`() {
-        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any()) } throws ConflictException("PENDING")
+        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) } throws ConflictException("PENDING")
 
         mockMvc.perform(putProof().param("reference", "FAC-1").with(user(assocId.toString()).roles("ASSOCIATION")))
             .andExpect(status().isConflict)

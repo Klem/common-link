@@ -1,17 +1,7 @@
 /**
- * Display helpers of the accounting operations (Données tab, proof dialog). Amounts and days follow the active
- * locale, like the amounts of the accounting chart (EXP-8), so that the whole Comptabilité page reads the same.
+ * Display helpers of the accounting operations (Données tab, proof dialog). Days follow the active locale, like the
+ * day labels of the accounting chart; amounts are always French (`fmtEur`, as everywhere in the app).
  */
-
-/**
- * Formats an amount in euros with two decimals (`1 234,50 €` in French, `€1,234.50` in English).
- *
- * @param amount euros, positive.
- * @param locale active locale (`fr`, `en`) or a full tag (`fr-FR`).
- */
-export function formatOperationAmount(amount: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(amount);
-}
 
 /**
  * Formats an ISO day (`yyyy-MM-dd`, a Europe/Paris day as the API sends it) as a numeric date (`05/11/2026` in

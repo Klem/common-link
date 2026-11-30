@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-import { apiRoute } from './apiRoute';
+import { apiRoute, fulfill } from './apiRoute';
 
 const mockAssoUser = {
   id: 'e2e-asso-1',
@@ -40,7 +40,7 @@ test.describe('Payees page', () => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -52,7 +52,7 @@ test.describe('Payees page', () => {
     );
 
     await page.route(apiRoute('/api/auth/me'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(mockAssoUser),
@@ -60,7 +60,7 @@ test.describe('Payees page', () => {
     );
 
     await page.route(apiRoute('/api/association/payees'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),
@@ -80,7 +80,7 @@ test.describe('Payees page', () => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -92,7 +92,7 @@ test.describe('Payees page', () => {
     );
 
     await page.route(apiRoute('/api/association/payees'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),
@@ -116,7 +116,7 @@ test.describe('Payees page', () => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -128,7 +128,7 @@ test.describe('Payees page', () => {
     );
 
     await page.route(apiRoute('/api/association/payees'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),

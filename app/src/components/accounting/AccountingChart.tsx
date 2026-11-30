@@ -17,6 +17,7 @@ import {
   zeroFrame,
   type ChartFrame,
 } from '@/lib/accountingChart';
+import { fmtEur, fmtEurRounded } from '@/components/campaign/payoutDisplay';
 import { ChartScale, type AccountingChartBarDto } from '@/types/accounting';
 
 /** Bars on screen and the scale they were requested with (their labels follow it, not the scale being loaded). */
@@ -71,6 +72,9 @@ const barHeight = (value: number, max: number) => Math.max(0, (INNER_H * value) 
  *
  * The bars are loaded by the card, so that a tab return redraws them at once (rising from 0) without a new request;
  * while the next window loads, the previous bars stay on screen so that they can slide.
+ *
+ * Amounts (totals, bar titles, Y graduations) always use French formatting (`1 200 €`), like every amount of the app;
+ * the day and month labels follow the active language.
  */
 export function AccountingChart({
   shown, isLoading, error, onRetry, scale, offset, today, onShowData,
@@ -165,10 +169,6 @@ export function AccountingChart({
   const count = shown.bars.length;
   const groupWidth = INNER_W / count;
   const barWidth = Math.max(4, Math.min(22, groupWidth * 0.34));
-  const euros = new Intl.NumberFormat(locale, {
-    style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0,
-  });
-  const exactEuros = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' });
   const balance = drawn.totalIn - drawn.totalOut;
 
   return (
@@ -176,11 +176,11 @@ export function AccountingChart({
       <div className="acx-totals">
         <div>
           <div className="acx-total-l"><span className="acx-dot in" />{t('chart.receipts')}</div>
-          <div className="acx-total-v" data-testid="accounting-total-in">{euros.format(drawn.totalIn)}</div>
+          <div className="acx-total-v" data-testid="accounting-total-in">{fmtEurRounded(drawn.totalIn)}</div>
         </div>
         <div>
           <div className="acx-total-l"><span className="acx-dot out" />{t('chart.expenses')}</div>
-          <div className="acx-total-v" data-testid="accounting-total-out">{euros.format(drawn.totalOut)}</div>
+          <div className="acx-total-v" data-testid="accounting-total-out">{fmtEurRounded(drawn.totalOut)}</div>
         </div>
         <div>
           <div className="acx-total-l">{t('chart.balance')}</div>
@@ -188,7 +188,7 @@ export function AccountingChart({
             className={`acx-total-v ${balance >= 0 ? 'acx-total-pos' : 'acx-total-neg'}`}
             data-testid="accounting-balance"
           >
-            {`${balance >= 0 ? '+' : '−'} ${euros.format(Math.abs(balance))}`}
+            {`${balance >= 0 ? '+' : '−'} ${fmtEurRounded(Math.abs(balance))}`}
           </div>
         </div>
       </div>
@@ -211,7 +211,7 @@ export function AccountingChart({
                   textAnchor="end"
                   opacity={shownAxis.visible ? 1 : 0}
                 >
-                  {formatAxisTick(value, locale)}
+                  {formatAxisTick(value)}
                 </text>
               </g>
             );
@@ -225,10 +225,10 @@ export function AccountingChart({
             return (
               <g key={bar.start}>
                 <rect className="bar b-in" x={cx - barWidth - 2} y={PT + INNER_H - hIn} width={barWidth} height={hIn} rx={3}>
-                  <title>{t('chart.barIn', { period: label.tooltip, amount: exactEuros.format(bar.in) })}</title>
+                  <title>{t('chart.barIn', { period: label.tooltip, amount: fmtEur(bar.in) })}</title>
                 </rect>
                 <rect className="bar b-out" x={cx + 2} y={PT + INNER_H - hOut} width={barWidth} height={hOut} rx={3}>
-                  <title>{t('chart.barOut', { period: label.tooltip, amount: exactEuros.format(bar.out) })}</title>
+                  <title>{t('chart.barOut', { period: label.tooltip, amount: fmtEur(bar.out) })}</title>
                 </rect>
                 <text
                   className={label.future ? 'axis future' : 'axis'}

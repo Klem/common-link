@@ -64,7 +64,7 @@ class PayoutProofRepositoryTest : RealPostgresTest() {
         val (userId, campaignId, payoutId) = seed(PayoutStatus.CONFIRMED)
         val file = MockMultipartFile("file", "facture œuvre.pdf", "application/pdf", pdfBytes)
 
-        val saved = proofService.saveProof(campaignId, payoutId, userId, LocalDate.of(2026, 11, 20), "FAC-42", file)
+        val saved = proofService.saveProof(campaignId, payoutId, userId, LocalDate.of(2026, 11, 20), "FAC-42", file, false)
         assertTrue(saved.proof!!.hasFile)
 
         // Read services rely on open-in-view for lazy payee names: a transaction stands in for the web request here.
@@ -76,7 +76,7 @@ class PayoutProofRepositoryTest : RealPostgresTest() {
         assertEquals("facture œuvre.pdf", listed.proof!!.fileName)
         assertEquals("FAC-42", transactionTemplate.execute { payoutService.get(campaignId, payoutId, userId) }!!.proof!!.reference)
 
-        proofService.saveProof(campaignId, payoutId, userId, null, null, null)
+        proofService.saveProof(campaignId, payoutId, userId, null, null, null, false)
         val download = proofService.downloadFile(campaignId, payoutId, userId)
         assertArrayEquals(pdfBytes, download.content)
         assertEquals("application/pdf", download.contentType)
@@ -93,11 +93,11 @@ class PayoutProofRepositoryTest : RealPostgresTest() {
     fun `a date-only proof is stored without file, then deleted once emptied`() {
         val (userId, campaignId, payoutId) = seed(PayoutStatus.CONFIRMED)
 
-        val saved = proofService.saveProof(campaignId, payoutId, userId, LocalDate.of(2026, 11, 1), null, null)
+        val saved = proofService.saveProof(campaignId, payoutId, userId, LocalDate.of(2026, 11, 1), null, null, false)
         assertFalse(saved.proof!!.hasFile)
         assertNull(proofRepository.findByPayoutId(payoutId)!!.content)
 
-        val deleted = proofService.saveProof(campaignId, payoutId, userId, null, " ", null)
+        val deleted = proofService.saveProof(campaignId, payoutId, userId, null, " ", null, false)
         assertNull(deleted.proof)
         assertNull(proofRepository.findByPayoutId(payoutId))
     }
@@ -124,7 +124,7 @@ class PayoutProofRepositoryTest : RealPostgresTest() {
     @Test
     fun `deleting the payout deletes its proof`() {
         val (userId, campaignId, payoutId) = seed(PayoutStatus.CONFIRMED)
-        proofService.saveProof(campaignId, payoutId, userId, null, "FAC-1", null)
+        proofService.saveProof(campaignId, payoutId, userId, null, "FAC-1", null, false)
 
         jdbcTemplate.update("DELETE FROM payouts WHERE id = ?", payoutId)
 

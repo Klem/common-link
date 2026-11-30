@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { EmptyStateCard } from '@/components/dashboard';
@@ -22,6 +23,8 @@ interface Props {
   sortDirection: SortDirection;
   /** Asks for a server-side sort on [key] (the owner flips the direction / resets the page). */
   onSort: (key: DonorDonationSort) => void;
+  /** Asks for a server-side sort on [key] in [direction] (mobile sort select; the owner resets the page). */
+  onSortChange: (key: DonorDonationSort, direction: SortDirection) => void;
   onDownloadReceipt: (donation: DonorDonationDto) => void;
   onOpenTraceability: (donation: DonorDonationDto) => void;
 }
@@ -35,6 +38,27 @@ function fmtDate(iso: string): string {
     new Date(iso),
   );
 }
+
+/** Sortable columns, in the order of the desktop headers. */
+const SORT_KEYS: DonorDonationSort[] = [
+  DonorDonationSort.DATE,
+  DonorDonationSort.PROJECT,
+  DonorDonationSort.ASSOCIATION,
+  DonorDonationSort.AMOUNT,
+];
+
+/** The other direction. */
+const opposite = (direction: SortDirection) =>
+  direction === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
+
+/**
+ * Options of the mobile sort select: every sortable column in both directions, its own first direction
+ * ({@link defaultDonorDonationSortDirection}) first, as a header's first click would give. Value `key:direction`.
+ */
+const SORT_OPTIONS = SORT_KEYS.flatMap((key) => {
+  const first = defaultDonorDonationSortDirection(key);
+  return [first, opposite(first)].map((direction) => ({ key, direction, value: `${key}:${direction}` }));
+});
 
 function usedPercent(donation: DonorDonationDto): number {
   return donation.amount > 0 ? Math.min(100, (donation.usedAmount / donation.amount) * 100) : 0;
@@ -52,6 +76,9 @@ function usedPercent(donation: DonorDonationDto): number {
  *
  * Loading: the full loading text only replaces the table while no row was ever received; a reload (sort, page,
  * filter) keeps the previous rows with `aria-busy="true"`, so the activated header or pager button keeps the focus.
+ *
+ * Below `md` the cards have no headers: a labelled sort select above them offers the same columns in both directions
+ * ([onSortChange]); with no column chosen it shows « date, newest first », the server default order.
  */
 export function DonationHistoryTable({
   donations,
@@ -60,11 +87,13 @@ export function DonationHistoryTable({
   sortKey,
   sortDirection,
   onSort,
+  onSortChange,
   onDownloadReceipt,
   onOpenTraceability,
 }: Props) {
   const t = useTranslations('dashboard.donor.donations');
   const locale = useLocale();
+  const sortSelectId = useId();
 
   /**
    * Sortable column header: `<th aria-sort>` wrapping the `th-sort` button. The button's label announces what a click
@@ -195,7 +224,25 @@ export function DonationHistoryTable({
         </table>
       </div>
 
-      {/* ── Mobile: stacked cards ──────────────────────────────────────────── */}
+      {/* ── Mobile: sort select + stacked cards ─────────────────────────────── */}
+      <div className="form-group md:hidden">
+        <label htmlFor={sortSelectId} className="form-label">{t('table.sortLabel')}</label>
+        <select
+          id={sortSelectId}
+          className="form-input"
+          value={`${sortKey ?? DonorDonationSort.DATE}:${sortKey ? sortDirection : SortDirection.DESC}`}
+          onChange={(e) => {
+            const option = SORT_OPTIONS.find((o) => o.value === e.target.value);
+            if (option) onSortChange(option.key, option.direction);
+          }}
+        >
+          {SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(`table.sortOptions.${option.key}.${option.direction === SortDirection.ASC ? 'asc' : 'desc'}`)}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="flex flex-col gap-3 md:hidden donations-cards" aria-label={t('tableLabel')} aria-busy={isLoading}>
         {donations.map((donation) => (
           <article key={donation.id} className="donation-card">

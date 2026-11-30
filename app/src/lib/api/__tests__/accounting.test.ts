@@ -196,6 +196,18 @@ describe('payment proof API', () => {
     expect((form.get('file') as File).name).toBe('facture.pdf');
   });
 
+  it('sends removeFile=true only when the stored file is removed', async () => {
+    mockPut.mockResolvedValue({ data: { id: 'p1', proof: null } });
+
+    await savePaymentProof('c1', 'p1', { date: '2026-11-02', reference: 'FAC-1', file: null, removeFile: true });
+    await savePaymentProof('c1', 'p1', { date: '2026-11-02', reference: 'FAC-1', file: null, removeFile: false });
+
+    const removing = mockPut.mock.calls[0][1] as FormData;
+    expect(removing.get('removeFile')).toBe('true');
+    expect(removing.get('file')).toBeNull();
+    expect((mockPut.mock.calls[1][1] as FormData).has('removeFile')).toBe(false);
+  });
+
   it('sends an empty form to delete the proof (date and reference cleared, no file)', async () => {
     mockPut.mockResolvedValue({ data: { id: 'p1', proof: null } });
 

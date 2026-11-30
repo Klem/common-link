@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-import { apiRoute } from './apiRoute';
+import { apiRoute, fulfill } from './apiRoute';
 
 const mockDonorUser = {
   id: 'e2e-donor-1',
@@ -50,7 +50,7 @@ test.describe('Dashboard smoke tests', () => {
     await setAuthCookies(context, 'DONOR', mockDonorUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -74,7 +74,7 @@ test.describe('Dashboard smoke tests', () => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -96,7 +96,7 @@ test.describe('Dashboard smoke tests', () => {
 
   test('donor dashboard loads after login', async ({ page }) => {
     await page.route(apiRoute('/api/auth/login'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -107,7 +107,7 @@ test.describe('Dashboard smoke tests', () => {
       }),
     );
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -133,7 +133,7 @@ test.describe('Dashboard smoke tests', () => {
 
   test('association dashboard loads after login', async ({ page }) => {
     await page.route(apiRoute('/api/auth/login'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -144,7 +144,7 @@ test.describe('Dashboard smoke tests', () => {
       }),
     );
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -171,7 +171,7 @@ test.describe('Dashboard smoke tests', () => {
     await setAuthCookies(context, 'DONOR', mockDonorUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -182,7 +182,7 @@ test.describe('Dashboard smoke tests', () => {
       }),
     );
     await page.route(apiRoute('/api/donor/me'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -215,7 +215,7 @@ test.describe('Dashboard smoke tests', () => {
 
     // Refresh returns 401 — we only care about the middleware redirect, not the page content
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({ status: 401, body: '{}' }),
+      fulfill(route, { status: 401, body: '{}' }),
     );
 
     await page.goto('/fr/dashboard/association');
@@ -230,7 +230,7 @@ test.describe('Dashboard smoke tests', () => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({ status: 401, body: '{}' }),
+      fulfill(route, { status: 401, body: '{}' }),
     );
 
     await page.goto('/fr/dashboard/donor');
@@ -245,7 +245,7 @@ test.describe('Dashboard smoke tests', () => {
   }) => {
     // No cookies set — middleware should redirect to login
     await page.route(apiRoute('/api/auth/refresh'), (route) =>
-      route.fulfill({ status: 401, body: '{}' }),
+      fulfill(route, { status: 401, body: '{}' }),
     );
 
     await page.goto('/fr/dashboard/donor');

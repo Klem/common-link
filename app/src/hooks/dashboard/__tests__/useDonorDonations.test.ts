@@ -67,6 +67,23 @@ describe('useDonorDonations', () => {
     expect(result.current.sort).toBe(DonorDonationSort.PROJECT);
   });
 
+  it('setSortOrder asks the server for the given column and direction, back to page 0', async () => {
+    const { result } = renderHook(() => useDonorDonations());
+    act(() => result.current.setPage(2));
+    await waitFor(() => expect(getDonorDonations).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+
+    act(() => result.current.setSortOrder(DonorDonationSort.DATE, SortDirection.ASC));
+
+    expect(result.current.page).toBe(0);
+    expect(result.current.sort).toBe(DonorDonationSort.DATE);
+    expect(result.current.direction).toBe(SortDirection.ASC);
+    await waitFor(() =>
+      expect(getDonorDonations).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 0, sort: DonorDonationSort.DATE, direction: SortDirection.ASC }),
+      ),
+    );
+  });
+
   it('a sort change goes back to page 0, keeping the filters', async () => {
     const { result } = renderHook(() => useDonorDonations());
     act(() => result.current.setYear(2025));

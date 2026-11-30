@@ -191,14 +191,13 @@ describe('Y axis', () => {
     expect(axisTicks(2000)).toEqual([0, 500, 1000, 1500, 2000]);
   });
 
-  it('formatAxisTick: k from 1 000, one decimal below', () => {
-    expect(formatAxisTick(0, 'fr')).toBe('0');
-    expect(formatAxisTick(250, 'fr')).toBe('250');
-    expect(formatAxisTick(0.25, 'fr')).toBe('0,3');
-    expect(formatAxisTick(1000, 'fr')).toBe('1 k');
-    expect(formatAxisTick(2500, 'fr')).toBe('2,5 k');
-    expect(formatAxisTick(2500, 'en')).toBe('2.5 k');
-    expect(spaces(formatAxisTick(20_000_000, 'fr'))).toBe('20 000 k');
+  it('formatAxisTick: k from 1 000, one decimal below, French separators whatever the language', () => {
+    expect(formatAxisTick(0)).toBe('0');
+    expect(formatAxisTick(250)).toBe('250');
+    expect(formatAxisTick(0.25)).toBe('0,3');
+    expect(formatAxisTick(1000)).toBe('1 k');
+    expect(formatAxisTick(2500)).toBe('2,5 k');
+    expect(spaces(formatAxisTick(20_000_000))).toBe('20 000 k');
   });
 });
 

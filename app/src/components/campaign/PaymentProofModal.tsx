@@ -56,8 +56,8 @@ export function proofFileErrorKey(file: File): string | null {
 }
 
 /**
- * Maps a refusal of `PUT …/proof` to the i18n key of its explanation: 422 by its `code` (reference too long, or file
- * refused by the validator; a 422 without code keeps the combined message), 413 (request over the multipart limit),
+ * Maps a refusal of `PUT …/proof` to the i18n key of its explanation: 422 by its `code` (reference too long, file
+ * refused by the validator, or removal sent with a new file; a 422 without code keeps the combined message), 413 (request over the multipart limit),
  * 400 (unreadable date), 409 (payout not executed), 404.
  */
 function saveErrorKey(error: unknown): string {
@@ -66,6 +66,7 @@ function saveErrorKey(error: unknown): string {
       switch (problemCodeOf(error)) {
         case PayoutProofErrorCode.REFERENCE_TOO_LONG: return 'errors.referenceTooLong';
         case PayoutProofErrorCode.FILE_REJECTED: return 'errors.fileRejected';
+        case PayoutProofErrorCode.REMOVE_AND_REPLACE_FILE: return 'errors.removeAndReplace';
         default: return 'errors.rejected';
       }
     case 413: return 'errors.fileSize';
@@ -82,9 +83,13 @@ function saveErrorKey(error: unknown): string {
  *
  * Every field is optional. Date and reference are prefilled from the stored proof (the mock-up clears the date on
  * open: a mock-up bug). The file zone accepts a click or a drop; PDF / JPG / PNG of at most 10 MB are checked here
- * and again by the server. The stored file stays (« 📎 nom » + « Voir ») unless a new one is chosen (« Prêt »).
- * Saving sends date, reference and the new file only (`savePaymentProof`): everything empty with no file stored →
- * the server deletes the proof. Refusals are explained in the dialog; a success toasts « Justificatif enregistré ».
+ * and again by the server. The stored file stays (« 📎 nom » + « Voir ») unless a new one is chosen (« Prêt ») or it is
+ * removed (« Retirer le fichier » → « sera retiré à l'enregistrement » + « Annuler »). A chosen file can be discarded
+ * (« Retirer ») before saving; choosing a file cancels a pending removal, so a removal and a new file are never sent
+ * together (mirrored by the server's 422 `PROOF_REMOVE_AND_REPLACE_FILE`). Each of these actions moves the focus to the
+ * control that replaces it (or to the upload zone), never to `<body>`.
+ * Saving sends date, reference, the new file and `removeFile` (`savePaymentProof`): everything empty with no file kept
+ * → the server deletes the proof. Refusals are explained in the dialog; a success toasts « Justificatif enregistré ».
  *
  * Mount it only while open (`key` = payout id): its state starts from `target.proof`. Escape and a backdrop click
  * close it; the focus starts on the date field, stays in the dialog and returns to the opener on close.
@@ -96,6 +101,8 @@ export function PaymentProofModal({ target, onClose, onSaved }: PaymentProofModa
   const [date, setDate] = useState(target.proof?.date ?? '');
   const [reference, setReference] = useState(target.proof?.reference ?? '');
   const [file, setFile] = useState<File | null>(null);
+  // « Retirer le fichier » on the stored file, applied by the next save; cancelled by picking a new file.
+  const [removeStored, setRemoveStored] = useState(false);
   const [fileErrorKey, setFileErrorKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -103,6 +110,11 @@ export function PaymentProofModal({ target, onClose, onSaved }: PaymentProofModa
   const dialogRef = useRef<HTMLDivElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadRef = useRef<HTMLDivElement>(null);
+  // Control to focus once the file line re-renders (its activated button is unmounted by the change).
+  const focusAfterRender = useRef<'remove' | 'undo' | 'upload' | null>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const undoButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -125,12 +137,46 @@ export function PaymentProofModal({ target, onClose, onSaved }: PaymentProofModa
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  /** Keeps a picked or dropped file when it passes the client check, otherwise explains the refusal. */
+  useEffect(() => {
+    const target = focusAfterRender.current;
+    if (!target) return;
+    focusAfterRender.current = null;
+    const element = target === 'remove' ? removeButtonRef.current
+      : target === 'undo' ? undoButtonRef.current
+        : uploadRef.current;
+    (element ?? uploadRef.current)?.focus();
+  });
+
+  /**
+   * Keeps a picked or dropped file when it passes the client check (cancelling a pending removal of the stored file:
+   * the new file replaces it), otherwise explains the refusal.
+   */
   const pick = (picked: File | undefined) => {
     if (!picked) return;
     const refusal = proofFileErrorKey(picked);
     setFileErrorKey(refusal);
-    if (!refusal) setFile(picked);
+    if (!refusal) {
+      setFile(picked);
+      setRemoveStored(false);
+    }
+  };
+
+  /** Discards the chosen file (not sent); the stored file, if any, shows again with its own « Retirer » action. */
+  const discardPicked = () => {
+    setFile(null);
+    focusAfterRender.current = 'remove';
+  };
+
+  /** Marks the stored file for removal on save; « Annuler » takes the focus. */
+  const removeStoredFile = () => {
+    setRemoveStored(true);
+    focusAfterRender.current = 'undo';
+  };
+
+  /** Cancels the pending removal; the stored file's « Retirer » takes the focus back. */
+  const undoRemove = () => {
+    setRemoveStored(false);
+    focusAfterRender.current = 'remove';
   };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -155,7 +201,9 @@ export function PaymentProofModal({ target, onClose, onSaved }: PaymentProofModa
     setSaving(true);
     setErrorKey(null);
     try {
-      const payout = await savePaymentProof(target.campaignId, target.payoutId, { date, reference, file });
+      const payout = await savePaymentProof(target.campaignId, target.payoutId, {
+        date, reference, file, ...(removeStored && !file ? { removeFile: true } : {}),
+      });
       addToast('success', 'proofSaved');
       onSaved(payout);
       onClose();
@@ -215,6 +263,7 @@ export function PaymentProofModal({ target, onClose, onSaved }: PaymentProofModa
             {t('file')} <span className="cm-label-hint">{t('optional')}</span>
           </span>
           <div
+            ref={uploadRef}
             className={`upload${dragOver ? ' dragover' : ''}`}
             role="button"
             tabIndex={0}
@@ -250,12 +299,30 @@ export function PaymentProofModal({ target, onClose, onSaved }: PaymentProofModa
           {fileErrorKey && <div className="upload-error" role="alert">⚠ {t(fileErrorKey)}</div>}
           {file ? (
             <div className="acx-file-line" data-testid="proof-file-line">
-              📎 {file.name} <span className="chip green">{t('ready')}</span>
+              📎 {file.name} <span className="chip green">{t('ready')}</span>{' '}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-label={t('discardFileAria', { name: file.name })}
+                onClick={discardPicked}
+              >
+                {t('discardFile')}
+              </button>
+            </div>
+          ) : storedFile && removeStored ? (
+            <div className="acx-file-line" data-testid="proof-file-line">
+              <span role="status">{t('fileRemoved', { name: storedFile })}</span>{' '}
+              <button ref={undoButtonRef} type="button" className="btn btn-ghost" onClick={undoRemove}>
+                {t('undoRemove')}
+              </button>
             </div>
           ) : storedFile ? (
             <div className="acx-file-line" data-testid="proof-file-line">
               📎 {storedFile}{' '}
               <button type="button" className="btn btn-ghost" onClick={() => void view()}>{t('view')}</button>
+              <button ref={removeButtonRef} type="button" className="btn btn-ghost" onClick={removeStoredFile}>
+                {t('removeFile')}
+              </button>
             </div>
           ) : null}
           {errorKey && <div className="alert alert-error acx-modal-alert" role="alert">{t(errorKey)}</div>}

@@ -75,15 +75,18 @@ export interface PaymentProofInput {
   reference?: string | null;
   /** New file (PDF, JPEG or PNG, ≤ 10 MB); absent keeps the stored one. */
   file?: File | null;
+  /** True drops the stored file (« Retirer le fichier »); never together with {@link file} (422). */
+  removeFile?: boolean;
 }
 
 /**
  * Creates, replaces or deletes the proof (« justificatif ») of a CONFIRMED payout, PUT semantics: date and
- * reference are always overwritten (absent clears them), a new file replaces the stored one, no file keeps it, and
- * the proof is deleted when nothing is left. Client-side checks (type, 10 MB, reference length) are the caller's;
- * the backend re-validates: 422 (reference too long, file type / size / bytes), 413 (request over the multipart
- * limit), 400 (unreadable date), 409 (payout not CONFIRMED), 404. Silent (no global 409 / 5xx toast): the proof
- * dialog explains every refusal itself.
+ * reference are always overwritten (absent clears them), a new file replaces the stored one, no file keeps it unless
+ * `removeFile` drops it, and the proof is deleted when nothing is left. `removeFile=true` is sent only when set.
+ * Client-side checks (type, 10 MB, reference length, no removal with a new file) are the caller's; the backend
+ * re-validates: 422 (reference too long, file type / size / bytes, removal with a new file), 413 (request over the
+ * multipart limit), 400 (unreadable date), 409 (payout not CONFIRMED), 404. Silent (no global 409 / 5xx toast): the
+ * proof dialog explains every refusal itself.
  * Calls `PUT /api/campaigns/{campaignId}/payments/{payoutId}/proof` as multipart form data.
  *
  * @return the payout with its `proof` (null once deleted).
@@ -97,6 +100,7 @@ export const savePaymentProof = (
   if (input.date) form.append('date', input.date);
   if (input.reference && input.reference.trim()) form.append('reference', input.reference.trim());
   if (input.file) form.append('file', input.file);
+  if (input.removeFile) form.append('removeFile', 'true');
   return api.put<PayoutDto>(`${base(campaignId)}/${payoutId}/proof`, form, { silentErrors: true }).then((r) => r.data);
 };
 

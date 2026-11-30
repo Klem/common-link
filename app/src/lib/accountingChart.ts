@@ -261,15 +261,15 @@ export function axisTicks(max: number): number[] {
 }
 
 /**
- * Y graduation label (mock-up `fmtAxis`): `2,5 k` from 1 000, otherwise the value rounded to one decimal.
+ * Y graduation label (mock-up `fmtAxis`): `2,5 k` from 1 000, otherwise the value rounded to one decimal. Always French
+ * separators, whatever the active language: graduations are amounts, and every amount of the app reads `fr-FR`.
  *
  * @param value graduation in euros.
- * @param locale active locale (decimal and group separators).
  */
-export function formatAxisTick(value: number, locale: string): string {
+export function formatAxisTick(value: number): string {
   return value >= 1000
-    ? `${(Math.round(value / 100) / 10).toLocaleString(locale)} k`
-    : (Math.round(value * 10) / 10).toLocaleString(locale);
+    ? `${(Math.round(value / 100) / 10).toLocaleString('fr-FR')} k`
+    : (Math.round(value * 10) / 10).toLocaleString('fr-FR');
 }
 
 // ── Animation ───────────────────────────────────────────────────────────────

@@ -90,8 +90,8 @@ class PayoutProofServiceTest {
         every { proofRepository.delete(any()) } returns Unit
     }
 
-    private fun save(date: LocalDate?, reference: String?, file: MockMultipartFile?) =
-        service.saveProof(campaignId, confirmed.id, userId, date, reference, file)
+    private fun save(date: LocalDate?, reference: String?, file: MockMultipartFile?, removeFile: Boolean = false) =
+        service.saveProof(campaignId, confirmed.id, userId, date, reference, file, removeFile)
 
     // ── Create ──────────────────────────────────────────────────────────────
 
@@ -193,6 +193,78 @@ class PayoutProofServiceTest {
         assertThat(dto.proof!!.hasFile).isTrue()
     }
 
+    // ── Remove the file (« Retirer le fichier ») ────────────────────────────
+
+    @Test
+    fun `removeFile drops the stored file and keeps the date and the reference`() {
+        val existing = storedProof(withFile = true)
+        every { proofRepository.findByPayoutId(confirmed.id) } returns existing
+
+        val dto = save(LocalDate.of(2026, 1, 1), "OLD", null, removeFile = true)
+
+        verify { proofRepository.save(existing) }
+        verify(exactly = 0) { proofRepository.delete(any()) }
+        assertThat(existing.hasFile).isFalse()
+        assertThat(existing.fileName).isNull()
+        assertThat(existing.contentType).isNull()
+        assertThat(existing.content).isNull()
+        assertThat(existing.sizeBytes).isNull()
+        assertThat(existing.reference).isEqualTo("OLD")
+        assertThat(existing.proofDate).isEqualTo(LocalDate.of(2026, 1, 1))
+        assertThat(dto.proof!!.hasFile).isFalse()
+        assertThat(dto.proof!!.fileName).isNull()
+    }
+
+    @Test
+    fun `removeFile with the date and the reference empty deletes the proof`() {
+        val existing = storedProof(withFile = true)
+        every { proofRepository.findByPayoutId(confirmed.id) } returns existing
+
+        val dto = save(null, " ", null, removeFile = true)
+
+        verify { proofRepository.delete(existing) }
+        verify(exactly = 0) { proofRepository.save(any()) }
+        assertThat(dto.proof).isNull()
+    }
+
+    @Test
+    fun `removeFile without a stored file is a no-op on the file, so a replay succeeds`() {
+        val existing = storedProof(withFile = false)
+        every { proofRepository.findByPayoutId(confirmed.id) } returns existing
+
+        val dto = save(null, "OLD", null, removeFile = true)
+
+        verify { proofRepository.save(existing) }
+        assertThat(dto.proof!!.reference).isEqualTo("OLD")
+        assertThat(dto.proof!!.hasFile).isFalse()
+
+        every { proofRepository.findByPayoutId(confirmed.id) } returns null
+        assertThat(save(null, null, null, removeFile = true).proof).isNull()
+        verify(exactly = 0) { proofRepository.delete(any()) }
+    }
+
+    @Test
+    fun `refuses removeFile together with a new file, before touching anything`() {
+        val refused = assertThrows<PayoutProofException> { save(null, "REF", pdf, removeFile = true) }
+
+        assertThat(refused.code).isEqualTo(PayoutProofErrorCode.PROOF_REMOVE_AND_REPLACE_FILE)
+        assertThat(refused.httpStatus.value()).isEqualTo(422)
+        verify(exactly = 0) { proofRepository.findByPayoutId(any()) }
+        verify(exactly = 0) { proofRepository.save(any()) }
+        verify(exactly = 0) { proofRepository.delete(any()) }
+    }
+
+    @Test
+    fun `an empty file part with removeFile counts as no file, the stored one is dropped`() {
+        val existing = storedProof(withFile = true)
+        every { proofRepository.findByPayoutId(confirmed.id) } returns existing
+
+        save(null, "REF", MockMultipartFile("file", "", "application/octet-stream", ByteArray(0)), removeFile = true)
+
+        assertThat(existing.hasFile).isFalse()
+        assertThat(existing.reference).isEqualTo("REF")
+    }
+
     // ── Delete ──────────────────────────────────────────────────────────────
 
     @Test
@@ -273,7 +345,7 @@ class PayoutProofServiceTest {
             every { payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, other.id, assocId) } returns other
             every { payoutRepository.findByIdForUpdate(other.id) } returns other
 
-            assertThrows<ConflictException> { service.saveProof(campaignId, other.id, userId, null, "REF", null) }
+            assertThrows<ConflictException> { service.saveProof(campaignId, other.id, userId, null, "REF", null, false) }
         }
         verify(exactly = 0) { proofRepository.save(any()) }
     }

@@ -1452,6 +1452,11 @@
           "uploadHint": "PDF, JPG ou PNG · 10 Mo max",
           "view": "Voir",
           "ready": "Prêt",
+          "removeFile": "Retirer le fichier",
+          "discardFile": "Retirer",
+          "discardFileAria": "Retirer le fichier choisi {name}",
+          "fileRemoved": "Le fichier « {name} » sera retiré à l’enregistrement.",
+          "undoRemove": "Annuler le retrait",
           "cancel": "Annuler",
           "save": "Enregistrer",
           "button": {
@@ -1465,6 +1470,7 @@
             "rejected": "Justificatif refusé : la référence fait au plus 100 caractères, le fichier doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
             "referenceTooLong": "Référence trop longue : 100 caractères maximum.",
             "fileRejected": "Fichier refusé : il doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
+            "removeAndReplace": "Retirez le fichier ou choisissez-en un nouveau, pas les deux.",
             "invalidDate": "Date illisible : saisissez une date valide.",
             "notConfirmed": "Ce paiement n’est pas exécuté : un justificatif ne se joint qu’à un paiement exécuté.",
             "notFound": "Paiement introuvable. Rechargez la page.",
@@ -2367,6 +2373,25 @@
           "receipt": "Reçu",
           "sortAscendingAria": "Trier par {column}, ordre croissant",
           "sortDescendingAria": "Trier par {column}, ordre décroissant",
+          "sortLabel": "Trier les dons",
+          "sortOptions": {
+            "date": {
+              "desc": "Date : plus récents d’abord",
+              "asc": "Date : plus anciens d’abord"
+            },
+            "project": {
+              "asc": "Projet : A → Z",
+              "desc": "Projet : Z → A"
+            },
+            "association": {
+              "asc": "Association : A → Z",
+              "desc": "Association : Z → A"
+            },
+            "amount": {
+              "desc": "Montant : du plus élevé au plus faible",
+              "asc": "Montant : du plus faible au plus élevé"
+            }
+          },
           "traceability": "Traçabilité",
           "usedAmount": "Part utilisée",
           "usedAmountBadge": "{used} sur {total} utilisés",

@@ -181,13 +181,15 @@ class PayoutController(
     /**
      * Creates, replaces or deletes the proof (« justificatif ») of a CONFIRMED payout — PUT semantics, see
      * [PayoutProofService.saveProof]: date and reference are overwritten, a new file replaces the stored one, no file
-     * keeps it, and the proof is deleted when nothing is left.
+     * keeps it unless [removeFile] drops it (« Retirer le fichier »), and the proof is deleted when nothing is left.
      *
      * @param campaignId Campaign owning the payout.
      * @param payoutId The payout to prove.
      * @param date Proof document date, ISO `yyyy-MM-dd`; absent or empty clears it, unparseable gives 400.
      * @param reference Proof document reference; trimmed, blank clears it, more than 100 characters gives 422.
      * @param file New proof file (PDF, JPEG or PNG, 10 MB max); absent or empty keeps the stored one.
+     * @param removeFile `true` drops the stored file (no-op without one); with a new [file] gives 422
+     *   `PROOF_REMOVE_AND_REPLACE_FILE`; absent means `false`, not a boolean gives 400.
      * @param principal Authenticated association user (User UUID).
      * @return the payout with its proof (`proof: null` once deleted).
      */
@@ -195,13 +197,14 @@ class PayoutController(
     @Operation(
         summary = "Save a payout proof",
         description = "Creates, replaces or deletes the proof of a CONFIRMED payout: date and reference are " +
-            "overwritten (absent or blank clears them), a new file replaces the stored one, no file keeps it. When " +
-            "date, reference and file are all empty the proof is deleted. Stored as-is, not verified by CommonLink.",
+            "overwritten (absent or blank clears them), a new file replaces the stored one, no file keeps it, " +
+            "removeFile=true drops it (never together with a new file). When date, reference and file are all empty " +
+            "the proof is deleted. Stored as-is, not verified by CommonLink.",
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "Proof saved or deleted; the payout is returned with it",
             content = [Content(schema = Schema(implementation = PayoutDto::class))]),
-        ApiResponse(responseCode = "400", description = "Unparseable date", content = [Content()]),
+        ApiResponse(responseCode = "400", description = "Unparseable date, or removeFile not a boolean", content = [Content()]),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
         ApiResponse(responseCode = "404", description = "Payout not found", content = [Content()]),
@@ -209,7 +212,8 @@ class PayoutController(
         ApiResponse(responseCode = "413", description = "Request larger than the multipart limit", content = [Content()]),
         ApiResponse(responseCode = "422", description = "code PROOF_REFERENCE_TOO_LONG: reference longer than 100 " +
             "characters; code PROOF_FILE_REJECTED: file not a PDF / JPEG / PNG, larger than 10 MB, or whose bytes do " +
-            "not match its type", content = [Content()]),
+            "not match its type; code PROOF_REMOVE_AND_REPLACE_FILE: removeFile=true sent with a new file",
+            content = [Content()]),
     )
     fun saveProof(
         @PathVariable campaignId: UUID,
@@ -220,10 +224,14 @@ class PayoutController(
         @RequestParam("reference", required = false) reference: String?,
         @Parameter(description = "Proof file: PDF, JPEG or PNG, 10 MB max")
         @RequestParam("file", required = false) file: MultipartFile?,
+        @Parameter(description = "true drops the stored file (Retirer le fichier); never together with a new file")
+        @RequestParam("removeFile", required = false, defaultValue = "false") removeFile: Boolean,
         @AuthenticationPrincipal principal: UserDetails,
     ): ResponseEntity<PayoutDto> =
         ResponseEntity.ok(
-            payoutProofService.saveProof(campaignId, payoutId, UUID.fromString(principal.username), date, reference, file)
+            payoutProofService.saveProof(
+                campaignId, payoutId, UUID.fromString(principal.username), date, reference, file, removeFile,
+            )
         )
 
     /**

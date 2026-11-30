@@ -189,6 +189,81 @@ describe('PaymentProofModal — file', () => {
   });
 });
 
+describe('PaymentProofModal — remove the file', () => {
+  it('« Retirer le fichier » marks the stored file for removal, « Annuler le retrait » restores it, focus kept', () => {
+    renderModal(STORED);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le fichier' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Le fichier « facture.pdf » sera retiré à l’enregistrement.');
+    expect(screen.queryByRole('button', { name: 'Voir' })).toBeNull();
+    const undo = screen.getByRole('button', { name: 'Annuler le retrait' });
+    expect(undo).toHaveFocus();
+
+    fireEvent.click(undo);
+
+    expect(screen.getByTestId('proof-file-line').textContent).toContain('📎 facture.pdf');
+    expect(screen.getByRole('button', { name: 'Retirer le fichier' })).toHaveFocus();
+  });
+
+  it('sends removeFile=true with the date and the reference when the stored file is removed', async () => {
+    const saved = { id: 'p1', proof: { ...STORED, fileName: null, hasFile: false } };
+    mockSave.mockResolvedValue(saved);
+    const { onSaved } = renderModal(STORED);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le fichier' }));
+    save();
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(mockSave).toHaveBeenCalledWith('c1', 'p1', {
+      date: '2026-11-04', reference: 'FAC-2026-0187', file: null, removeFile: true,
+    });
+  });
+
+  it('picking a new file cancels the removal: the file is sent, never with removeFile', async () => {
+    mockSave.mockResolvedValue({ id: 'p1', proof: STORED });
+    renderModal(STORED);
+    const scan = fileOf('scan.png', 'image/png');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le fichier' }));
+    pickFile(scan);
+    save();
+
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][2]).toEqual({ date: '2026-11-04', reference: 'FAC-2026-0187', file: scan });
+  });
+
+  it('« Retirer » discards a chosen file before saving: the stored one shows again and is kept', async () => {
+    mockSave.mockResolvedValue({ id: 'p1', proof: STORED });
+    renderModal(STORED);
+    pickFile(fileOf('scan.png', 'image/png'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le fichier choisi scan.png' }));
+
+    expect(screen.getByTestId('proof-file-line').textContent).toContain('📎 facture.pdf');
+    expect(screen.getByRole('button', { name: 'Retirer le fichier' })).toHaveFocus();
+    save();
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][2]).toEqual({ date: '2026-11-04', reference: 'FAC-2026-0187', file: null });
+  });
+
+  it('discarding a chosen file with nothing stored moves the focus to the upload zone', () => {
+    renderModal();
+    pickFile(fileOf('scan.png', 'image/png'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le fichier choisi scan.png' }));
+
+    expect(screen.queryByTestId('proof-file-line')).toBeNull();
+    expect(screen.getByTestId('proof-upload')).toHaveFocus();
+  });
+
+  it('offers no removal when no file is stored', () => {
+    renderModal({ ...STORED, fileName: null, hasFile: false });
+
+    expect(screen.queryByRole('button', { name: 'Retirer le fichier' })).toBeNull();
+  });
+});
+
 describe('PaymentProofModal — save', () => {
   it('sends no file when none is chosen: the stored one is kept by the server', async () => {
     const saved = { id: 'p1', proof: { ...STORED, reference: 'FAC-2' } };
@@ -222,6 +297,7 @@ describe('PaymentProofModal — save', () => {
   it.each([
     [PayoutProofErrorCode.REFERENCE_TOO_LONG, 'Référence trop longue : 100 caractères maximum.'],
     [PayoutProofErrorCode.FILE_REJECTED, 'Fichier refusé : il doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.'],
+    [PayoutProofErrorCode.REMOVE_AND_REPLACE_FILE, 'Retirez le fichier ou choisissez-en un nouveau, pas les deux.'],
   ])('explains a 422 %s with its own message', async (code, message) => {
     mockSave.mockRejectedValue(httpError(422, code));
     const { onSaved } = renderModal();

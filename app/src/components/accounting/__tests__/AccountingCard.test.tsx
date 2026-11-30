@@ -432,6 +432,21 @@ describe('AccountingCard — chart', () => {
     expect(screen.getByText(/Survolez une barre pour le montant exact/)).toHaveClass('acx-chart-hint');
   });
 
+  it('keeps French amounts in English (totals, graduations, bar titles), only the day labels are translated', async () => {
+    reducedMotion();
+    const { container } = renderCard({}, 'en');
+    await waitFor(() => expect(container.querySelector('svg.acx-chart')).toBeInTheDocument());
+
+    expect(spaces(screen.getByTestId('accounting-total-in').textContent)).toBe('1 200 €');
+    expect(spaces(screen.getByTestId('accounting-balance').textContent)).toBe('− 600 €');
+    const svg = container.querySelector('svg.acx-chart')!;
+    const ticks = Array.from(svg.querySelectorAll('text.axis[text-anchor="end"]')).map((t) => spaces(t.textContent));
+    expect(ticks).toEqual(['0', '500', '1 k', '1,5 k', '2 k']);
+    const title = spaces(svg.querySelectorAll('rect.b-in')[2].querySelector('title')?.textContent);
+    expect(title).toMatch(/receipts: 1 200,00 €$/);
+    expect(title).toMatch(/^Tue/);
+  });
+
   it('shows a positive balance in teal with a + sign, and year bars per month', async () => {
     reducedMotion();
     chartAnswering({ '2026-03-01': [500, 100] });

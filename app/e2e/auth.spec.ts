@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { apiRoute } from './apiRoute';
+import { apiRoute, fulfill } from './apiRoute';
 
 const mockDonorUser = {
   id: 'e2e-user-1',
@@ -24,14 +24,14 @@ const mockAssoUser = {
 test.beforeEach(async ({ page }) => {
   // Prevent hydration from attempting a real refresh
   await page.route(apiRoute('/api/auth/refresh'), (route) =>
-    route.fulfill({ status: 401, body: '{}' }),
+    fulfill(route, { status: 401, body: '{}' }),
   );
 });
 
 test.describe('Auth smoke tests', () => {
   test('email login — fills form, submits, and redirects to dashboard', async ({ page }) => {
     await page.route(apiRoute('/api/auth/login'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -56,7 +56,7 @@ test.describe('Auth smoke tests', () => {
 
   test('magic link signup (donor) — shows sent confirmation', async ({ page }) => {
     await page.route(apiRoute('/api/auth/magic-link/request'), (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+      fulfill(route, { status: 200, contentType: 'application/json', body: '{}' }),
     );
 
     await page.goto('/fr/login?view=signup');
@@ -78,7 +78,7 @@ test.describe('Auth smoke tests', () => {
   // Email signup now sends a verification link instead of logging in immediately
   test('email signup (donor) — fills form and shows sent confirmation', async ({ page }) => {
     await page.route(apiRoute('/api/auth/register'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -114,7 +114,7 @@ test.describe('Auth smoke tests', () => {
   }) => {
     // Mock association search API
     await page.route('https://journal-officiel-datadila.opendatasoft.com/**', (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -136,7 +136,7 @@ test.describe('Auth smoke tests', () => {
     );
 
     await page.route(apiRoute('/api/auth/register'), (route) =>
-      route.fulfill({
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({

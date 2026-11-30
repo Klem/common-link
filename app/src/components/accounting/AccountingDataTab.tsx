@@ -6,7 +6,8 @@ import { PaymentProofButton } from '@/components/campaign/PaymentProofButton';
 import { PaymentProofModal, type PaymentProofTarget } from '@/components/campaign/PaymentProofModal';
 import type { AccountingDataFilters } from '@/hooks/accounting/useAccountingCardState';
 import { useAccountingEntries } from '@/hooks/accounting/useAccountingEntries';
-import { formatOperationAmount, formatOperationDay } from '@/lib/accountingFormat';
+import { fmtEur } from '@/components/campaign/payoutDisplay';
+import { formatOperationDay } from '@/lib/accountingFormat';
 import {
   AccountingSortKey,
   DirectionFilter,
@@ -61,7 +62,7 @@ const COLUMNS: readonly AccountingSortKey[] = [
  * The debounced search starts from the kept text, so the remount loads once with every filter.
  *
  * Expenses carry the proof button (📎 / « +📎 ») opening {@link PaymentProofModal}; a save patches the row in place.
- * Amounts and days follow the active locale, like the chart.
+ * Amounts are always French (`fmtEur`, as everywhere in the app); days follow the active locale, like the chart.
  */
 export function AccountingDataTab({
   campaignId, from, to, hasExports, refreshKey = 0, filters, onFiltersChange,
@@ -129,7 +130,7 @@ export function AccountingDataTab({
       payoutId: entry.id,
       label: entry.label,
       payee: entry.who,
-      amount: formatOperationAmount(entry.amount, locale),
+      amount: fmtEur(entry.amount),
       date: formatOperationDay(entry.date, locale),
       proof: entry.proof,
     });
@@ -151,7 +152,7 @@ export function AccountingDataTab({
         <td className="acx-cell-sm">{entry.category}</td>
         <td className="col-right">
           <span className={`pj-amount ${out ? 'amount-coral' : 'amount-teal'}`}>
-            {out ? '−' : '+'} {formatOperationAmount(entry.amount, locale)}
+            {out ? '−' : '+'} {fmtEur(entry.amount)}
           </span>
         </td>
         <td>{out && <PaymentProofButton proof={entry.proof} onClick={() => openProof(entry)} />}</td>
