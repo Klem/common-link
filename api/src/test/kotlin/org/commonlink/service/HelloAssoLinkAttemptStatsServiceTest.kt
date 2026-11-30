@@ -61,16 +61,16 @@ class HelloAssoLinkAttemptStatsServiceTest {
     }
 
     @Test
-    fun `list refuses a negative page or a size outside 1 to 100`() {
-        assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, -1, 20) }
-        assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 0) }
-        assertThrows<UnprocessableEntityException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 101) }
+    fun `list refuses a negative page or a size outside 1 to 100 with a 400, like the sort parameters`() {
+        assertThrows<IllegalArgumentException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, -1, 20) }
+        assertThrows<IllegalArgumentException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 0) }
+        assertThrows<IllegalArgumentException> { service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, 0, 101) }
     }
 
     @Test
-    fun `list refuses a page whose offset overflows an Int, with the same 422 as the other paging values`() {
-        // Strict mock: reaching the repository would fail with a MockKException, not the 422 refusal.
-        assertThrows<UnprocessableEntityException> {
+    fun `list refuses a page whose offset overflows an Int, with the same 400 as the other paging values`() {
+        // Strict mock: reaching the repository would fail with a MockKException, not the 400 refusal.
+        assertThrows<IllegalArgumentException> {
             service.list(from, to, null, HelloAssoLinkAttemptSort.DATE, Sort.Direction.DESC, Int.MAX_VALUE, 100)
         }
     }

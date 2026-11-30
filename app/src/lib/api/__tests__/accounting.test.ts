@@ -6,6 +6,7 @@ import {
   deleteExportProfile,
   downloadExportFile,
   getAccountingEntries,
+  isExportProfileConflict,
   isNotFoundError,
   previewExport,
   problemCodeOf,
@@ -50,12 +51,13 @@ describe('accounting API', () => {
     mockDelete.mockResolvedValue({});
 
     await createExportProfile(request);
-    await updateExportProfile('p1', request);
+    await updateExportProfile({ id: 'p1', version: 7 }, request);
     await deleteExportProfile('p1');
 
     const url = '/api/association/accounting/export-profiles';
     expect(mockPost).toHaveBeenCalledWith(url, request, { silentErrors: true });
-    expect(mockPut).toHaveBeenCalledWith(`${url}/p1`, request, { silentErrors: true });
+    // The PUT carries the version the format was read with (optimistic locking).
+    expect(mockPut).toHaveBeenCalledWith(`${url}/p1`, { ...request, version: 7 }, { silentErrors: true });
     expect(mockDelete).toHaveBeenCalledWith(`${url}/p1`, { silentErrors: true });
   });
 
@@ -66,28 +68,35 @@ describe('accounting API', () => {
       campaignId: null,
       from: '2026-11-01',
       to: '2026-11-30',
-      direction: 'ALL',
+      type: 'ALL',
       q: '  ',
       sort: 'date',
-      dir: 'desc',
+      direction: 'desc',
       offset: 0,
       limit: 15,
     });
 
     expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/entries', {
-      params: { from: '2026-11-01', to: '2026-11-30', direction: 'ALL', sort: 'date', dir: 'desc', offset: 0, limit: 15 },
+      params: { from: '2026-11-01', to: '2026-11-30', type: 'ALL', sort: 'date', direction: 'desc', offset: 0, limit: 15 },
     });
   });
 
   it('sends the entries query silently only when asked (format editor samples)', async () => {
     mockGet.mockResolvedValue({ data: { items: [], total: 0, counts: { ALL: 0, IN: 0, OUT: 0 } } });
 
-    await getAccountingEntries({ direction: 'IN', sort: 'date', dir: 'desc', offset: 0, limit: 2 }, { silentErrors: true });
+    await getAccountingEntries({ type: 'IN', sort: 'date', direction: 'desc', offset: 0, limit: 2 }, { silentErrors: true });
 
     expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/entries', {
-      params: { direction: 'IN', sort: 'date', dir: 'desc', offset: 0, limit: 2 },
+      params: { type: 'IN', sort: 'date', direction: 'desc', offset: 0, limit: 2 },
       silentErrors: true,
     });
+  });
+
+  it('recognises a concurrent-edit conflict only by its 409 status and code', () => {
+    expect(isExportProfileConflict(axiosError(409, { code: 'EXPORT_PROFILE_CONFLICT' }))).toBe(true);
+    expect(isExportProfileConflict(axiosError(409, {}))).toBe(false);
+    expect(isExportProfileConflict(axiosError(422, { code: 'EXPORT_PROFILE_CONFLICT' }))).toBe(false);
+    expect(isExportProfileConflict(new Error('network'))).toBe(false);
   });
 
   it('tells a 404 apart from any other failure', () => {

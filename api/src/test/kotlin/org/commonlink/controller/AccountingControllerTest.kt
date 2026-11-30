@@ -136,8 +136,8 @@ class AccountingControllerTest {
             get("/api/association/accounting/entries").with(asAssociation())
                 .param("campaignId", campaignId.toString())
                 .param("from", "2026-11-01").param("to", "2026-11-30")
-                .param("direction", "OUT").param("q", "fac")
-                .param("sort", "amount").param("dir", "asc")
+                .param("type", "OUT").param("q", "fac")
+                .param("sort", "amount").param("direction", "asc")
                 .param("offset", "20").param("limit", "100"),
         )
             .andExpect(status().isOk)
@@ -185,7 +185,7 @@ class AccountingControllerTest {
     @Test
     fun `unparseable entries parameters are a 400`() {
         listOf(
-            "direction" to "BOTH", "sort" to "label", "dir" to "up", "from" to "01/11/2026",
+            "type" to "BOTH", "sort" to "label", "direction" to "up", "direction" to "", "from" to "01/11/2026",
             "campaignId" to "not-a-uuid", "limit" to "ten",
         ).forEach { (name, value) ->
             mockMvc.perform(get("/api/association/accounting/entries").with(asAssociation()).param(name, value))
@@ -195,12 +195,29 @@ class AccountingControllerTest {
     }
 
     @Test
-    fun `service validation errors are a 422 and a foreign campaign a 404`() {
-        every { service.entries(userId, match { it.limit == 101 }) } throws UnprocessableEntityException("limit")
+    fun `the sort direction is read from direction, the former dir parameter is ignored`() {
+        val query = slot<AccountingEntriesQuery>()
+        every { service.entries(userId, capture(query)) } returns AccountingEntries(emptyList(), 0, 0, 0, 0)
+
+        mockMvc.perform(
+            get("/api/association/accounting/entries").with(asAssociation()).param("direction", "DESC").param("dir", "asc"),
+        ).andExpect(status().isOk)
+
+        assertEquals(true, query.captured.descending)
+        assertEquals(AccountingDirectionFilter.ALL, query.captured.direction)
+    }
+
+    @Test
+    fun `service paging errors are a 400, range errors a 422 and a foreign campaign a 404`() {
+        every { service.entries(userId, match { it.limit == 101 }) } throws IllegalArgumentException("limit")
+        every { service.entries(userId, match { it.from == LocalDate.of(2026, 12, 1) }) } throws UnprocessableEntityException("from")
         every { service.entries(userId, match { it.campaignId == campaignId }) } throws NotFoundException("Campaign not found")
 
         mockMvc.perform(get("/api/association/accounting/entries").with(asAssociation()).param("limit", "101"))
-            .andExpect(status().isUnprocessableContent)
+            .andExpect(status().isBadRequest)
+        mockMvc.perform(
+            get("/api/association/accounting/entries").with(asAssociation()).param("from", "2026-12-01").param("to", "2026-11-01"),
+        ).andExpect(status().isUnprocessableContent)
         mockMvc.perform(get("/api/association/accounting/entries").with(asAssociation()).param("campaignId", campaignId.toString()))
             .andExpect(status().isNotFound)
     }

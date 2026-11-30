@@ -25,7 +25,10 @@ export const OperationDirection = {
 } as const;
 export type OperationDirection = (typeof OperationDirection)[keyof typeof OperationDirection];
 
-/** Direction filter of the operations table (« Tout / Recettes / Dépenses »), `direction` query parameter. */
+/**
+ * Direction filter of the operations table (« Tout / Recettes / Dépenses »), `type` query parameter of `GET /entries`
+ * (named like the export settings' `type`; `direction` is the sort direction, as on every sorted endpoint).
+ */
 export const DirectionFilter = {
   ALL: 'ALL',
   IN: 'IN',
@@ -271,12 +274,13 @@ export interface AccountingEntriesQuery {
   from?: string;
   /** Last day, inclusive (ISO `yyyy-MM-dd`); no upper bound when absent. */
   to?: string;
-  direction?: DirectionFilter;
+  /** Receipts, expenses or both ({@link DirectionFilter}); every operation when absent. */
+  type?: DirectionFilter;
   /** Search text, at most {@link ENTRIES_SEARCH_MAX_LENGTH} characters; blank → no search. */
   q?: string;
   sort?: AccountingSortKey;
-  /** Sort direction; {@link defaultSortDirection} when absent. */
-  dir?: SortDirection;
+  /** Sort direction; {@link defaultSortDirection} when absent. Same name as on every sorted endpoint. */
+  direction?: SortDirection;
   /** ≥ 0. */
   offset?: number;
   /** 1..{@link ENTRIES_MAX_LIMIT}. */
@@ -321,7 +325,15 @@ export interface ExportProfileDto {
   columns: ExportProfileColumn[];
   createdAt: string;
   updatedAt: string;
+  /** Optimistic-locking version: sent back with the next `PUT` of this format ({@link EXPORT_PROFILE_CONFLICT}). */
+  version: number;
 }
+
+/**
+ * `code` property of the 409 refusing a `PUT …/export-profiles/{id}` whose `version` is no longer the stored one: the
+ * format was modified elsewhere (another tab or user) since it was read. Backend `ExportProfileConflictException.CODE`.
+ */
+export const EXPORT_PROFILE_CONFLICT = 'EXPORT_PROFILE_CONFLICT';
 
 /**
  * Body of `POST` / `PUT …/export-profiles`. `separator` is required for CSV and must be null for XLSX / TSV;
@@ -332,6 +344,8 @@ export interface ExportProfileRequest {
   fileType: ExportFileType;
   separator: CsvSeparator | null;
   columns: ExportProfileColumn[];
+  /** Version of the format as read; required by the `PUT` (set by `updateExportProfile`), ignored by the `POST`. */
+  version?: number;
 }
 
 // ── Exports (`/api/association/accounting/exports`) ─────────────────────────

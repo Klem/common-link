@@ -102,7 +102,7 @@ describe('AccountingDataTab — table', () => {
 
     await screen.findByText('Don · Marie Curie');
     expect(lastQuery()).toEqual({
-      campaignId: null, from: '2026-11-01', to: '2026-11-30', direction: 'ALL', q: '', sort: 'date', dir: 'desc',
+      campaignId: null, from: '2026-11-01', to: '2026-11-30', type: 'ALL', q: '', sort: 'date', direction: 'desc',
       offset: 0, limit: 15,
     });
     expect(container.firstElementChild).toHaveClass('acx-fade');
@@ -156,7 +156,7 @@ describe('AccountingDataTab — table', () => {
 
     fireEvent.click(out);
     expect(out).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(lastQuery()).toMatchObject({ direction: 'OUT', offset: 0, limit: 15 }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ type: 'OUT', offset: 0, limit: 15 }));
   });
 
   it('shows « Aucune opération ne correspond. » when nothing matches', async () => {
@@ -189,17 +189,17 @@ describe('AccountingDataTab — sort', () => {
     expect(header('Date').querySelector('.th-sort-chev')).toHaveClass('desc');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trier par Montant, ordre décroissant' }));
-    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'amount', dir: 'desc', offset: 0, limit: 15 }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'amount', direction: 'desc', offset: 0, limit: 15 }));
     expect(header('Montant')).toHaveAttribute('aria-sort', 'descending');
     expect(header('Date')).toHaveAttribute('aria-sort', 'none');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trier par Montant, ordre croissant' }));
-    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'amount', dir: 'asc' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'amount', direction: 'asc' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Trier par Opération, ordre croissant' }));
-    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'op', dir: 'asc' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'op', direction: 'asc' }));
     fireEvent.click(screen.getByRole('button', { name: 'Trier par Catégorie, ordre croissant' }));
-    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'type', dir: 'asc' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'type', direction: 'asc' }));
   });
 
   it('keeps the sort when the pill, the campaign or the window changes', async () => {
@@ -207,15 +207,15 @@ describe('AccountingDataTab — sort', () => {
     await screen.findByText('Don · Marie Curie');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trier par Catégorie, ordre croissant' }));
-    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'type', dir: 'asc' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ sort: 'type', direction: 'asc' }));
 
     fireEvent.click(screen.getByRole('button', { name: /^Recettes/ }));
-    await waitFor(() => expect(lastQuery()).toMatchObject({ direction: 'IN', sort: 'type', dir: 'asc' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ type: 'IN', sort: 'type', direction: 'asc' }));
 
     rerenderTab({ campaignId: 'c2', from: '2026-10-01', to: '2026-10-31' });
     await waitFor(() =>
       expect(lastQuery()).toMatchObject({
-        campaignId: 'c2', from: '2026-10-01', to: '2026-10-31', direction: 'IN', sort: 'type', dir: 'asc', offset: 0,
+        campaignId: 'c2', from: '2026-10-01', to: '2026-10-31', type: 'IN', sort: 'type', direction: 'asc', offset: 0,
       }),
     );
     expect(screen.getByRole('columnheader', { name: /Catégorie/ })).toHaveAttribute('aria-sort', 'ascending');

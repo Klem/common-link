@@ -457,7 +457,8 @@
       "notFound": "Format, campagne ou export introuvable. Rechargez la page.",
       "download": "Impossible de télécharger l’export. Réessayez."
     },
-    "exportProfileGone": "Le format « {name} » n’existe plus (supprimé depuis un autre onglet) : la liste des formats a été rechargée."
+    "exportProfileGone": "Le format « {name} » n’existe plus (supprimé depuis un autre onglet) : la liste des formats a été rechargée.",
+    "exportProfileConflict": "Le format « {name} » a été modifié ailleurs (autre onglet ou autre utilisateur) : la liste des formats a été rechargée, rouvrez-le pour repartir de sa dernière version."
   },
   "compliance": {
     "alerts": {

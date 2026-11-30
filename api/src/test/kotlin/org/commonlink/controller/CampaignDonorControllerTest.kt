@@ -2,7 +2,9 @@ package org.commonlink.controller
 
 import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
+import io.mockk.verify
 import org.commonlink.dto.CampaignDonorDto
+import org.commonlink.dto.CampaignDonorSort
 import org.commonlink.dto.DonationDto
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.UserRepository
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
 import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.Sort
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
@@ -73,7 +76,7 @@ class CampaignDonorControllerTest {
 
     @Test
     fun `GET donors returns 200 with page`() {
-        every { donorAggregateService.listDonors(campaignId, assocId, null, "amount", "desc", 0, 20) } returns
+        every { donorAggregateService.listDonors(campaignId, assocId, null, CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20) } returns
             PageImpl(listOf(sampleDonorDto))
 
         mockMvc.perform(
@@ -88,7 +91,7 @@ class CampaignDonorControllerTest {
 
     @Test
     fun `GET donors with search passes search param to service`() {
-        every { donorAggregateService.listDonors(campaignId, assocId, "Marie", "amount", "desc", 0, 20) } returns
+        every { donorAggregateService.listDonors(campaignId, assocId, "Marie", CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20) } returns
             PageImpl(listOf(sampleDonorDto))
 
         mockMvc.perform(
@@ -101,15 +104,41 @@ class CampaignDonorControllerTest {
 
     @Test
     fun `GET donors passes sort and direction params to service`() {
-        every { donorAggregateService.listDonors(campaignId, assocId, null, "name", "asc", 1, 12) } returns
+        every { donorAggregateService.listDonors(campaignId, assocId, null, CampaignDonorSort.NAME, Sort.Direction.ASC, 1, 12) } returns
             PageImpl(listOf(sampleDonorDto))
 
         mockMvc.perform(
-            get("/api/campaigns/$campaignId/donors?sort=name&direction=asc&page=1&size=12")
+            get("/api/campaigns/$campaignId/donors?sort=NAME&direction=Asc&page=1&size=12")
                 .with(user(assocId.toString()).roles("ASSOCIATION"))
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.content[0].displayName").value("Marie Dupont"))
+    }
+
+    @Test
+    fun `GET donors — an unknown sort or direction is 400 and never reaches the service`() {
+        listOf("sort=label", "sort=amount%0A", "direction=sideways", "direction=up").forEach { query ->
+            mockMvc.perform(
+                get("/api/campaigns/$campaignId/donors?$query")
+                    .with(user(assocId.toString()).roles("ASSOCIATION"))
+            ).andExpect(status().isBadRequest)
+        }
+        verify(exactly = 0) { donorAggregateService.listDonors(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `GET donors — page or size out of range is 400`() {
+        every { donorAggregateService.listDonors(any(), any(), any(), any(), any(), any(), any()) } throws
+            IllegalArgumentException("size must be between 1 and 100")
+
+        mockMvc.perform(
+            get("/api/campaigns/$campaignId/donors?size=101")
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        ).andExpect(status().isBadRequest)
+        mockMvc.perform(
+            get("/api/campaigns/$campaignId/donors?page=x")
+                .with(user(assocId.toString()).roles("ASSOCIATION"))
+        ).andExpect(status().isBadRequest)
     }
 
     @Test

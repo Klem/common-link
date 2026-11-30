@@ -4,6 +4,7 @@ import org.commonlink.entity.AccountingExportProfile
 import org.commonlink.entity.ExportField
 import org.commonlink.entity.ExportFileType
 import org.commonlink.entity.ExportProfileColumn
+import org.commonlink.exception.ExportProfileConflictException
 import org.commonlink.exception.ExportProfileErrorCode
 import org.commonlink.exception.ExportProfileInvalidException
 import org.commonlink.exception.NotFoundException
@@ -12,6 +13,7 @@ import org.commonlink.repository.AccountingExportProfileRepository
 import org.commonlink.repository.AssociationProfileRepository
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -58,6 +60,9 @@ data class ExportProfileDraftColumn(val field: ExportField, val header: String?)
  * Name and headers are stored trimmed. Lengths count UTF-16 code units, like JavaScript's `String.length` in the
  * editor. The unique index `uq_accounting_export_profiles_association_name` (V105) is the real guard against two
  * concurrent saves: its violation maps to the same [ExportProfileErrorCode.EXPORT_PROFILE_NAME_TAKEN].
+ *
+ * **Concurrent edits**: an update carries the version the client read (`@Version`, V106); a stale one is refused
+ * with 409 `EXPORT_PROFILE_CONFLICT` instead of overwriting the other edit (see [update]).
  *
  * Deleting a profile leaves `accounting_exports` untouched: the history copies the format's name (§0.5).
  */
@@ -139,18 +144,32 @@ class AccountingExportProfileService(
     /**
      * Replaces name, file type, separator and columns of one of the caller's profiles.
      *
+     * Optimistic locking: [expectedVersion] is the `version` the client read. A different stored version means the
+     * format was changed (or re-created) elsewhere since: refused before validation, so the user is told to reload
+     * rather than to fix a form that no longer matches the stored format. `@Version` covers the remaining window, a
+     * concurrent update committed between this check and the flush, mapped to the same 409.
+     *
      * @param userId The association user (`principal.username`).
      * @param profileId The profile to update.
+     * @param expectedVersion The profile's version as the client read it.
      * @param draft The submitted format.
-     * @return The saved profile.
+     * @return The saved profile, with its new version.
      * @throws NotFoundException (404) when the profile does not exist or belongs to another association.
+     * @throws ExportProfileConflictException (409) when [expectedVersion] is stale or a concurrent update won.
      * @throws ExportProfileInvalidException (422) when a rule fails, see the class doc.
      * @throws UserNotFoundException when [userId] has no association profile (404).
      */
     @Transactional
-    fun update(userId: UUID, profileId: UUID, draft: ExportProfileDraft): AccountingExportProfile {
+    fun update(userId: UUID, profileId: UUID, expectedVersion: Long, draft: ExportProfileDraft): AccountingExportProfile {
         val associationId = resolveAssociationId(userId)
         val profile = findOwned(profileId, associationId)
+        if (profile.version != expectedVersion) {
+            log.info(
+                "Export profile {} update refused for association {}: version {} read, {} stored",
+                profileId, associationId, expectedVersion, profile.version,
+            )
+            throw ExportProfileConflictException("Export profile was modified since it was read")
+        }
         val valid = validate(associationId, profileId, draft)
         profile.name = valid.name
         profile.fileType = valid.fileType
@@ -235,7 +254,9 @@ class AccountingExportProfileService(
 
     /**
      * Saves and flushes [profile] so that a violation of [NAME_INDEX] (two concurrent saves of the same name) surfaces
-     * here and maps to [ExportProfileErrorCode.EXPORT_PROFILE_NAME_TAKEN]; any other integrity error is rethrown.
+     * here and maps to [ExportProfileErrorCode.EXPORT_PROFILE_NAME_TAKEN], and a lost optimistic-locking race (a
+     * concurrent update or deletion committed after [update] read the row) maps to [ExportProfileConflictException];
+     * any other integrity error is rethrown.
      */
     private fun saveAndFlush(profile: AccountingExportProfile): AccountingExportProfile =
         try {
@@ -244,6 +265,9 @@ class AccountingExportProfileService(
             if (!violatesNameIndex(ex)) throw ex
             log.debug("Export profile {} lost a name race: {}", profile.id, NAME_INDEX)
             invalid(ExportProfileErrorCode.EXPORT_PROFILE_NAME_TAKEN, "Another format already has this name")
+        } catch (ex: OptimisticLockingFailureException) {
+            log.info("Export profile {} lost an optimistic-locking race", profile.id)
+            throw ExportProfileConflictException("Export profile was modified concurrently")
         }
 
     /** Profile [profileId] of [associationId], or 404 (another association's profile looks unknown). */

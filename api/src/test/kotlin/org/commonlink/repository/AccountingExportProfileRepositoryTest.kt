@@ -7,6 +7,7 @@ import org.commonlink.entity.AccountingExportProfile
 import org.commonlink.entity.ExportField
 import org.commonlink.entity.ExportFileType
 import org.commonlink.entity.ExportProfileColumn
+import org.commonlink.exception.ExportProfileConflictException
 import org.commonlink.exception.ExportProfileErrorCode
 import org.commonlink.exception.ExportProfileInvalidException
 import org.commonlink.exception.NotFoundException
@@ -21,13 +22,16 @@ import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.util.UUID
 
 /**
- * `accounting_export_profiles` (V105) on the real Flyway schema, validated against [AccountingExportProfile]
- * (`ddl-auto: validate`): the JSONB column (stored shape and round trip), the case-insensitive unique index on
- * `(association_id, lower(name))` and the CHECK constraints, none of which the suite's H2 schema carries. Goes through
+ * `accounting_export_profiles` (V105, `version` V106) on the real Flyway schema, validated against
+ * [AccountingExportProfile] (`ddl-auto: validate`): the JSONB column (stored shape and round trip), the
+ * case-insensitive unique index on `(association_id, lower(name))`, the CHECK constraints and the optimistic-locking
+ * version (default 0, bumped per update, stale or raced update refused), none of which the suite's H2 schema carries. Goes through
  * [AccountingExportProfileService] so the JPQL queries (name check, sorted listing) run on PostgreSQL too.
  */
 class AccountingExportProfileRepositoryTest : RealPostgresTest() {
@@ -38,6 +42,7 @@ class AccountingExportProfileRepositoryTest : RealPostgresTest() {
     @Autowired private lateinit var profileRepository: AssociationProfileRepository
     @Autowired private lateinit var exportRepository: AccountingExportRepository
     @Autowired private lateinit var jdbcTemplate: JdbcTemplate
+    @Autowired private lateinit var transactionManager: PlatformTransactionManager
 
     /** A new association: (user id, association id). */
     private fun association(): Pair<UUID, UUID> {
@@ -94,7 +99,7 @@ class AccountingExportProfileRepositoryTest : RealPostgresTest() {
         service.create(userId, draft("Gamma", ExportFileType.TSV, null))
 
         service.update(
-            userId, b.id,
+            userId, b.id, 0,
             ExportProfileDraft("BETA", ExportFileType.XLSX, null, listOf(ExportProfileDraftColumn(ExportField.receipt, "Reçu"))),
         )
 
@@ -103,6 +108,52 @@ class AccountingExportProfileRepositoryTest : RealPostgresTest() {
         assertEquals(listOf(ExportProfileColumn(ExportField.receipt, "Reçu")), updated.columns)
         assertEquals(ExportFileType.XLSX, updated.fileType)
         assertEquals(null, updated.separator)
+    }
+
+    @Test
+    fun `version starts at 0 on creation, is bumped by each update, and a stale one is a conflict`() {
+        val (userId, _) = association()
+        val created = service.create(userId, draft("Cabinet Morel"))
+        assertEquals(0L, created.version)
+
+        val updated = service.update(userId, created.id, 0, draft("Cabinet Morel", ExportFileType.XLSX, null))
+        assertEquals(1L, updated.version)
+        assertEquals(1L, jdbcTemplate.queryForObject(
+            "SELECT version FROM accounting_export_profiles WHERE id = ?", Long::class.java, created.id,
+        ))
+
+        // A second editor still holding version 0.
+        assertThrows<ExportProfileConflictException> { service.update(userId, created.id, 0, draft("Autre nom")) }
+        assertEquals("Cabinet Morel", repository.findById(created.id).orElseThrow().name)
+    }
+
+    @Test
+    fun `a concurrent update committed after the version check is caught at flush as a conflict`() {
+        val (userId, associationId) = association()
+        val created = service.create(userId, draft("Cabinet Morel"))
+
+        TransactionTemplate(transactionManager).executeWithoutResult { tx ->
+            // The service's read returns this managed instance, still at version 0 …
+            repository.findByIdAndAssociationId(created.id, associationId).orElseThrow()
+            // … while another writer bumps the row in between.
+            jdbcTemplate.update("UPDATE accounting_export_profiles SET version = version + 1 WHERE id = ?", created.id)
+
+            assertThrows<ExportProfileConflictException> { service.update(userId, created.id, 0, draft("Autre nom")) }
+            tx.setRollbackOnly()
+        }
+    }
+
+    @Test
+    fun `a row inserted without version gets the column default 0`() {
+        val (_, associationId) = association()
+        val id = UUID.randomUUID()
+        jdbcTemplate.update(
+            "INSERT INTO accounting_export_profiles (id, association_id, name, file_type, csv_separator, columns_json, " +
+                "created_at, updated_at) VALUES (?, ?, 'Ancien', 'XLSX', NULL, " +
+                "'[{\"field\":\"date\",\"header\":\"Date\"}]'::jsonb, now(), now())",
+            id, associationId,
+        )
+        assertEquals(0L, repository.findById(id).orElseThrow().version)
     }
 
     @Test

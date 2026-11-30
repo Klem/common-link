@@ -35,7 +35,7 @@ import org.commonlink.service.DonorPayoutBreakdownService
 import org.commonlink.service.DonorReceiptsService
 import org.commonlink.service.DonorRecommendationService
 import org.commonlink.service.DonorService
-import org.springframework.data.domain.Sort
+import org.commonlink.util.SortParams
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -107,8 +107,8 @@ class DonorController(
     /**
      * The authenticated donor's confirmed donations, paged; see [DonorDashboardService.listDonations]. The history is
      * sorted on the whole filtered set before the page is cut, ties broken by donation id. [sort] and [direction] are
-     * parsed against a whitelist ([DonorDonationSort], asc/desc, case-insensitive): anything else → 400. Defaults: date,
-     * descending (newest first).
+     * parsed against a whitelist ([DonorDonationSort], asc/desc, case-insensitive, [SortParams]): anything else → 400.
+     * Defaults: date, descending (newest first).
      */
     @GetMapping("/me/donations")
     @Operation(
@@ -149,7 +149,7 @@ class DonorController(
             donorDashboardService
                 .listDonations(
                     UUID.fromString(principal.username), associationId, year,
-                    DonorDonationSort.fromParam(sort), Sort.Direction.fromString(direction.trim()), page, size,
+                    SortParams.key<DonorDonationSort>(sort), SortParams.direction(direction), page, size,
                 )
                 .toPageResponse()
         )

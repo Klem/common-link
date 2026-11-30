@@ -6,6 +6,7 @@ import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.dto.HelloAssoLinkAttemptStatsResponse
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
 import org.commonlink.exception.UnprocessableEntityException
+import org.commonlink.util.PageParams
 import org.commonlink.repository.HelloAssoLinkAttemptRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
@@ -59,7 +60,9 @@ class HelloAssoLinkAttemptStatsService(
      * @param direction sort direction; the endpoint's default is descending (newest first).
      * @param page zero-based page; its first row must lie within [Int.MAX_VALUE].
      * @param size page size, capped at [MAX_PAGE_SIZE].
-     * @throws UnprocessableEntityException when `from` is not before `to`, or [page]/[size] are out of range.
+     * @throws IllegalArgumentException (400) when [page]/[size] are out of range ([PageParams], the rule of every
+     *   sorted list endpoint).
+     * @throws UnprocessableEntityException (422) when `from` is not before `to`.
      */
     @Transactional(readOnly = true)
     fun list(
@@ -71,10 +74,7 @@ class HelloAssoLinkAttemptStatsService(
         page: Int,
         size: Int,
     ): HelloAssoLinkAttemptPageResponse {
-        // page * size bounded: the query offset is an Int, refused here rather than overflowing in the repository.
-        if (page < 0 || size !in 1..MAX_PAGE_SIZE || page.toLong() * size > Int.MAX_VALUE) {
-            throw UnprocessableEntityException("page must be >= 0 and size between 1 and $MAX_PAGE_SIZE")
-        }
+        PageParams.requirePage(page, size, MAX_PAGE_SIZE)
         val (start, end) = period(from, to)
         val result = repository.findRows(start, end, outcome, sort, direction, PageRequest.of(page, size))
         return HelloAssoLinkAttemptPageResponse(

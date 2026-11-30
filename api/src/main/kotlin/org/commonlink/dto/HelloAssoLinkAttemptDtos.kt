@@ -1,6 +1,7 @@
 package org.commonlink.dto
 
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
+import org.commonlink.util.SortKey
 import java.time.Instant
 import java.util.UUID
 
@@ -55,22 +56,16 @@ data class HelloAssoLinkAttemptPageResponse(
  * Sortable columns of the curator attempts table (`sort` query parameter of `GET /api/admin/helloasso/link-attempts`).
  * The enum is the whitelist: only these columns reach the `ORDER BY`.
  *
- * API contract (parsed by the controller); the repository fragment maps each entry to its `ORDER BY` expression.
+ * API contract (parsed by the controller with [org.commonlink.util.SortParams.key], anything else → 400); the repository fragment maps
+ * each entry to its `ORDER BY` expression.
  *
  * @property param Value of the `sort` query parameter (lowercase, like the other sortable endpoints).
  */
-enum class HelloAssoLinkAttemptSort(val param: String) {
+enum class HelloAssoLinkAttemptSort(override val param: String) : SortKey {
     DATE("date"),
     ASSOCIATION("association"),
     OUTCOME("outcome"),
     ORGANIZATION("organization"),
     ORGANIZATION_RNA("organization_rna"),
-    ASSOCIATION_RNA("association_rna");
-
-    companion object {
-        /** Parses the `sort` query parameter, case-insensitively; anything else → [IllegalArgumentException] (HTTP 400). */
-        fun fromParam(value: String): HelloAssoLinkAttemptSort =
-            entries.firstOrNull { it.param.equals(value.trim(), ignoreCase = true) }
-                ?: throw IllegalArgumentException("Invalid sort: $value")
-    }
+    ASSOCIATION_RNA("association_rna"),
 }

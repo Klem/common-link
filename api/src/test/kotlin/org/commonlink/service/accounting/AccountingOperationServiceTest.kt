@@ -19,6 +19,7 @@ import org.commonlink.repository.DonationOperationRow
 import org.commonlink.repository.DonationRepository
 import org.commonlink.repository.PayoutOperationRow
 import org.commonlink.repository.PayoutRepository
+import org.commonlink.util.SortParams
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -249,10 +250,10 @@ class AccountingOperationServiceTest {
     // ── Validation and ownership ─────────────────────────────────────────
 
     @Test
-    fun `invalid paging, range or search length is a 422`() {
-        assertThrows<UnprocessableEntityException> { entries(AccountingEntriesQuery(offset = -1)) }
-        assertThrows<UnprocessableEntityException> { entries(AccountingEntriesQuery(limit = 0)) }
-        assertThrows<UnprocessableEntityException> { entries(AccountingEntriesQuery(limit = 101)) }
+    fun `invalid paging is a 400 like every sorted list, an invalid range or search length a 422`() {
+        assertThrows<IllegalArgumentException> { entries(AccountingEntriesQuery(offset = -1)) }
+        assertThrows<IllegalArgumentException> { entries(AccountingEntriesQuery(limit = 0)) }
+        assertThrows<IllegalArgumentException> { entries(AccountingEntriesQuery(limit = 101)) }
         assertThrows<UnprocessableEntityException> {
             entries(AccountingEntriesQuery(from = LocalDate.of(2026, 2, 1), to = LocalDate.of(2026, 1, 31)))
         }
@@ -408,16 +409,13 @@ class AccountingOperationServiceTest {
 
     @Test
     fun `query parameters parse case-insensitively and reject unknown values`() {
-        assertEquals(AccountingSortKey.OP, AccountingSortKey.fromParam("op"))
-        assertEquals(AccountingSortKey.AMOUNT, AccountingSortKey.fromParam("AMOUNT"))
+        assertEquals(AccountingSortKey.OP, SortParams.key<AccountingSortKey>("op"))
+        assertEquals(AccountingSortKey.AMOUNT, SortParams.key<AccountingSortKey>("AMOUNT"))
         assertEquals(AccountingDirectionFilter.IN, AccountingDirectionFilter.fromParam("in"))
         assertEquals(AccountingChartScale.YEAR, AccountingChartScale.fromParam("year"))
-        assertTrue(parseSortDescending("desc"))
-        assertFalse(parseSortDescending("ASC"))
-        assertThrows<IllegalArgumentException> { AccountingSortKey.fromParam("label") }
+        assertThrows<IllegalArgumentException> { SortParams.key<AccountingSortKey>("label") }
         assertThrows<IllegalArgumentException> { AccountingDirectionFilter.fromParam("BOTH") }
         assertThrows<IllegalArgumentException> { AccountingChartScale.fromParam("day") }
-        assertThrows<IllegalArgumentException> { parseSortDescending("up") }
         assertEquals(AccountingOperationKind.DONATION.direction, AccountingDirection.IN)
     }
 }

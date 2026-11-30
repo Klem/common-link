@@ -3,6 +3,7 @@ package org.commonlink.service.accounting
 import org.commonlink.entity.AccountingOperationKind
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.UnprocessableEntityException
+import org.commonlink.util.PageParams
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AccountingExportRepository
 import org.commonlink.repository.AccountingExportSummary
@@ -29,10 +30,11 @@ import java.util.UUID
  * @property campaignId One campaign of the association, or null for every campaign.
  * @property from First day (inclusive, Europe/Paris), or null for no lower bound.
  * @property to Last day (inclusive, Europe/Paris), or null for no upper bound.
- * @property direction Direction filter; does not affect [AccountingEntries.counts].
+ * @property direction Direction filter (`type` query parameter); does not affect [AccountingEntries.counts].
  * @property query Search text (case- and accent-insensitive); blank → no search. Does not affect the counts.
  * @property sort Sort column.
- * @property descending Sort direction; null → the column's first direction ([AccountingSortKey.descendingFirst]).
+ * @property descending Sort direction (`direction` query parameter); null → the column's first direction
+ *   ([AccountingSortKey.descendingFirst]).
  * @property offset Number of sorted operations to skip (≥ 0).
  * @property limit Number of operations to return (1..[AccountingOperationService.MAX_LIMIT]).
  */
@@ -220,14 +222,15 @@ class AccountingOperationService(
      * category, `amount` by (positive) amount, all text in French natural order; ties → newest first, then kind and
      * id, so pages never overlap.
      *
-     * @throws UnprocessableEntityException (422) when offset < 0, limit is outside 1..[MAX_LIMIT], from > to or the
-     *   search text exceeds [MAX_QUERY_LENGTH] characters.
+     * @throws IllegalArgumentException (400) when offset < 0 or limit is outside 1..[MAX_LIMIT] (paging parameters,
+     *   same rule as every sorted list endpoint: [PageParams]).
+     * @throws UnprocessableEntityException (422) when from > to or the search text exceeds [MAX_QUERY_LENGTH]
+     *   characters.
      * @throws NotFoundException (404) when the campaign does not belong to the association.
      */
     @Transactional(readOnly = true)
     fun entries(userId: UUID, query: AccountingEntriesQuery): AccountingEntries {
-        if (query.offset < 0) throw UnprocessableEntityException("offset must be ≥ 0")
-        if (query.limit !in 1..MAX_LIMIT) throw UnprocessableEntityException("limit must be between 1 and $MAX_LIMIT")
+        PageParams.requireSlice(query.offset, query.limit, MAX_LIMIT)
         validateRange(query.from, query.to)
         if ((query.query?.length ?: 0) > MAX_QUERY_LENGTH) {
             throw UnprocessableEntityException("q must not exceed $MAX_QUERY_LENGTH characters")

@@ -12,8 +12,8 @@ import org.commonlink.dto.HelloAssoLinkAttemptSort
 import org.commonlink.dto.HelloAssoLinkAttemptStatsResponse
 import org.commonlink.entity.HelloAssoLinkAttemptOutcome
 import org.commonlink.service.HelloAssoLinkAttemptStatsService
-import org.springframework.data.domain.Sort
 import org.springframework.format.annotation.DateTimeFormat
+import org.commonlink.util.SortParams
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
@@ -56,8 +56,8 @@ class AdminHelloAssoLinkAttemptController(
 
     /**
      * Attempts of a period, sorted server-side on the whole filtered set before paging (default: newest first); see
-     * [HelloAssoLinkAttemptStatsService.list]. [sort] and [direction] are parsed against a whitelist: any other value
-     * → 400.
+     * [HelloAssoLinkAttemptStatsService.list]. [sort] and [direction] are parsed against a whitelist ([SortParams]) and
+     * [page]/[size] bounded ([org.commonlink.util.PageParams]): any other value → 400.
      */
     @GetMapping
     @Operation(
@@ -74,10 +74,13 @@ class AdminHelloAssoLinkAttemptController(
             responseCode = "200", description = "Attempts returned",
             content = [Content(schema = Schema(implementation = HelloAssoLinkAttemptPageResponse::class))],
         ),
-        ApiResponse(responseCode = "400", description = "Unknown sort or direction", content = [Content()]),
+        ApiResponse(
+            responseCode = "400", description = "Unknown sort or direction, page < 0 or size outside 1..100",
+            content = [Content()],
+        ),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Insufficient role", content = [Content()]),
-        ApiResponse(responseCode = "422", description = "from is not before to, or page/size out of range", content = [Content()]),
+        ApiResponse(responseCode = "422", description = "from is not before to", content = [Content()]),
     )
     fun list(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: Instant?,
@@ -101,7 +104,7 @@ class AdminHelloAssoLinkAttemptController(
     ): ResponseEntity<HelloAssoLinkAttemptPageResponse> =
         ResponseEntity.ok(
             statsService.list(
-                from, to, outcome, HelloAssoLinkAttemptSort.fromParam(sort), Sort.Direction.fromString(direction.trim()),
+                from, to, outcome, SortParams.key<HelloAssoLinkAttemptSort>(sort), SortParams.direction(direction),
                 page, size,
             )
         )

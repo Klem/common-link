@@ -475,6 +475,7 @@ function ExportModalDialog({
           onClose={() => setEditor(null)}
           onSaved={onEditorSaved}
           onDeleted={onEditorDeleted}
+          onStale={onProfilesChanged}
         />
       )}
     </>,

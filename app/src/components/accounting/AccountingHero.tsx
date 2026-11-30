@@ -507,6 +507,7 @@ export function AccountingHero(props: AccountingHeroProps) {
             void profiles.refetch();
             onDefaultFormatReload();
           }}
+          onStale={() => void profiles.refetch()}
         />
       )}
     </section>

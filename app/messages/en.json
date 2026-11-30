@@ -457,7 +457,8 @@
       "notFound": "Format, campaign or export not found. Reload the page.",
       "download": "The export could not be downloaded. Try again."
     },
-    "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded."
+    "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded.",
+    "exportProfileConflict": "Format “{name}” was modified elsewhere (another tab or user): the list of formats was reloaded, reopen it to start from its latest version."
   },
   "compliance": {
     "alerts": {

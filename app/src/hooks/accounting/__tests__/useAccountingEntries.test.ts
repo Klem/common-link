@@ -16,10 +16,10 @@ const filters: AccountingEntriesFilters = {
   campaignId: null,
   from: '2026-11-01',
   to: '2026-11-30',
-  direction: DirectionFilter.ALL,
+  type: DirectionFilter.ALL,
   q: '',
   sort: AccountingSortKey.DATE,
-  dir: SortDirection.DESC,
+  direction: SortDirection.DESC,
 };
 
 describe('useAccountingEntries', () => {
@@ -86,12 +86,12 @@ describe('useAccountingEntries', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     await act(() => result.current.loadMore());
 
-    rerender({ ...filters, direction: DirectionFilter.OUT, q: ' loyer ', sort: AccountingSortKey.AMOUNT });
+    rerender({ ...filters, type: DirectionFilter.OUT, q: ' loyer ', sort: AccountingSortKey.AMOUNT });
 
     await waitFor(() =>
       expect(mockEntries).toHaveBeenLastCalledWith({
         ...filters,
-        direction: 'OUT',
+        type: 'OUT',
         q: 'loyer',
         sort: 'amount',
         offset: 0,
@@ -114,7 +114,7 @@ describe('useAccountingEntries', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     await act(() => result.current.loadMore());
 
-    rerender({ ...filters, direction: DirectionFilter.IN });
+    rerender({ ...filters, type: DirectionFilter.IN });
     expect(result.current.hasMore).toBe(false);
     await act(() => result.current.loadMore());
     expect(mockEntries).toHaveBeenCalledTimes(3);
@@ -125,7 +125,7 @@ describe('useAccountingEntries', () => {
 
     mockEntries.mockResolvedValueOnce({ items: rows(115, 15), total: 30, counts });
     await act(() => result.current.loadMore());
-    expect(mockEntries).toHaveBeenLastCalledWith({ ...filters, direction: 'IN', offset: 15, limit: 20 });
+    expect(mockEntries).toHaveBeenLastCalledWith({ ...filters, type: 'IN', offset: 15, limit: 20 });
   });
 
   it('does not refetch when re-rendered with equal filters', async () => {

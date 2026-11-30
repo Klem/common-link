@@ -49,6 +49,7 @@ const MOREL: ExportProfileDto = {
   ],
   createdAt: '2026-11-01T10:00:00Z',
   updatedAt: '2026-11-01T10:00:00Z',
+  version: 2,
 };
 
 const entry = (patch: Partial<AccountingEntryDto>): AccountingEntryDto => ({
@@ -80,6 +81,7 @@ function renderEditor(props: Partial<ExportProfileEditorProps> = {}) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
   const onDeleted = vi.fn();
+  const onStale = vi.fn();
   const all: ExportProfileEditorProps = {
     open: true,
     profiles: [MOREL],
@@ -87,6 +89,7 @@ function renderEditor(props: Partial<ExportProfileEditorProps> = {}) {
     onClose,
     onSaved,
     onDeleted,
+    onStale,
     ...props,
   };
   const result = render(
@@ -94,7 +97,7 @@ function renderEditor(props: Partial<ExportProfileEditorProps> = {}) {
       <ExportProfileEditor {...all} />
     </NextIntlClientProvider>,
   );
-  return { ...result, onClose, onSaved, onDeleted };
+  return { ...result, onClose, onSaved, onDeleted, onStale };
 }
 
 /** Header texts of the preview (second row), whatever the mode. */
@@ -206,7 +209,7 @@ describe('ExportProfileEditor — models and file', () => {
 
 describe('ExportProfileEditor — sample rows', () => {
   it('shows two real donations and a real expense, loaded one request after the other', async () => {
-    mockEntries.mockImplementation((query: { direction: string }) => Promise.resolve(query.direction === 'IN'
+    mockEntries.mockImplementation((query: { type: string }) => Promise.resolve(query.type === 'IN'
       ? page([entry({ who: 'Alice' }), entry({ who: 'Bob', amount: 75.5 })])
       : page([entry({ direction: OperationDirection.OUT, kind: OperationKind.PAYOUT, who: 'Menuiserie', label: 'Bancs', amount: 99 })])));
     renderEditor();
@@ -215,10 +218,11 @@ describe('ExportProfileEditor — sample rows', () => {
     await waitFor(() => expect(screen.getByText('Bob')).toBeInTheDocument());
     // Silent requests: a failure only means fixed samples, never a global error toast.
     expect(mockEntries).toHaveBeenNthCalledWith(
-      1, expect.objectContaining({ direction: 'IN', limit: 2, sort: 'date', dir: 'desc' }), { silentErrors: true },
+      1, expect.objectContaining({ type: 'IN', limit: 2, sort: 'date', direction: 'desc' }), { silentErrors: true },
     );
-    expect(mockEntries).toHaveBeenNthCalledWith(2, expect.objectContaining({ direction: 'OUT', limit: 1 }), { silentErrors: true });
+    expect(mockEntries).toHaveBeenNthCalledWith(2, expect.objectContaining({ type: 'OUT', limit: 1 }), { silentErrors: true });
     expect(mockEntries.mock.calls[0][0]).not.toHaveProperty('from');
+    expect(mockEntries.mock.calls[0][0]).not.toHaveProperty('dir');
 
     const rows = Array.from(document.querySelectorAll('.sx tbody tr')).map((tr) =>
       Array.from(tr.querySelectorAll('td')).map((td) => td.textContent));
@@ -440,8 +444,8 @@ describe('ExportProfileEditor — save', () => {
     expect(mockCreate.mock.calls[0][0]).toMatchObject({ fileType: 'TSV', separator: null });
   });
 
-  it('updates an existing format (its id, its moved columns); toast « enregistré »', async () => {
-    const saved = { ...MOREL, updatedAt: '2026-11-29T10:00:00Z' };
+  it('updates an existing format (its id and version, its moved columns); toast « enregistré »', async () => {
+    const saved = { ...MOREL, updatedAt: '2026-11-29T10:00:00Z', version: 3 };
     mockUpdate.mockResolvedValue(saved);
     const { onSaved, onClose } = renderEditor({ profile: MOREL });
 
@@ -450,7 +454,7 @@ describe('ExportProfileEditor — save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, false));
-    expect(mockUpdate).toHaveBeenCalledWith('p-morel', {
+    expect(mockUpdate).toHaveBeenCalledWith(MOREL, {
       name: 'Cabinet Morel',
       fileType: 'CSV',
       separator: ';',
@@ -506,6 +510,37 @@ describe('ExportProfileEditor — save', () => {
       type: 'warning', messageKey: 'exportProfileGone', values: { name: 'Cabinet Morel' },
     });
     expect(errorText()).toBe('');
+  });
+
+  it('a 409 EXPORT_PROFILE_CONFLICT on « Enregistrer » (modified elsewhere) warns, reloads the list and closes', async () => {
+    mockUpdate.mockRejectedValue(httpError(409, 'EXPORT_PROFILE_CONFLICT'));
+    writeDefaultFormat(ASSOCIATION, 'p:p-morel');
+    const { onSaved, onDeleted, onStale, onClose } = renderEditor({ profile: MOREL });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+    // The format still exists: the stored default is kept.
+    expect(readStoredDefaultFormat(ASSOCIATION)).toBe('p:p-morel');
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      type: 'warning', messageKey: 'exportProfileConflict', values: { name: 'Cabinet Morel' },
+    });
+    expect(fr.common.exportProfileConflict).toContain('modifié ailleurs');
+    expect(errorText()).toBe('');
+  });
+
+  it('a 409 without the conflict code is not taken for a concurrent edit: generic message, editor kept open', async () => {
+    mockUpdate.mockRejectedValue(httpError(409));
+    const { onStale, onClose } = renderEditor({ profile: MOREL });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(errorText()).toBe('Impossible d’enregistrer ce format. Réessayez.'));
+    expect(onStale).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -644,6 +679,7 @@ describe('ExportProfileEditor — Escape and closing', () => {
     fireEvent.change(nameInput(), { target: { value: 'Brouillon' } });
     const props: ExportProfileEditorProps = {
       open: false, profiles: [], associationId: ASSOCIATION, onClose: vi.fn(), onSaved: vi.fn(), onDeleted: vi.fn(),
+      onStale: vi.fn(),
     };
     rerender(<NextIntlClientProvider locale="fr" messages={fr}><ExportProfileEditor {...props} /></NextIntlClientProvider>);
     rerender(<NextIntlClientProvider locale="fr" messages={fr}><ExportProfileEditor {...props} open /></NextIntlClientProvider>);

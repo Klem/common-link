@@ -8,6 +8,7 @@ import org.commonlink.entity.AccountingExportProfile
 import org.commonlink.entity.ExportField
 import org.commonlink.entity.ExportFileType
 import org.commonlink.entity.ExportProfileColumn
+import org.commonlink.exception.ExportProfileConflictException
 import org.commonlink.exception.ExportProfileErrorCode
 import org.commonlink.exception.ExportProfileInvalidException
 import org.commonlink.exception.NotFoundException
@@ -67,12 +68,15 @@ class AccountingExportProfileControllerTest {
         columns = listOf(ExportProfileColumn(ExportField.date, "Date"), ExportProfileColumn(ExportField.accountLabel, "Libellé du compte")),
         createdAt = Instant.parse("2026-11-20T08:00:00Z"),
         updatedAt = Instant.parse("2026-11-21T09:30:00Z"),
-    )
+    ).apply { version = 4 }
 
     private val body = """
         {"name":"Cabinet Morel","fileType":"CSV","separator":";",
          "columns":[{"field":"date","header":"Date"},{"field":"accountLabel","header":"Libellé du compte"}]}
     """.trimIndent()
+
+    /** [body] as a PUT sends it: with the version read. */
+    private val putBody = body.removeSuffix("}") + ""","version":4}"""
 
     // ── Role gating ──────────────────────────────────────────────────────
 
@@ -109,6 +113,7 @@ class AccountingExportProfileControllerTest {
             .andExpect(jsonPath("$[0].columns[1].header").value("Libellé du compte"))
             .andExpect(jsonPath("$[0].createdAt").value("2026-11-20T08:00:00Z"))
             .andExpect(jsonPath("$[0].updatedAt").value("2026-11-21T09:30:00Z"))
+            .andExpect(jsonPath("$[0].version").value(4))
     }
 
     @Test
@@ -146,12 +151,29 @@ class AccountingExportProfileControllerTest {
     }
 
     @Test
-    fun `update returns 200`() {
-        every { service.update(userId, profileId, any()) } returns profile
+    fun `update passes the version read and returns 200 with the new one`() {
+        every { service.update(userId, profileId, 4, any()) } returns profile
 
-        mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(putBody))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.name").value("Cabinet Morel"))
+            .andExpect(jsonPath("$.version").value(4))
+    }
+
+    @Test
+    fun `update without version is 400 and never reaches the service`() {
+        mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest)
+        verify(exactly = 0) { service.update(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a format modified elsewhere is 409 EXPORT_PROFILE_CONFLICT`() {
+        every { service.update(userId, profileId, 4, any()) } throws ExportProfileConflictException("stale")
+
+        mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(putBody))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("EXPORT_PROFILE_CONFLICT"))
     }
 
     @Test
@@ -167,10 +189,10 @@ class AccountingExportProfileControllerTest {
 
     @Test
     fun `another association's profile is 404 on update and delete`() {
-        every { service.update(userId, profileId, any()) } throws NotFoundException("Export profile not found")
+        every { service.update(userId, profileId, 4, any()) } throws NotFoundException("Export profile not found")
         every { service.delete(userId, profileId) } throws NotFoundException("Export profile not found")
 
-        mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(putBody))
             .andExpect(status().isNotFound)
         mockMvc.perform(delete("$base/$profileId").with(asAssociation())).andExpect(status().isNotFound)
     }
@@ -179,12 +201,12 @@ class AccountingExportProfileControllerTest {
     fun `each validation rule answers 422 with its own code`() {
         ExportProfileErrorCode.entries.forEach { code ->
             every { service.create(userId, any()) } throws ExportProfileInvalidException(code, "refused")
-            every { service.update(userId, profileId, any()) } throws ExportProfileInvalidException(code, "refused")
+            every { service.update(userId, profileId, 4, any()) } throws ExportProfileInvalidException(code, "refused")
 
             mockMvc.perform(post(base).with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isUnprocessableContent)
                 .andExpect(jsonPath("$.code").value(code.name))
-            mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(body))
+            mockMvc.perform(put("$base/$profileId").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(putBody))
                 .andExpect(status().isUnprocessableContent)
                 .andExpect(jsonPath("$.code").value(code.name))
         }

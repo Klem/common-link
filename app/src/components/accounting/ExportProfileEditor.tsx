@@ -19,6 +19,7 @@ import { useExportProfileSamples } from '@/hooks/accounting/useExportProfileSamp
 import {
   createExportProfile,
   deleteExportProfile,
+  isExportProfileConflict,
   isNotFoundError,
   problemCodeOf,
   updateExportProfile,
@@ -80,6 +81,11 @@ export interface ExportProfileEditorProps {
    * another tab): the list is reloaded the same way.
    */
   onDeleted: (profileId: string) => void;
+  /**
+   * The format was modified elsewhere since it was read (409 `EXPORT_PROFILE_CONFLICT` on « Enregistrer »), already
+   * toasted: refetch the formats, keep any selection of it. Called before `onClose`.
+   */
+  onStale: () => void;
 }
 
 /** File type tiles, in display order (mock-up `FILE_TYPES`). */
@@ -154,7 +160,7 @@ interface DragState {
 }
 
 /** The open editor: state lives here so that every opening starts afresh. */
-function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDeleted }: ExportProfileEditorProps) {
+function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDeleted, onStale }: ExportProfileEditorProps) {
   const t = useTranslations('dashboard.association.accounting.editor');
   const addToast = useToastStore((s) => s.addToast);
   const ids = useId();
@@ -492,7 +498,8 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
 
   /**
    * Creates or updates the format, toasts it and closes. A 422 shows its mapped message; a 404 on update (format
-   * deleted from another tab) warns, forgets the format (list reloaded) and closes.
+   * deleted from another tab) warns, forgets the format (list reloaded) and closes; a 409 on update (format modified
+   * elsewhere since it was read) warns, reloads the list and closes, so the next opening starts from the stored format.
    */
   const save = async () => {
     if (liveCode || busy) return;
@@ -500,7 +507,7 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
     setServerErrorKey(null);
     const request = toProfileRequest(draft);
     try {
-      const saved = profile ? await updateExportProfile(profile.id, request) : await createExportProfile(request);
+      const saved = profile ? await updateExportProfile(profile, request) : await createExportProfile(request);
       addToast('success', profile ? 'exportProfileSaved' : 'exportProfileCreated', { name: saved.name });
       onSaved(saved, !profile);
       onClose();
@@ -509,6 +516,13 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
         // Deleted from another tab meanwhile: nothing left to update.
         addToast('warning', 'exportProfileGone', { name: profile.name });
         forgetProfile(profile);
+        onClose();
+        return;
+      }
+      if (profile && isExportProfileConflict(error)) {
+        // Modified from another tab or by another user: saving would overwrite their change.
+        addToast('warning', 'exportProfileConflict', { name: profile.name });
+        onStale();
         onClose();
         return;
       }

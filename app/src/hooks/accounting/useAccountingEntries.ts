@@ -21,11 +21,12 @@ export interface AccountingEntriesFilters {
   from: string;
   /** Last day of the card's window (ISO `yyyy-MM-dd`), inclusive. */
   to: string;
-  direction: DirectionFilter;
+  /** Receipts, expenses or both. */
+  type: DirectionFilter;
   /** Search text (≤ 200 characters: cap the input); blank → no search. */
   q: string;
   sort: AccountingSortKey;
-  dir: SortDirection;
+  direction: SortDirection;
 }
 
 /** State and actions of {@link useAccountingEntries}. */
@@ -66,7 +67,7 @@ export interface UseAccountingEntriesResult {
  * @param filters current filters and sort; pass a new object freely, only its values are compared.
  */
 export function useAccountingEntries(filters: AccountingEntriesFilters): UseAccountingEntriesResult {
-  const { campaignId, from, to, direction, q, sort, dir } = filters;
+  const { campaignId, from, to, type, q, sort, direction } = filters;
   const [items, setItems] = useState<AccountingEntryDto[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [counts, setCounts] = useState<AccountingCountsDto | null>(null);
@@ -82,8 +83,8 @@ export function useAccountingEntries(filters: AccountingEntriesFilters): UseAcco
 
   const query = useCallback(
     (offset: number, limit: number) =>
-      getAccountingEntries({ campaignId, from, to, direction, q: q.trim(), sort, dir, offset, limit }),
-    [campaignId, from, to, direction, q, sort, dir],
+      getAccountingEntries({ campaignId, from, to, type, q: q.trim(), sort, direction, offset, limit }),
+    [campaignId, from, to, type, q, sort, direction],
   );
 
   const refetch = useCallback(async () => {

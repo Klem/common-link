@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import jakarta.persistence.Version
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.time.Instant
@@ -122,6 +123,17 @@ class AccountingExportProfile(
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant,
 ) {
+
+    /**
+     * Optimistic-locking version (`accounting_export_profiles.version`, V106), bumped by Hibernate on every update.
+     * Null until the first persist: with a pre-assigned [id], a null version is what makes Spring Data `save` persist
+     * a new profile instead of merging it. Written by Hibernate only (unit tests set it to stand for a stored row);
+     * the service compares it with the version the client read and refuses a stale update (409
+     * `EXPORT_PROFILE_CONFLICT`).
+     */
+    @Version
+    @Column(name = "version", nullable = false)
+    var version: Long? = null
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "columns_json", nullable = false, columnDefinition = "jsonb")

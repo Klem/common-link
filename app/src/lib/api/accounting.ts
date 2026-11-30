@@ -15,6 +15,7 @@ import type {
   ExportProfileDto,
   ExportProfileRequest,
 } from '@/types/accounting';
+import { EXPORT_PROFILE_CONFLICT } from '@/types/accounting';
 
 /**
  * Accounting page (« Comptabilité ») API — accounting-export sprint, endpoints delivered in EXP-3 to EXP-6.
@@ -60,6 +61,16 @@ export function problemCodeOf(error: unknown): string | null {
  */
 export function isNotFoundError(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 404;
+}
+
+/**
+ * Whether a `PUT …/export-profiles/{id}` was refused because the format was modified elsewhere since it was read
+ * (409 with `code` {@link EXPORT_PROFILE_CONFLICT}).
+ *
+ * @param error rejection of {@link updateExportProfile}.
+ */
+export function isExportProfileConflict(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 409 && problemCodeOf(error) === EXPORT_PROFILE_CONFLICT;
 }
 
 /**
@@ -115,9 +126,10 @@ export const getAccountingSummary = (): Promise<AccountingSummaryDto> =>
   api.get<AccountingSummaryDto>(`${BASE}/summary`).then((r) => r.data);
 
 /**
- * One page of the operations table, filtered (campaign, period, direction, search) and sorted on the whole set
- * server-side, then sliced by offset / limit. 422 when offset < 0, limit outside 1..100, from after to or q longer
- * than 200 characters; 404 for a campaign of another association.
+ * One page of the operations table, filtered (campaign, period, type, search) and sorted on the whole set
+ * server-side, then sliced by offset / limit. Query names follow the API-wide convention: `sort` + `direction`, the
+ * receipts / expenses filter is `type`. 400 for an unknown type / sort / direction, offset < 0 or limit outside
+ * 1..100; 422 when from is after to or q is longer than 200 characters; 404 for a campaign of another association.
  * Calls `GET /api/association/accounting/entries`.
  *
  * @param query filters, sort and slice; null / blank values are not sent.
@@ -166,14 +178,20 @@ export const createExportProfile = (request: ExportProfileRequest): Promise<Expo
 
 /**
  * Replaces a custom export format (the name may stay the same: uniqueness excludes the format itself).
- * Silent, like {@link createExportProfile}. 404 when the format no longer exists ({@link isNotFoundError}).
+ * Silent, like {@link createExportProfile}. 404 when the format no longer exists ({@link isNotFoundError}); 409 when
+ * it was modified elsewhere since `version` was read ({@link isExportProfileConflict}).
  * Calls `PUT /api/association/accounting/export-profiles/{id}`.
  *
- * @param id format id.
+ * @param profile the format as read: its id and its optimistic-locking `version`.
  * @param request the complete new definition.
  */
-export const updateExportProfile = (id: string, request: ExportProfileRequest): Promise<ExportProfileDto> =>
-  api.put<ExportProfileDto>(`${PROFILES}/${id}`, request, { silentErrors: true }).then((r) => r.data);
+export const updateExportProfile = (
+  profile: Pick<ExportProfileDto, 'id' | 'version'>,
+  request: ExportProfileRequest,
+): Promise<ExportProfileDto> =>
+  api
+    .put<ExportProfileDto>(`${PROFILES}/${profile.id}`, { ...request, version: profile.version }, { silentErrors: true })
+    .then((r) => r.data);
 
 /**
  * Deletes a custom export format; the export history keeps the format's name. Silent, like

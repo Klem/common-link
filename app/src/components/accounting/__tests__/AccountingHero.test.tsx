@@ -32,6 +32,7 @@ const MOREL: ExportProfileDto = {
   columns: [{ field: 'date', header: 'Date' }, { field: 'code', header: 'Compte' }],
   createdAt: '2026-11-01T10:00:00Z',
   updatedAt: '2026-11-01T10:00:00Z',
+  version: 0,
 };
 
 const SUMMARY: AccountingSummaryDto = {

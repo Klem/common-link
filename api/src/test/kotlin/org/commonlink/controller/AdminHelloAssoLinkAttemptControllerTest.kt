@@ -124,12 +124,23 @@ class AdminHelloAssoLinkAttemptControllerTest {
 
     @Test
     fun `list - 400 on a sort outside the whitelist or an unknown direction`() {
-        listOf("sort" to "attemptedAt", "sort" to "count", "direction" to "up").forEach { (name, value) ->
+        listOf("sort" to "attemptedAt", "sort" to "count", "direction" to "up", "direction" to "ascending").forEach { (name, value) ->
             mockMvc.perform(
                 get("/api/admin/helloasso/link-attempts").param(name, value).with(user("curator").roles("CURATOR"))
             )
                 .andExpect(status().isBadRequest)
         }
         verify(exactly = 0) { statsService.list(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `list - 400 on page or size out of range, like the sort parameters`() {
+        every { statsService.list(any(), any(), any(), any(), any(), any(), 101) } throws
+            IllegalArgumentException("size must be between 1 and 100")
+
+        mockMvc.perform(
+            get("/api/admin/helloasso/link-attempts").param("size", "101").with(user("curator").roles("CURATOR"))
+        )
+            .andExpect(status().isBadRequest)
     }
 }

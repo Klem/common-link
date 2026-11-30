@@ -1,6 +1,7 @@
 package org.commonlink.service
 
 import org.commonlink.dto.CampaignDonorDto
+import org.commonlink.dto.CampaignDonorSort
 import org.commonlink.dto.DonationDto
 import org.commonlink.dto.toDto
 import org.commonlink.exception.NotFoundException
@@ -8,6 +9,7 @@ import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.CampaignRepository
 import org.commonlink.repository.DonationRepository
+import org.commonlink.util.PageParams
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -30,27 +32,34 @@ class DonorAggregateService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    companion object {
+        /** Largest page of [listDonors] (the Donors tab asks for 12). */
+        const val MAX_PAGE_SIZE = 100
+    }
+
     /**
      * Returns a page of donor aggregates for [campaignId].
      *
-     * [sort] accepts "amount" (default, total), "date" (lastDonationAt), "name" (display name as
-     * shown to the association — anonymous donors sort as "Anonyme") or "count" (txCount).
-     * Unknown values fall back to "amount".
-     * [direction] accepts "asc" or "desc" (default); unknown values fall back to "desc".
+     * [sort]: [CampaignDonorSort.AMOUNT] (total), [CampaignDonorSort.DATE] (lastDonationAt), [CampaignDonorSort.NAME]
+     * (display name as shown to the association — anonymous donors sort as "Anonyme") or [CampaignDonorSort.COUNT]
+     * (txCount), in [direction]; the controller parses both with [org.commonlink.util.SortParams] (unknown value → 400).
      * Ties are broken by donorId so pagination stays stable.
      * [search] filters by donor display name; anonymous donors are excluded from search results.
      *
+     * @throws IllegalArgumentException (400) if [page] < 0 or [size] is outside 1..[MAX_PAGE_SIZE]
+     *   ([org.commonlink.util.PageParams]).
      * @throws NotFoundException if [campaignId] does not belong to [associationId].
      */
     fun listDonors(
         campaignId: UUID,
         userId: UUID,
         search: String?,
-        sort: String?,
-        direction: String?,
+        sort: CampaignDonorSort,
+        direction: Sort.Direction,
         page: Int,
         size: Int,
     ): Page<CampaignDonorDto> {
+        PageParams.requirePage(page, size, MAX_PAGE_SIZE)
         val associationId = resolveAssociationId(userId)
         assertCampaignOwnership(campaignId, associationId)
 
@@ -105,16 +114,15 @@ class DonorAggregateService(
         return donation.toDto()
     }
 
-    /** Maps the API [sort]/[direction] params to a DB sort on the aggregate query aliases, donorId as tiebreaker. */
-    private fun donorSort(sort: String?, direction: String?): Sort {
-        val dir = if (direction.equals("asc", ignoreCase = true)) Sort.Direction.ASC else Sort.Direction.DESC
+    /** Maps [sort]/[direction] to a DB sort on the aggregate query aliases, donorId as tiebreaker. */
+    private fun donorSort(sort: CampaignDonorSort, direction: Sort.Direction): Sort {
         val property = when (sort) {
-            "date"  -> "lastDonationAt"
-            "name"  -> "sortName"
-            "count" -> "txCount"
-            else    -> "totalAmount"
+            CampaignDonorSort.DATE   -> "lastDonationAt"
+            CampaignDonorSort.NAME   -> "sortName"
+            CampaignDonorSort.COUNT  -> "txCount"
+            CampaignDonorSort.AMOUNT -> "totalAmount"
         }
-        return Sort.by(dir, property).and(Sort.by(Sort.Direction.ASC, "donorId"))
+        return Sort.by(direction, property).and(Sort.by(Sort.Direction.ASC, "donorId"))
     }
 
     private fun assertCampaignOwnership(campaignId: UUID, associationId: UUID) {

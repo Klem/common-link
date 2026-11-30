@@ -134,7 +134,7 @@ function summaryOf(b: FakeBackend): AccountingSummaryDto {
 }
 
 /** Rows of `GET …/entries` (AccountingEntryDto): one donation, one confirmed payout carrying the stored proof. */
-function entriesOf(b: FakeBackend, direction: string | null): AccountingEntriesDto {
+function entriesOf(b: FakeBackend, type: string | null): AccountingEntriesDto {
   const donation: AccountingEntriesDto['items'][number] = {
     kind: 'DONATION', direction: 'IN', id: DONATION_ID, publicRef: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
     date: '2026-11-12', confirmedAt: '2026-11-12T10:00:00Z', label: 'Don', who: 'Marie Dupont', receipt: '2026-0001',
@@ -148,7 +148,7 @@ function entriesOf(b: FakeBackend, direction: string | null): AccountingEntriesD
     accountLabel: 'Achats non stockés de matière et fournitures', category: 'Matières / fournitures',
     amount: confirmedPayout.amount, proof: b.payoutProof, isNew: !b.hasExports,
   };
-  const items = [donation, payout].filter((e) => !direction || direction === 'ALL' || e.direction === direction);
+  const items = [donation, payout].filter((e) => !type || type === 'ALL' || e.direction === type);
   return { items, total: items.length, counts: { ALL: 2, IN: 1, OUT: 1 } };
 }
 
@@ -209,14 +209,15 @@ async function mockApi(page: Page, b: FakeBackend) {
 
     // ── Accounting ──
     if (path === `${ACCOUNTING}/summary`) return json(route, summaryOf(b));
-    if (path === `${ACCOUNTING}/entries`) return json(route, entriesOf(b, url.searchParams.get('direction')));
+    if (path === `${ACCOUNTING}/entries`) return json(route, entriesOf(b, url.searchParams.get('type')));
     if (path === `${ACCOUNTING}/chart`) return json(route, { bars: [] });
     if (path === `${ACCOUNTING}/export-profiles` && method === 'GET') return json(route, b.profiles);
     if (path === `${ACCOUNTING}/export-profiles` && method === 'POST') {
-      const request = body as Omit<ExportProfileDto, 'id' | 'createdAt' | 'updatedAt'>;
+      const request = body as Omit<ExportProfileDto, 'id' | 'createdAt' | 'updatedAt' | 'version'>;
       const now = new Date().toISOString();
       const created: ExportProfileDto = {
         id: `f0000000-0000-4000-8000-00000000000${b.profiles.length + 1}`, ...request, createdAt: now, updatedAt: now,
+        version: 0,
       };
       b.profiles = [...b.profiles, created];
       return json(route, created, 201);
@@ -224,7 +225,12 @@ async function mockApi(page: Page, b: FakeBackend) {
     if (path.startsWith(`${ACCOUNTING}/export-profiles/`) && method === 'PUT') {
       const id = path.split('/').pop();
       const existing = b.profiles.find((p) => p.id === id)!;
-      const updated: ExportProfileDto = { ...existing, ...(body as Partial<ExportProfileDto>), updatedAt: new Date().toISOString() };
+      const request = body as Partial<ExportProfileDto>;
+      // Optimistic locking, like the API: a stale version is refused.
+      if (request.version !== existing.version) return json(route, { code: 'EXPORT_PROFILE_CONFLICT' }, 409);
+      const updated: ExportProfileDto = {
+        ...existing, ...request, updatedAt: new Date().toISOString(), version: existing.version + 1,
+      };
       b.profiles = b.profiles.map((p) => (p.id === id ? updated : p));
       return json(route, updated);
     }

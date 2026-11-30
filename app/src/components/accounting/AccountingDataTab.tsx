@@ -68,7 +68,7 @@ export function AccountingDataTab({
 }: AccountingDataTabProps) {
   const t = useTranslations('dashboard.association.accounting');
   const locale = useLocale();
-  const { direction, search, sort, dir } = filters;
+  const { type, search, sort, direction } = filters;
   // Debounced copy of the search; starts from the kept text so a remount does not query twice.
   const [q, setQ] = useState(search);
   const [proofTarget, setProofTarget] = useState<PaymentProofTarget | null>(null);
@@ -78,7 +78,7 @@ export function AccountingDataTab({
     return () => clearTimeout(timer);
   }, [search]);
 
-  const entries = useAccountingEntries({ campaignId, from, to, direction, q, sort, dir });
+  const entries = useAccountingEntries({ campaignId, from, to, type, q, sort, direction });
   const mountedRefreshKey = useRef(refreshKey);
 
   // After an export: reload (skipped on mount, the hook loads by itself).
@@ -91,22 +91,22 @@ export function AccountingDataTab({
   /** Same column → flips the direction; another column → its own first direction (newest / largest / A→Z first). */
   const handleSort = (key: AccountingSortKey) => {
     if (key === sort) {
-      onFiltersChange({ dir: dir === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC });
+      onFiltersChange({ direction: direction === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC });
       return;
     }
-    onFiltersChange({ sort: key, dir: defaultSortDirection(key) });
+    onFiltersChange({ sort: key, direction: defaultSortDirection(key) });
   };
 
   const sortHeader = (key: AccountingSortKey) => {
     const active = sort === key;
     const label = t(`data.col.${key}`);
-    const next = active ? (dir === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC) : defaultSortDirection(key);
+    const next = active ? (direction === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC) : defaultSortDirection(key);
     return (
       <th
         key={key}
         scope="col"
         className={key === AccountingSortKey.AMOUNT ? 'col-right' : undefined}
-        aria-sort={active ? (dir === SortDirection.ASC ? 'ascending' : 'descending') : 'none'}
+        aria-sort={active ? (direction === SortDirection.ASC ? 'ascending' : 'descending') : 'none'}
       >
         <button
           type="button"
@@ -115,7 +115,7 @@ export function AccountingDataTab({
           aria-label={t(next === SortDirection.ASC ? 'data.sortAscending' : 'data.sortDescending', { column: label })}
         >
           {label}
-          <span className={`th-sort-chev${active && dir === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
+          <span className={`th-sort-chev${active && direction === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
             ▲
           </span>
         </button>
@@ -193,9 +193,9 @@ export function AccountingDataTab({
             <button
               key={pill}
               type="button"
-              className={`pj-pill${direction === pill ? ' active' : ''}`}
-              aria-pressed={direction === pill}
-              onClick={() => onFiltersChange({ direction: pill })}
+              className={`pj-pill${type === pill ? ' active' : ''}`}
+              aria-pressed={type === pill}
+              onClick={() => onFiltersChange({ type: pill })}
             >
               {t(`data.pills.${pill}`)} <span className="pj-pill-count">{entries.counts?.[pill] ?? '–'}</span>
             </button>

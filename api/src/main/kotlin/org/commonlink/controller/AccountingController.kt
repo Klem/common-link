@@ -16,7 +16,8 @@ import org.commonlink.service.accounting.AccountingDirectionFilter
 import org.commonlink.service.accounting.AccountingEntriesQuery
 import org.commonlink.service.accounting.AccountingOperationService
 import org.commonlink.service.accounting.AccountingSortKey
-import org.commonlink.service.accounting.parseSortDescending
+import org.commonlink.util.SortParams
+import org.springframework.data.domain.Sort
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -35,7 +36,9 @@ import java.util.UUID
  * another association answers 404.
  *
  * Parameter errors follow the project convention: an unparseable value (unknown enum, malformed date or UUID) → 400;
- * a well-formed but invalid one (offset < 0, limit outside 1..100, from after to, chart window too long) → 422.
+ * the sort and paging parameters (`sort`, `direction`, `offset`, `limit`) follow the rule of every sorted list
+ * endpoint (D1, [SortParams] / [org.commonlink.util.PageParams]): any invalid value → 400; a well-formed but invalid
+ * filter (from after to, search text too long, chart window too long) → 422.
  * Dates are Europe/Paris days, bounds inclusive.
  */
 @RestController
@@ -70,22 +73,29 @@ class AccountingController(
     @Operation(
         summary = "Accounting operations",
         description = "Confirmed donations and confirmed payouts of the association, filtered by campaign and period, " +
-            "then by direction and search text (label, donor/payee, campaign, proof reference; case- and " +
-            "accent-insensitive), sorted on the whole filtered set, then sliced by offset/limit. Ties are ordered " +
-            "newest first. `counts` covers the campaign and period only (neither direction nor search).",
+            "then by type (IN receipts / OUT expenses) and search text (label, donor/payee, campaign, proof " +
+            "reference; case- and accent-insensitive), sorted on the whole filtered set, then sliced by offset/limit. " +
+            "sort = date (default) | op | type | amount; direction = asc | desc (default: desc for date and amount, " +
+            "asc for op and type). Ties are ordered newest first. `counts` covers the campaign and period only " +
+            "(neither type nor search).",
     )
     @ApiResponses(
         ApiResponse(
             responseCode = "200", description = "Page of operations",
             content = [Content(schema = Schema(implementation = AccountingEntriesDto::class))],
         ),
-        ApiResponse(responseCode = "400", description = "Unparseable parameter (enum, date, UUID)", content = [Content()]),
+        ApiResponse(
+            responseCode = "400",
+            description = "Unparseable parameter (type, date, UUID), unknown sort or direction, offset < 0 or limit " +
+                "outside 1..100",
+            content = [Content()],
+        ),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Not an association account", content = [Content()]),
         ApiResponse(responseCode = "404", description = "Campaign not found in the association", content = [Content()]),
         ApiResponse(
             responseCode = "422",
-            description = "offset < 0, limit outside 1..100, from after to, or q longer than 200 characters",
+            description = "from after to, or q longer than 200 characters",
             content = [Content()],
         ),
     )
@@ -100,20 +110,27 @@ class AccountingController(
         @Parameter(description = "Last day, inclusive (Europe/Paris)")
         to: LocalDate?,
         @RequestParam(defaultValue = "ALL")
-        @Parameter(schema = Schema(allowableValues = ["ALL", "IN", "OUT"]))
-        direction: String,
+        @Parameter(
+            description = "Receipts (IN), expenses (OUT) or both (ALL); case-insensitive",
+            schema = Schema(allowableValues = ["ALL", "IN", "OUT"]),
+        )
+        type: String,
         @RequestParam(required = false) @Parameter(description = "Search text, case- and accent-insensitive")
         q: String?,
         @RequestParam(defaultValue = "date")
-        @Parameter(schema = Schema(allowableValues = ["date", "op", "type", "amount"]))
+        @Parameter(
+            description = "Column to sort on (case-insensitive)",
+            schema = Schema(allowableValues = ["date", "op", "type", "amount"]),
+        )
         sort: String,
         @RequestParam(required = false)
         @Parameter(
-            description = "Sort direction; default desc for date and amount, asc for op and type",
+            description = "Sort direction (case-insensitive); default desc for date and amount, asc for op and type",
             schema = Schema(allowableValues = ["asc", "desc"]),
         )
-        dir: String?,
-        @RequestParam(defaultValue = "0") offset: Int,
+        direction: String?,
+        @RequestParam(defaultValue = "0") @Parameter(description = "Operations to skip, ≥ 0")
+        offset: Int,
         @RequestParam(defaultValue = "${AccountingOperationService.DEFAULT_LIMIT}")
         @Parameter(description = "Page size, 1..100")
         limit: Int,
@@ -122,10 +139,10 @@ class AccountingController(
             campaignId = campaignId,
             from = from,
             to = to,
-            direction = AccountingDirectionFilter.fromParam(direction),
+            direction = AccountingDirectionFilter.fromParam(type),
             query = q,
-            sort = AccountingSortKey.fromParam(sort),
-            descending = dir?.let(::parseSortDescending),
+            sort = SortParams.key<AccountingSortKey>(sort),
+            descending = direction?.let { SortParams.direction(it) == Sort.Direction.DESC },
             offset = offset,
             limit = limit,
         )

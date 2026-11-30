@@ -3,6 +3,7 @@ package org.commonlink.service.accounting
 import org.commonlink.entity.AccountingOperationKind
 import org.commonlink.repository.PayoutProofSummary
 import org.commonlink.service.DonorDisplayName
+import org.commonlink.util.SortKey
 import java.math.BigDecimal
 import java.text.Collator
 import java.text.Normalizer
@@ -79,7 +80,10 @@ data class AccountingOperation(
     }
 }
 
-/** Direction filter of the operations table (« Tout / Recettes / Dépenses »). */
+/**
+ * Direction filter of the operations table (« Tout / Recettes / Dépenses »), `type` query parameter — named like the
+ * export settings' `type` (BOTH / IN / OUT); `direction` is the sort direction on every sorted endpoint (D1).
+ */
 enum class AccountingDirectionFilter {
     ALL, IN, OUT;
 
@@ -91,8 +95,8 @@ enum class AccountingDirectionFilter {
     }
 
     companion object {
-        /** Parses the `direction` query parameter, case-insensitively; anything else → [IllegalArgumentException]. */
-        fun fromParam(value: String): AccountingDirectionFilter = parseParam(value, "direction")
+        /** Parses the `type` query parameter, case-insensitively; anything else → [IllegalArgumentException]. */
+        fun fromParam(value: String): AccountingDirectionFilter = parseParam(value, "type")
     }
 }
 
@@ -100,21 +104,16 @@ enum class AccountingDirectionFilter {
  * Sort columns of the operations table and their first direction on a click (mock-up `SORTS`, l.1003-1007):
  * date and amount newest/largest first, text columns A→Z.
  *
+ * Parsed by [org.commonlink.util.SortParams.key] (anything else → 400).
+ *
  * @property param Value of the `sort` query parameter.
  * @property descendingFirst Direction used when the request gives none.
  */
-enum class AccountingSortKey(val param: String, val descendingFirst: Boolean) {
+enum class AccountingSortKey(override val param: String, val descendingFirst: Boolean) : SortKey {
     DATE("date", true),
     OP("op", false),
     TYPE("type", false),
-    AMOUNT("amount", true);
-
-    companion object {
-        /** Parses the `sort` query parameter, case-insensitively; anything else → [IllegalArgumentException]. */
-        fun fromParam(value: String): AccountingSortKey =
-            entries.firstOrNull { it.param.equals(value.trim(), ignoreCase = true) }
-                ?: throw IllegalArgumentException("Invalid sort: $value")
-    }
+    AMOUNT("amount", true),
 }
 
 /** Bar width of the accounting chart: one bar per day for [WEEK] and [MONTH], one per month for [YEAR]. */
@@ -125,16 +124,6 @@ enum class AccountingChartScale {
         /** Parses the `scale` query parameter, case-insensitively; anything else → [IllegalArgumentException]. */
         fun fromParam(value: String): AccountingChartScale = parseParam(value, "scale")
     }
-}
-
-/**
- * Parses the `dir` query parameter (`asc` / `desc`, case-insensitive) into « descending? »; anything else →
- * [IllegalArgumentException] (HTTP 400).
- */
-fun parseSortDescending(value: String): Boolean = when (value.trim().lowercase(Locale.ROOT)) {
-    "asc" -> false
-    "desc" -> true
-    else -> throw IllegalArgumentException("Invalid dir: $value")
 }
 
 private inline fun <reified E : Enum<E>> parseParam(value: String, name: String): E =

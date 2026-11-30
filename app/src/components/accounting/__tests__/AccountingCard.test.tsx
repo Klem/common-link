@@ -288,7 +288,7 @@ describe('AccountingCard — header', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher une opération' }), { target: { value: 'loyer' } });
     await waitFor(() =>
       expect(mockGetEntries).toHaveBeenLastCalledWith(
-        expect.objectContaining({ direction: 'OUT', q: 'loyer', sort: 'amount', dir: 'desc' }),
+        expect.objectContaining({ type: 'OUT', q: 'loyer', sort: 'amount', direction: 'desc' }),
       ),
     );
 
@@ -302,7 +302,7 @@ describe('AccountingCard — header', () => {
     expect(screen.getByRole('columnheader', { name: /Montant/ })).toHaveAttribute('aria-sort', 'descending');
     // The remount loads once, already with every kept filter (no first request with an empty search).
     await waitFor(() => expect(mockGetEntries.mock.calls.length).toBe(callsBefore + 1));
-    expect(mockGetEntries.mock.calls[callsBefore][0]).toMatchObject({ direction: 'OUT', q: 'loyer', sort: 'amount', dir: 'desc' });
+    expect(mockGetEntries.mock.calls[callsBefore][0]).toMatchObject({ type: 'OUT', q: 'loyer', sort: 'amount', direction: 'desc' });
     await new Promise((r) => setTimeout(r, 400));
     expect(mockGetEntries.mock.calls.length).toBe(callsBefore + 1);
   });

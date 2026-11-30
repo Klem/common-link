@@ -22,20 +22,21 @@ export type AccountingCardTab = (typeof AccountingCardTab)[keyof typeof Accounti
  * Graphique → Données round trip finds them as left, like the mock-up.
  */
 export interface AccountingDataFilters {
-  /** Direction pill. */
-  direction: DirectionFilter;
+  /** Direction pill (« Tout / Recettes / Dépenses »), the `type` query parameter. */
+  type: DirectionFilter;
   /** Search text as typed (the tab debounces it before querying). */
   search: string;
   sort: AccountingSortKey;
-  dir: SortDirection;
+  /** Sort direction, the `direction` query parameter. */
+  direction: SortDirection;
 }
 
 /** Données tab on its first opening: every direction, no search, newest first. */
 export const INITIAL_DATA_FILTERS: AccountingDataFilters = {
-  direction: DirectionFilter.ALL,
+  type: DirectionFilter.ALL,
   search: '',
   sort: AccountingSortKey.DATE,
-  dir: defaultSortDirection(AccountingSortKey.DATE),
+  direction: defaultSortDirection(AccountingSortKey.DATE),
 };
 
 /** State of the « Recettes et dépenses » card, shared by its Graphique (EXP-8) and Données (EXP-9) tabs. */

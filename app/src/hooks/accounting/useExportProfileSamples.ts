@@ -18,7 +18,7 @@ const SILENT = { silentErrors: true } as const;
 
 /**
  * Loads, once on mount, the real operations shown in the format editor's spreadsheet preview: the two latest
- * donations (`GET …/entries?direction=IN&limit=2`), then the latest expense (`direction=OUT&limit=1`), every date and
+ * donations (`GET …/entries?type=IN&limit=2`), then the latest expense (`type=OUT&limit=1`), every date and
  * campaign. The two requests run one after the other (single Axios instance, never in parallel). Any failure leaves
  * the lists empty: the editor then shows its fixed samples. Both requests are silent (no global error toast).
  */
@@ -27,12 +27,12 @@ export function useExportProfileSamples(): ExportProfileSamples {
 
   useEffect(() => {
     let cancelled = false;
-    const latest = { sort: AccountingSortKey.DATE, dir: SortDirection.DESC, offset: 0 } as const;
+    const latest = { sort: AccountingSortKey.DATE, direction: SortDirection.DESC, offset: 0 } as const;
     void (async () => {
       try {
         // Silent: a failure only means fixed samples, no global error toast.
-        const donations = await getAccountingEntries({ ...latest, direction: DirectionFilter.IN, limit: 2 }, SILENT);
-        const expenses = await getAccountingEntries({ ...latest, direction: DirectionFilter.OUT, limit: 1 }, SILENT);
+        const donations = await getAccountingEntries({ ...latest, type: DirectionFilter.IN, limit: 2 }, SILENT);
+        const expenses = await getAccountingEntries({ ...latest, type: DirectionFilter.OUT, limit: 1 }, SILENT);
         // No real operation: keep the initial empty lists (no re-render).
         if (!cancelled && (donations.items.length > 0 || expenses.items.length > 0)) {
           setSamples({ donations: donations.items.map(sampleOfEntry), expenses: expenses.items.map(sampleOfEntry) });

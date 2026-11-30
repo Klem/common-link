@@ -51,3 +51,18 @@ enum class ExportProfileErrorCode {
  */
 class ExportProfileInvalidException(val code: ExportProfileErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.UNPROCESSABLE_CONTENT)
+
+/**
+ * A custom export format was changed elsewhere since the client read it (HTTP 409 with `code:
+ * EXPORT_PROFILE_CONFLICT`): the `version` sent with the update is not the stored one, or a concurrent update won
+ * the race between the check and the write. The front tells the user the format was modified elsewhere and reloads
+ * the list. Its message never echoes user input.
+ */
+class ExportProfileConflictException(message: String) :
+    CodedAppException(CODE, message, HttpStatus.CONFLICT) {
+
+    companion object {
+        /** `code` property of the 409 — a contract with the front: never rename it. */
+        const val CODE = "EXPORT_PROFILE_CONFLICT"
+    }
+}

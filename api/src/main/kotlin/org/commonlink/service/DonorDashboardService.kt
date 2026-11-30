@@ -14,6 +14,7 @@ import org.commonlink.repository.DonationReceiptRepository
 import org.commonlink.repository.DonationRepository
 import org.commonlink.repository.FiscalMandateRepository
 import org.commonlink.security.DonorReadScope
+import org.commonlink.util.PageParams
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -78,7 +79,7 @@ class DonorDashboardService(
         size: Int,
     ): Page<DonorDonationDto> {
         val donor = donorReadScope.resolve(userId)
-        validatePaging(page, size)
+        PageParams.requirePage(page, size, MAX_PAGE_SIZE)
         validateYear(year)
 
         // Sorted in the query, before paging — the Pageable carries page and size only.
@@ -229,13 +230,6 @@ class DonorDashboardService(
      * unbounded `size` turns the history into a full-table export. Also refuses a page whose offset
      * (`page * size`) exceeds [Int.MAX_VALUE], which the query could not represent.
      */
-    private fun validatePaging(page: Int, size: Int) {
-        require(page >= 0) { "page must be zero or greater" }
-        require(size in 1..MAX_PAGE_SIZE) { "size must be between 1 and $MAX_PAGE_SIZE" }
-        // The query offset is an Int: refuse here rather than overflow (or throw a 500) in the repository.
-        require(page.toLong() * size <= Int.MAX_VALUE) { "page is out of range" }
-    }
-
     /**
      * Rejects a year outside the plausible range, which could only come from a forged request. The current year is
      * the Paris one, like the filter: on 1 January before 01:00 Paris the UTC year would still be the previous one.

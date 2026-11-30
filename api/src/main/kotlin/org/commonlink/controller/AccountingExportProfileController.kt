@@ -33,7 +33,8 @@ import java.util.UUID
  *
  * Errors: an unparseable body (malformed JSON, unknown `fileType` or `field`, missing `fileType`/`field`) → 400; a rule
  * of the format editor failing → 422 with a `code` property, one per rule
- * ([org.commonlink.exception.ExportProfileErrorCode]).
+ * ([org.commonlink.exception.ExportProfileErrorCode]); an update of a format changed elsewhere since it was read → 409
+ * with `code` `EXPORT_PROFILE_CONFLICT`.
  */
 @RestController
 @RequestMapping("/api/association/accounting/export-profiles")
@@ -85,22 +86,34 @@ class AccountingExportProfileController(
     ): ResponseEntity<ExportProfileDto> =
         ResponseEntity.status(HttpStatus.CREATED).body(profileService.create(userId(principal), request.toDraft()).toDto())
 
-    /** Replaces a format; see [AccountingExportProfileService.update]. */
+    /**
+     * Replaces a format; see [AccountingExportProfileService.update].
+     *
+     * @throws IllegalArgumentException (400) when the body carries no `version`.
+     */
     @PutMapping("/{id}")
     @Operation(
         summary = "Update a custom export format",
         description = "Replaces name, file type, separator and columns; same rules as the creation, the format may " +
-            "keep its own name.",
+            "keep its own name. The body carries the `version` read with the format: a format changed elsewhere " +
+            "since then answers 409 with `code` EXPORT_PROFILE_CONFLICT (reload, then edit again).",
     )
     @ApiResponses(
         ApiResponse(
             responseCode = "200", description = "Format saved",
             content = [Content(schema = Schema(implementation = ExportProfileDto::class))],
         ),
-        ApiResponse(responseCode = "400", description = "Unparseable body or id, unknown file type or field", content = [Content()]),
+        ApiResponse(
+            responseCode = "400", description = "Unparseable body or id, unknown file type or field, missing version",
+            content = [Content()],
+        ),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Not an association account", content = [Content()]),
         ApiResponse(responseCode = "404", description = "Format not found in the association", content = [Content()]),
+        ApiResponse(
+            responseCode = "409", description = "Format modified elsewhere since read; `code` EXPORT_PROFILE_CONFLICT",
+            content = [Content()],
+        ),
         ApiResponse(responseCode = "422", description = "A rule failed; `code` names it", content = [Content()]),
     )
     fun update(
@@ -108,7 +121,11 @@ class AccountingExportProfileController(
         @PathVariable id: UUID,
         @RequestBody request: ExportProfileRequest,
     ): ResponseEntity<ExportProfileDto> =
-        ResponseEntity.ok(profileService.update(userId(principal), id, request.toDraft()).toDto())
+        ResponseEntity.ok(
+            profileService.update(
+                userId(principal), id, requireNotNull(request.version) { "version is required" }, request.toDraft(),
+            ).toDto(),
+        )
 
     /** Deletes a format; see [AccountingExportProfileService.delete]. */
     @DeleteMapping("/{id}")

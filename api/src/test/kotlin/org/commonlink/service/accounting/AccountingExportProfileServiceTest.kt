@@ -9,6 +9,7 @@ import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.ExportField
 import org.commonlink.entity.ExportFileType
 import org.commonlink.entity.ExportProfileColumn
+import org.commonlink.exception.ExportProfileConflictException
 import org.commonlink.exception.ExportProfileErrorCode
 import org.commonlink.exception.ExportProfileInvalidException
 import org.commonlink.exception.NotFoundException
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.http.HttpStatus
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import java.sql.SQLException
 import java.time.Instant
 import java.util.Optional
@@ -32,7 +35,7 @@ import java.util.UUID
 /**
  * [AccountingExportProfileService] on mocked repositories: every validation rule with its 422 code and their order,
  * trimming, case-insensitive name uniqueness on creation and rename (excluding the profile itself), the race on the
- * unique index, association scoping (404) and deletion. Database behaviour (JSONB, unique index, CHECK constraints,
+ * unique index, optimistic locking (409 on a stale version or a lost race), association scoping (404) and deletion. Database behaviour (JSONB, unique index, CHECK constraints,
  * history kept on delete) is covered on PostgreSQL by `AccountingExportProfileRepositoryTest`.
  */
 class AccountingExportProfileServiceTest {
@@ -71,11 +74,17 @@ class AccountingExportProfileServiceTest {
         columns = listOf(ExportProfileColumn(ExportField.date, "Date")),
         createdAt = Instant.parse("2026-11-01T10:00:00Z"), updatedAt = Instant.parse("2026-11-01T10:00:00Z"),
     ).also {
+        it.version = STORED_VERSION
         existing[id] = name.lowercase()
         every { repository.findByIdAndAssociationId(id, associationId) } returns Optional.of(it)
     }
 
     private fun codeOf(block: () -> Unit): ExportProfileErrorCode = assertThrows<ExportProfileInvalidException> { block() }.code
+
+    private companion object {
+        /** Version of every [stored] profile, as Hibernate would have loaded it. */
+        const val STORED_VERSION = 3L
+    }
 
     // ── Create ───────────────────────────────────────────────────────────
 
@@ -256,7 +265,7 @@ class AccountingExportProfileServiceTest {
         val before = profile.updatedAt
 
         val saved = service.update(
-            userId, profile.id,
+            userId, profile.id, STORED_VERSION,
             draft(name = "CABINET MOREL", fileType = ExportFileType.TSV, separator = null, columns = listOf(col(ExportField.receipt, "Reçu"))),
         )
 
@@ -273,7 +282,7 @@ class AccountingExportProfileServiceTest {
         stored("Simple")
         val profile = stored("Cabinet Morel")
 
-        assertEquals(ExportProfileErrorCode.EXPORT_PROFILE_NAME_TAKEN, codeOf { service.update(userId, profile.id, draft(name = "sIMPLE")) })
+        assertEquals(ExportProfileErrorCode.EXPORT_PROFILE_NAME_TAKEN, codeOf { service.update(userId, profile.id, STORED_VERSION, draft(name = "sIMPLE")) })
         assertEquals("Cabinet Morel", profile.name)
         verify(exactly = 0) { repository.saveAndFlush(any<AccountingExportProfile>()) }
     }
@@ -282,7 +291,30 @@ class AccountingExportProfileServiceTest {
     fun `update of an unknown or foreign profile is 404 before any validation`() {
         val foreign = UUID.randomUUID()
         every { repository.findByIdAndAssociationId(foreign, associationId) } returns Optional.empty()
-        assertThrows<NotFoundException> { service.update(userId, foreign, draft(name = "")) }
+        assertThrows<NotFoundException> { service.update(userId, foreign, STORED_VERSION, draft(name = "")) }
+    }
+
+    @Test
+    fun `a stale version is a 409 conflict before any validation and changes nothing`() {
+        val profile = stored("Cabinet Morel")
+
+        val ex = assertThrows<ExportProfileConflictException> {
+            service.update(userId, profile.id, STORED_VERSION - 1, draft(name = ""))
+        }
+
+        assertEquals("EXPORT_PROFILE_CONFLICT", ex.errorCode)
+        assertEquals(HttpStatus.CONFLICT, ex.httpStatus)
+        assertEquals("Cabinet Morel", profile.name)
+        verify(exactly = 0) { repository.saveAndFlush(any<AccountingExportProfile>()) }
+    }
+
+    @Test
+    fun `losing the optimistic-locking race at flush is the same 409 conflict`() {
+        val profile = stored("Cabinet Morel")
+        every { repository.saveAndFlush(any<AccountingExportProfile>()) } throws
+            ObjectOptimisticLockingFailureException(AccountingExportProfile::class.java, profile.id)
+
+        assertThrows<ExportProfileConflictException> { service.update(userId, profile.id, STORED_VERSION, draft()) }
     }
 
     // ── Delete / list ────────────────────────────────────────────────────

@@ -25,7 +25,8 @@ data class ExportProfileColumnRequest(
 /**
  * Body of `POST` and `PUT /api/association/accounting/export-profiles`. Name and columns are nullable so that their
  * absence gets its own 422 code (see [org.commonlink.service.accounting.AccountingExportProfileService]); an unknown
- * file type or field is a 400.
+ * file type or field is a 400. [version] is the optimistic-locking version the client read: required by the PUT,
+ * ignored by the POST.
  */
 @Schema(description = "Custom export format to create or replace")
 data class ExportProfileRequest(
@@ -37,6 +38,12 @@ data class ExportProfileRequest(
     val separator: String? = null,
     @field:Schema(description = "Ordered columns; at least one, each field at most once")
     val columns: List<ExportProfileColumnRequest?>?,
+    @field:Schema(
+        description = "Version of the format as read (`ExportProfileDto.version`); required on PUT (400 when absent, " +
+            "409 EXPORT_PROFILE_CONFLICT when stale), ignored on POST",
+        nullable = true,
+    )
+    val version: Long? = null,
 ) {
     /**
      * Service input of this body.
@@ -72,12 +79,18 @@ data class ExportProfileDto(
     val columns: List<ExportProfileColumnDto>,
     val createdAt: Instant,
     val updatedAt: Instant,
+    @field:Schema(description = "Optimistic-locking version; send it back with the next PUT of this format")
+    val version: Long,
 )
 
 /** Maps a column to its DTO. */
 fun ExportProfileColumn.toDto() = ExportProfileColumnDto(field, header)
 
-/** Maps a profile to its DTO. */
+/**
+ * Maps a saved profile to its DTO.
+ *
+ * @throws IllegalStateException when the profile was never persisted (no version yet).
+ */
 fun AccountingExportProfile.toDto() = ExportProfileDto(
     id = id,
     name = name,
@@ -86,4 +99,5 @@ fun AccountingExportProfile.toDto() = ExportProfileDto(
     columns = columns.map { it.toDto() },
     createdAt = createdAt,
     updatedAt = updatedAt,
+    version = checkNotNull(version) { "Export profile $id has no version: not persisted" },
 )
