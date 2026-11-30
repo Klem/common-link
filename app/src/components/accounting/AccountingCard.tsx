@@ -9,7 +9,7 @@ import {
 } from '@/hooks/accounting/useAccountingCardState';
 import type { AccountingResource } from '@/hooks/accounting/useAccountingResource';
 import { useAccountingChart } from '@/hooks/accounting/useAccountingChart';
-import { canGoBack, canGoForward, windowLabel } from '@/lib/accountingChart';
+import { canGoBack, canGoForward, firstOperationDateOf, windowLabel } from '@/lib/accountingChart';
 import { ChartScale, type AccountingSummaryDto } from '@/types/accounting';
 import { AccountingChart, type ShownBars } from './AccountingChart';
 import { AccountingDataTab } from './AccountingDataTab';
@@ -41,10 +41,12 @@ const PANEL_ID = 'acx-card-panel';
  *
  * The campaign / scale / offset state lives in {@link useAccountingCardState} so that the Données tab
  * ({@link AccountingDataTab}) reads the same campaign and window as the chart. ‹ is disabled once the window starts on or before the oldest operation
- * (`firstOperationDate`), › on the current period.
+ * of the selected scope (`firstOperationDate` for every campaign, `firstOperationDateByCampaign[id]` for one campaign —
+ * always disabled for a campaign without operation), › on the current period.
  *
  * The chart bars are loaded here rather than in the Graphique tab, which is unmounted on the Données tab: coming back
- * redraws the last bars at once (rising from 0) instead of refetching behind a skeleton.
+ * redraws the last bars at once (rising from 0) instead of refetching behind a skeleton. Likewise the Données tab's
+ * pills, search and sort live in the card state: Graphique → Données finds them as left (mock-up).
  */
 export function AccountingCard({ summary, today, refreshKey = 0 }: AccountingCardProps) {
   const t = useTranslations('dashboard.association.accounting.card');
@@ -53,7 +55,7 @@ export function AccountingCard({ summary, today, refreshKey = 0 }: AccountingCar
   const { campaigns } = useCampaigns();
   const tabRefs = useRef<Partial<Record<AccountingCardTab, HTMLButtonElement | null>>>({});
 
-  const firstOperationDate = summary.data?.firstOperationDate ?? null;
+  const firstOperationDate = firstOperationDateOf(summary.data, state.campaignId);
   const hasOperations = (summary.data?.totalCount ?? 0) > 0;
   const chart = useAccountingChart(state.campaignId, state.scale, state.window.from, state.window.to, hasOperations);
   // Bars and the scale they were requested with. The hook drops any response of a previous query, so the render in
@@ -129,6 +131,8 @@ export function AccountingCard({ summary, today, refreshKey = 0 }: AccountingCar
         to={state.window.to}
         hasExports={summary.data.hasExports}
         refreshKey={refreshKey}
+        filters={state.dataFilters}
+        onFiltersChange={state.updateDataFilters}
       />
     );
   };

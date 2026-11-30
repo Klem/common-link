@@ -1,6 +1,5 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-
-const API_BASE = 'http://localhost:8080';
+import { apiRoute } from './apiRoute';
 
 const mockDonorUser = {
   id: 'e2e-donor-1',
@@ -50,7 +49,7 @@ test.describe('Dashboard smoke tests', () => {
   test('authenticated DONOR loads /dashboard/donor', async ({ page, context }) => {
     await setAuthCookies(context, 'DONOR', mockDonorUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -74,7 +73,7 @@ test.describe('Dashboard smoke tests', () => {
   test('authenticated ASSOCIATION loads /dashboard/association', async ({ page, context }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -96,7 +95,7 @@ test.describe('Dashboard smoke tests', () => {
   // ── Login-flow redirects to dashboard ─────────────────────────────────────
 
   test('donor dashboard loads after login', async ({ page }) => {
-    await page.route(`${API_BASE}/api/auth/login`, (route) =>
+    await page.route(apiRoute('/api/auth/login'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -107,7 +106,7 @@ test.describe('Dashboard smoke tests', () => {
         }),
       }),
     );
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -133,7 +132,7 @@ test.describe('Dashboard smoke tests', () => {
   });
 
   test('association dashboard loads after login', async ({ page }) => {
-    await page.route(`${API_BASE}/api/auth/login`, (route) =>
+    await page.route(apiRoute('/api/auth/login'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -144,7 +143,7 @@ test.describe('Dashboard smoke tests', () => {
         }),
       }),
     );
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -171,7 +170,7 @@ test.describe('Dashboard smoke tests', () => {
   test('donor settings page is accessible', async ({ page, context }) => {
     await setAuthCookies(context, 'DONOR', mockDonorUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -182,7 +181,7 @@ test.describe('Dashboard smoke tests', () => {
         }),
       }),
     );
-    await page.route(`${API_BASE}/api/donor/me`, (route) =>
+    await page.route(apiRoute('/api/donor/me'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -215,7 +214,7 @@ test.describe('Dashboard smoke tests', () => {
     await setAuthCookies(context, 'DONOR', mockDonorUser.id);
 
     // Refresh returns 401 — we only care about the middleware redirect, not the page content
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({ status: 401, body: '{}' }),
     );
 
@@ -230,7 +229,7 @@ test.describe('Dashboard smoke tests', () => {
   }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({ status: 401, body: '{}' }),
     );
 
@@ -245,7 +244,7 @@ test.describe('Dashboard smoke tests', () => {
     page,
   }) => {
     // No cookies set — middleware should redirect to login
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({ status: 401, body: '{}' }),
     );
 

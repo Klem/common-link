@@ -38,10 +38,11 @@ const SUMMARY: AccountingSummaryDto = {
   newCount: 3,
   newIn: 2,
   newOut: 1,
-  lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta' },
+  lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta', fileName: 'basicompta-2026-11-04.xlsx' },
   hasExports: true,
   totalCount: 40,
   firstOperationDate: '2026-01-05',
+  firstOperationDateByCampaign: {},
   basicomptaRowsPerFile: 898,
 };
 
@@ -184,12 +185,46 @@ describe('AccountingHero', () => {
       expect(mockSave).not.toHaveBeenCalled();
     });
 
+    it('keeps the one-click export disabled until the summary is reloaded after an export (no 422 on a double click)', async () => {
+      mockCreateExport.mockResolvedValue(exported(3));
+      const { props, rerender } = renderHero();
+      const button = () => screen.getByRole('button', { name: '⬇ Exporter pour BasiCompta' });
+
+      fireEvent.click(button());
+      await waitFor(() => expect(props.onExported).toHaveBeenCalled());
+      // The page reloads the summary: the stale counters must not allow a second export.
+      rerender(
+        <NextIntlClientProvider locale="fr" messages={fr}>
+          <AccountingHero {...props} summary={resource(SUMMARY, { isLoading: true })} />
+        </NextIntlClientProvider>,
+      );
+      expect(button()).toBeDisabled();
+      fireEvent.click(button());
+      expect(mockCreateExport).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <NextIntlClientProvider locale="fr" messages={fr}>
+          <AccountingHero {...props} summary={resource({ ...SUMMARY, newCount: 2 })} />
+        </NextIntlClientProvider>,
+      );
+      expect(button()).toBeEnabled();
+    });
+
+    it('announces the headline in a status region that does not contain the formats menu', () => {
+      renderHero();
+      expect(screen.getByRole('status')).toHaveTextContent('3 nouvelles opérations depuis votre dernier export');
+      expect(hero()).not.toHaveAttribute('aria-live');
+      fireEvent.click(screen.getByRole('button', { name: 'Changer de format d’export' }));
+      expect(screen.getByRole('menu').closest('[aria-live], [role="status"]')).toBeNull();
+    });
+
     it('re-downloads the last reference export', async () => {
       mockDownload.mockResolvedValue({ blob: new Blob(['x']), fileName: 'basicompta-2026-11.xlsx' });
       renderHero();
       fireEvent.click(screen.getByRole('button', { name: 'Retélécharger' }));
       await waitFor(() => expect(mockSave).toHaveBeenCalled());
-      expect(mockDownload).toHaveBeenCalledWith('x1', 'export');
+      // The summary's file name, used when the response carries no Content-Disposition.
+      expect(mockDownload).toHaveBeenCalledWith('x1', 'basicompta-2026-11-04.xlsx');
     });
   });
 
@@ -267,6 +302,12 @@ describe('AccountingHero', () => {
 
   describe('first export', () => {
     const FIRST = { ...SUMMARY, hasExports: false, lastBaselineExport: null, newCount: 40 };
+
+    it('keeps the first export disabled while the summary reloads', () => {
+      renderHero({ summary: resource(FIRST, { isLoading: true }) });
+      fireEvent.click(screen.getByRole('button', { name: /J’importe dans BasiCompta/ }));
+      expect(screen.getByRole('button', { name: '⬇ Exporter 40 opérations' })).toBeDisabled();
+    });
 
     it('disables the export until a format is picked', () => {
       renderHero({ summary: resource(FIRST) });

@@ -45,7 +45,7 @@ const noop = () => {};
 const unsorted = { sortKey: null, sortDirection: SortDirection.ASC, onSort: noop };
 
 describe('DonationHistoryTable', () => {
-  it('renders loading state', () => {
+  it('renders the full loading state while nothing was received yet', () => {
     render(
       <DonationHistoryTable
         {...unsorted}
@@ -324,5 +324,86 @@ describe('DonationHistoryTable', () => {
     const active = table.querySelector('thead .th-sort.active');
     expect(active).toHaveTextContent('table.amount');
     expect(active?.querySelector('.th-sort-chev.desc')).toBeNull();
+  });
+
+  it('a reload keeps the rows rendered with aria-busy and the focus on the activated header', () => {
+    const props = {
+      ...unsorted,
+      donations: [donation1, donation2],
+      error: null,
+      onDownloadReceipt: noop,
+      onOpenTraceability: noop,
+    };
+    const { rerender, container } = render(<DonationHistoryTable {...props} isLoading={false} />);
+    const dateButton = container.querySelector<HTMLButtonElement>('thead .th-sort')!;
+    dateButton.focus();
+
+    rerender(<DonationHistoryTable {...props} sortKey={DonorDonationSort.DATE} sortDirection={SortDirection.DESC} isLoading />);
+
+    const table = screen.getByRole('table', { name: 'tableLabel' });
+    expect(table).toHaveAttribute('aria-busy', 'true');
+    expect(container.querySelector('.donations-cards')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText('loading')).toBeNull();
+    expect(document.activeElement).toBe(dateButton);
+    expect(dateButton.isConnected).toBe(true);
+
+    rerender(<DonationHistoryTable {...props} sortKey={DonorDonationSort.DATE} sortDirection={SortDirection.DESC} isLoading={false} />);
+    expect(screen.getByRole('table', { name: 'tableLabel' })).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('sortable headers carry aria-sort: none without a chosen column, the direction on the active one', () => {
+    const { rerender } = render(
+      <DonationHistoryTable
+        {...unsorted}
+        donations={[donation1]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    const sortable = () =>
+      Array.from(screen.getByRole('table', { name: 'tableLabel' }).querySelectorAll('thead th'))
+        .filter((th) => th.querySelector('.th-sort'));
+    expect(sortable().map((th) => th.getAttribute('aria-sort'))).toEqual(['none', 'none', 'none', 'none']);
+
+    rerender(
+      <DonationHistoryTable
+        sortKey={DonorDonationSort.AMOUNT}
+        sortDirection={SortDirection.DESC}
+        onSort={noop}
+        donations={[donation1]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    expect(sortable().map((th) => th.getAttribute('aria-sort'))).toEqual(['none', 'none', 'none', 'descending']);
+    // Plain headers (« % utilisé », traceability, receipt) have no aria-sort.
+    const plain = screen.getAllByRole('columnheader').filter((th) => !th.querySelector('.th-sort'));
+    plain.forEach((th) => expect(th).not.toHaveAttribute('aria-sort'));
+  });
+
+  it('an inactive column announces its own first direction: date and amount descending, text ascending', () => {
+    render(
+      <DonationHistoryTable
+        {...unsorted}
+        donations={[donation1]}
+        isLoading={false}
+        error={null}
+        onDownloadReceipt={noop}
+        onOpenTraceability={noop}
+      />,
+    );
+    const labels = Array.from(
+      screen.getByRole('table', { name: 'tableLabel' }).querySelectorAll('thead .th-sort'),
+    ).map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual([
+      'table.sortDescendingAria',
+      'table.sortAscendingAria',
+      'table.sortAscendingAria',
+      'table.sortDescendingAria',
+    ]);
   });
 });

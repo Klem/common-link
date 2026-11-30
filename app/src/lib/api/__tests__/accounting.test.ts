@@ -6,6 +6,7 @@ import {
   deleteExportProfile,
   downloadExportFile,
   getAccountingEntries,
+  isNotFoundError,
   previewExport,
   problemCodeOf,
   saveDownloadedFile,
@@ -76,6 +77,23 @@ describe('accounting API', () => {
     expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/entries', {
       params: { from: '2026-11-01', to: '2026-11-30', direction: 'ALL', sort: 'date', dir: 'desc', offset: 0, limit: 15 },
     });
+  });
+
+  it('sends the entries query silently only when asked (format editor samples)', async () => {
+    mockGet.mockResolvedValue({ data: { items: [], total: 0, counts: { ALL: 0, IN: 0, OUT: 0 } } });
+
+    await getAccountingEntries({ direction: 'IN', sort: 'date', dir: 'desc', offset: 0, limit: 2 }, { silentErrors: true });
+
+    expect(mockGet).toHaveBeenCalledWith('/api/association/accounting/entries', {
+      params: { direction: 'IN', sort: 'date', dir: 'desc', offset: 0, limit: 2 },
+      silentErrors: true,
+    });
+  });
+
+  it('tells a 404 apart from any other failure', () => {
+    expect(isNotFoundError(axiosError(404, {}))).toBe(true);
+    expect(isNotFoundError(axiosError(422, { code: 'X' }))).toBe(false);
+    expect(isNotFoundError(new Error('network'))).toBe(false);
   });
 
   it('sends the preview settings as query parameters', async () => {

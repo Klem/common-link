@@ -80,8 +80,9 @@ const TYPES: readonly ExportOperationType[] = [ExportOperationType.BOTH, ExportO
  * previous month, current year, since the beginning, custom days from the 1st of M-2 to today) and format
  * (BasiCompta, custom formats with « Modifier », « ＋ Créer mon format » opening {@link ExportProfileEditor} above it).
  *
- * The counter comes from the server preview (debounced); its 422 refusals and the invalid custom days (checked here
- * first, rule 8) are explained inline and disable the export. Alerts: nothing to export, BasiCompta split into
+ * The counter comes from the server preview (debounced; the last count stays shown, `aria-busy`, while newer settings
+ * load — the export stays disabled until they are answered); its 422 refusals and the invalid custom days (checked
+ * here first, rule 8) are explained inline and disable the export. Alerts: nothing to export, BasiCompta split into
  * several files (server `fileCount`), bank duplicates when receipts are included (« Ne plus afficher » remembered per
  * association). « Plus d'options » joins the proofs. The export is a reference export exactly when
  * {@link isBaselineExport} says so.
@@ -185,8 +186,11 @@ function ExportModalDialog({
   const number = (n: number) => new Intl.NumberFormat(locale).format(n);
 
   const isBasicompta = settings ? apiFormatOfKey(settings.formatKey) === BASICOMPTA_FORMAT : false;
+  // Fresh answer for the current settings: drives the export button and the alerts.
   const counted = !preview.isLoading && preview.data !== null && !customError ? preview.data : null;
   const count = counted?.count ?? 0;
+  // Counter display: keeps the last answer during the debounce (no « … » flicker on each change), aria-busy marks it.
+  const shownCount = !customError && preview.data !== null ? preview.data.count : null;
   const split = counted !== null && isBasicompta && counted.fileCount > 1;
   const zip = (settings?.withProofs ?? false) || split;
   const canExport = counted !== null && count > 0 && !runner.exporting;
@@ -370,8 +374,8 @@ function ExportModalDialog({
           </div>
         </div>
         <div className="acx-count" aria-live="polite" aria-busy={preview.isLoading}>
-          <b>{counted ? number(count) : '…'}</b>
-          <span>{t('exportModal.countLabel', { count })}</span>
+          <b>{shownCount !== null ? number(shownCount) : '…'}</b>
+          <span>{t('exportModal.countLabel', { count: shownCount ?? 0 })}</span>
         </div>
         {customError && (
           <div className="alert alert-error acx-inline-alert" role="alert">

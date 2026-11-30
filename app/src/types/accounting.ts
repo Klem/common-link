@@ -179,6 +179,8 @@ export interface AccountingExportRefDto {
   createdAt: string;
   operationCount: number;
   formatName: string;
+  /** Name of the stored file, as a re-download delivers it. */
+  fileName: string;
 }
 
 /**
@@ -198,8 +200,13 @@ export interface AccountingSummaryDto {
   hasExports: boolean;
   /** Every confirmed operation of the association. */
   totalCount: number;
-  /** Day of the oldest operation, null when none (bounds the ‹ navigation of the card). */
+  /** Day of the oldest operation, null when none (bounds the ‹ navigation of the card on « every campaign »). */
   firstOperationDate: string | null;
+  /**
+   * Day of the oldest operation of each campaign, keyed by campaign id; a campaign without operation is absent (bounds
+   * the ‹ navigation of the card once a campaign is selected).
+   */
+  firstOperationDateByCampaign: Record<string, string>;
   /** Operations per BasiCompta file (898); never duplicate this constant on the front. */
   basicomptaRowsPerFile: number;
 }

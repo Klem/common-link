@@ -39,21 +39,22 @@ describe('useDonorDonations', () => {
     expect(result.current.sort).toBeNull();
   });
 
-  it('toggleSort asks the server: new column ascending, same column flips, other column back to ascending', async () => {
+  it('toggleSort asks the server: new column in its own first direction, same column flips', async () => {
     const { result } = renderHook(() => useDonorDonations());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
+    // Amount: largest first on the first click.
     act(() => result.current.toggleSort(DonorDonationSort.AMOUNT));
     await waitFor(() =>
       expect(getDonorDonations).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sort: DonorDonationSort.AMOUNT, direction: SortDirection.ASC, page: 0 }),
+        expect.objectContaining({ sort: DonorDonationSort.AMOUNT, direction: SortDirection.DESC, page: 0 }),
       ),
     );
 
     act(() => result.current.toggleSort(DonorDonationSort.AMOUNT));
     await waitFor(() =>
       expect(getDonorDonations).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sort: DonorDonationSort.AMOUNT, direction: SortDirection.DESC }),
+        expect.objectContaining({ sort: DonorDonationSort.AMOUNT, direction: SortDirection.ASC }),
       ),
     );
 
@@ -77,7 +78,8 @@ describe('useDonorDonations', () => {
     expect(result.current.page).toBe(0);
     await waitFor(() =>
       expect(getDonorDonations).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 0, year: 2025, sort: DonorDonationSort.DATE, direction: SortDirection.ASC }),
+        // Date: newest first on the first click (same order as the server default, header now active).
+        expect.objectContaining({ page: 0, year: 2025, sort: DonorDonationSort.DATE, direction: SortDirection.DESC }),
       ),
     );
   });

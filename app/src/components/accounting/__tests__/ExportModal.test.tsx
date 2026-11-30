@@ -46,10 +46,11 @@ const SUMMARY: AccountingSummaryDto = {
   newCount: 3,
   newIn: 2,
   newOut: 1,
-  lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta' },
+  lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta', fileName: 'basicompta-2026-11-04.xlsx' },
   hasExports: true,
   totalCount: 40,
   firstOperationDate: '2026-01-05',
+  firstOperationDateByCampaign: {},
   basicomptaRowsPerFile: 898,
 };
 
@@ -276,6 +277,25 @@ describe('ExportModal', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Réessayer' }));
     await counted('⬇ Exporter 3 opérations');
     expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last count shown (busy) while newer settings load, the export disabled until they are answered', async () => {
+    renderModal();
+    await counted('⬇ Exporter 3 opérations');
+    const counter = dialog().querySelector('.acx-count') as HTMLElement;
+
+    mockPreview.mockResolvedValue({ count: 2, fileCount: 1 });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Recettes' }));
+
+    // During the 300 ms debounce: previous value, no « … ».
+    expect(counter).toHaveAttribute('aria-busy', 'true');
+    expect(text(counter)).toContain('3opérations à exporter');
+    expect(text(counter)).not.toContain('…');
+    expect(exportButton()).toBeDisabled();
+
+    await counted('⬇ Exporter 2 opérations');
+    expect(counter).toHaveAttribute('aria-busy', 'false');
+    expect(text(counter)).toContain('2opérations à exporter');
   });
 
   it('shows a generic message when the preview fails for another reason', async () => {

@@ -213,8 +213,11 @@ describe('ExportProfileEditor — sample rows', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Simple' }));
 
     await waitFor(() => expect(screen.getByText('Bob')).toBeInTheDocument());
-    expect(mockEntries).toHaveBeenNthCalledWith(1, expect.objectContaining({ direction: 'IN', limit: 2, sort: 'date', dir: 'desc' }));
-    expect(mockEntries).toHaveBeenNthCalledWith(2, expect.objectContaining({ direction: 'OUT', limit: 1 }));
+    // Silent requests: a failure only means fixed samples, never a global error toast.
+    expect(mockEntries).toHaveBeenNthCalledWith(
+      1, expect.objectContaining({ direction: 'IN', limit: 2, sort: 'date', dir: 'desc' }), { silentErrors: true },
+    );
+    expect(mockEntries).toHaveBeenNthCalledWith(2, expect.objectContaining({ direction: 'OUT', limit: 1 }), { silentErrors: true });
     expect(mockEntries.mock.calls[0][0]).not.toHaveProperty('from');
 
     const rows = Array.from(document.querySelectorAll('.sx tbody tr')).map((tr) =>
@@ -487,6 +490,23 @@ describe('ExportProfileEditor — save', () => {
     fireEvent.click(createButton());
     await waitFor(() => expect(errorText()).toBe('Impossible d’enregistrer ce format. Réessayez.'));
   });
+
+  it('a 404 on « Enregistrer » (deleted from another tab) warns, reloads the list and closes', async () => {
+    mockUpdate.mockRejectedValue(httpError(404));
+    writeDefaultFormat(ASSOCIATION, 'p:p-morel');
+    const { onSaved, onDeleted, onClose } = renderEditor({ profile: MOREL });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith('p-morel'));
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+    expect(readStoredDefaultFormat(ASSOCIATION)).toBe('basicompta');
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      type: 'warning', messageKey: 'exportProfileGone', values: { name: 'Cabinet Morel' },
+    });
+    expect(errorText()).toBe('');
+  });
 });
 
 describe('ExportProfileEditor — delete', () => {
@@ -534,6 +554,20 @@ describe('ExportProfileEditor — delete', () => {
     await waitFor(() => expect(errorText()).toBe('Impossible de supprimer ce format. Réessayez.'));
     expect(onDeleted).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('a 404 on delete means already deleted: removed from the list like a success, no error', async () => {
+    mockDelete.mockRejectedValue(httpError(404));
+    writeDefaultFormat(ASSOCIATION, 'p:p-morel');
+    const { onDeleted, onClose } = renderEditor({ profile: MOREL });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer ce format' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer' }));
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith('p-morel'));
+    expect(onClose).toHaveBeenCalled();
+    expect(readStoredDefaultFormat(ASSOCIATION)).toBe('basicompta');
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ type: 'success', messageKey: 'exportProfileDeleted' });
   });
 });
 

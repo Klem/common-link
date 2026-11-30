@@ -29,6 +29,7 @@ const SUMMARY: AccountingSummaryDto = {
   hasExports: false,
   totalCount: 12,
   firstOperationDate: '2026-10-15',
+  firstOperationDateByCampaign: {},
   basicomptaRowsPerFile: 898,
 };
 
@@ -215,6 +216,27 @@ describe('AccountingCard — header', () => {
     expect(screen.getByRole('button', { name: 'Période précédente' })).toBeDisabled();
   });
 
+  it('bounds ‹ by the selected campaign\'s oldest operation, not the association\'s', async () => {
+    reducedMotion();
+    renderCard({
+      summary: summaryOf({ data: { ...SUMMARY, firstOperationDate: '2026-10-15', firstOperationDateByCampaign: { c1: '2026-11-03' } } }),
+    });
+    const prev = screen.getByRole('button', { name: 'Période précédente' });
+    // Every campaign: November starts after 15 October.
+    expect(prev).toBeEnabled();
+
+    const campaign = screen.getByRole('combobox', { name: 'Campagne' });
+    await waitFor(() => expect(within(campaign).getAllByRole('option')).toHaveLength(3));
+    // c1 starts on 3 November: November is its first window.
+    fireEvent.change(campaign, { target: { value: 'c1' } });
+    expect(prev).toBeDisabled();
+    // c2 has no operation at all.
+    fireEvent.change(campaign, { target: { value: 'c2' } });
+    expect(prev).toBeDisabled();
+    fireEvent.change(campaign, { target: { value: '' } });
+    expect(prev).toBeEnabled();
+  });
+
   it('keeps the offset when the campaign changes and sends its id', async () => {
     reducedMotion();
     const { container } = renderCard();
@@ -253,6 +275,36 @@ describe('AccountingCard — header', () => {
         expect.objectContaining({ campaignId: 'c1', from: '2026-10-01', to: '2026-10-31' }),
       ),
     );
+  });
+
+  it('keeps the Données pill, search and sort after a Graphique → Données round trip (mock-up)', async () => {
+    reducedMotion();
+    renderCard();
+    fireEvent.click(screen.getByRole('tab', { name: 'Données' }));
+    await screen.findByText('Aucune opération ne correspond.');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Dépenses/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trier par Montant, ordre décroissant' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher une opération' }), { target: { value: 'loyer' } });
+    await waitFor(() =>
+      expect(mockGetEntries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ direction: 'OUT', q: 'loyer', sort: 'amount', dir: 'desc' }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Graphique' }));
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    const callsBefore = mockGetEntries.mock.calls.length;
+    fireEvent.click(screen.getByRole('tab', { name: 'Données' }));
+
+    expect(screen.getByRole('searchbox', { name: 'Rechercher une opération' })).toHaveValue('loyer');
+    expect(screen.getByRole('button', { name: /^Dépenses/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('columnheader', { name: /Montant/ })).toHaveAttribute('aria-sort', 'descending');
+    // The remount loads once, already with every kept filter (no first request with an empty search).
+    await waitFor(() => expect(mockGetEntries.mock.calls.length).toBe(callsBefore + 1));
+    expect(mockGetEntries.mock.calls[callsBefore][0]).toMatchObject({ direction: 'OUT', q: 'loyer', sort: 'amount', dir: 'desc' });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(mockGetEntries.mock.calls.length).toBe(callsBefore + 1);
   });
 
   it('switches tabs by click, by arrow keys and from the hint link', async () => {

@@ -2094,7 +2094,9 @@ tbody tr:last-child td { border-bottom: none; }
 .pj-filter-bar { margin-bottom: 10px; }
 /* Outruns `.filter-bar .cm-fi`, which caps every field at 260px: the search takes the slack. */
 .filter-bar input.pj-search { flex: 1; min-width: 220px; max-width: none; }
-.pj-export { margin-left: auto; }
+/* Deviation from the mock-up (`margin-left:auto` only): the longer « ⬇ Exporter cette campagne » label never breaks
+   inside the button; on a narrow bar the whole button wraps to its own line (`.filter-bar` wraps), right-aligned. */
+.pj-export { margin-left: auto; white-space: nowrap; flex-shrink: 0; }
 
 .pj-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .pj-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: var(--radius-full); border: 1px solid var(--mist-lavender); background: var(--soft-cream); color: var(--slate-lavender); font-family: var(--font-inter), sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all var(--tb); }

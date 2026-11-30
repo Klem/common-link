@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
-import { saveDownloadedFile } from '@/lib/api/accounting';
+import { problemCodeOf, saveDownloadedFile } from '@/lib/api/accounting';
 import { httpStatusOf } from '@/lib/api/helloasso';
 import { downloadPaymentProof, savePaymentProof } from '@/lib/api/payment';
 import { useToastStore } from '@/stores/toastStore';
@@ -11,6 +11,7 @@ import {
   PROOF_ACCEPTED_CONTENT_TYPES,
   PROOF_MAX_FILE_BYTES,
   PROOF_REFERENCE_MAX_LENGTH,
+  PayoutProofErrorCode,
   type PayoutDto,
   type PayoutProofDto,
 } from '@/types/payment';
@@ -55,12 +56,18 @@ export function proofFileErrorKey(file: File): string | null {
 }
 
 /**
- * Maps a refusal of `PUT …/proof` to the i18n key of its explanation: 422 (reference or file refused by the
- * validator), 413 (request over the multipart limit), 400 (unreadable date), 409 (payout not executed), 404.
+ * Maps a refusal of `PUT …/proof` to the i18n key of its explanation: 422 by its `code` (reference too long, or file
+ * refused by the validator; a 422 without code keeps the combined message), 413 (request over the multipart limit),
+ * 400 (unreadable date), 409 (payout not executed), 404.
  */
 function saveErrorKey(error: unknown): string {
   switch (httpStatusOf(error)) {
-    case 422: return 'errors.rejected';
+    case 422:
+      switch (problemCodeOf(error)) {
+        case PayoutProofErrorCode.REFERENCE_TOO_LONG: return 'errors.referenceTooLong';
+        case PayoutProofErrorCode.FILE_REJECTED: return 'errors.fileRejected';
+        default: return 'errors.rejected';
+      }
     case 413: return 'errors.fileSize';
     case 400: return 'errors.invalidDate';
     case 409: return 'errors.notConfirmed';

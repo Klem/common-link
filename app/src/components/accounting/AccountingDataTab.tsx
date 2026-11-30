@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { PaymentProofButton } from '@/components/campaign/PaymentProofButton';
 import { PaymentProofModal, type PaymentProofTarget } from '@/components/campaign/PaymentProofModal';
+import type { AccountingDataFilters } from '@/hooks/accounting/useAccountingCardState';
 import { useAccountingEntries } from '@/hooks/accounting/useAccountingEntries';
 import { formatOperationAmount, formatOperationDay } from '@/lib/accountingFormat';
 import {
@@ -32,6 +33,10 @@ export interface AccountingDataTabProps {
   hasExports: boolean;
   /** Changing it reloads the first rows with the current filters (bumped by the page after an export). */
   refreshKey?: number;
+  /** Pills, search and sort, owned by the card (`useAccountingCardState`) so they outlive this tab. */
+  filters: AccountingDataFilters;
+  /** Merges a change of pill, search or sort into {@link filters}. */
+  onFiltersChange: (patch: Partial<AccountingDataFilters>) => void;
 }
 
 /** Delay between the last keystroke and the search request. */
@@ -51,20 +56,21 @@ const COLUMNS: readonly AccountingSortKey[] = [
  * standard of `DonationHistoryTable` (th-sort, caption, cm-table in `.tw`). Sort, filters and search are applied
  * server-side on the whole dataset; the first 15 rows load, « Afficher plus » appends 20 at a time.
  *
- * The sort survives pill, campaign and window changes (it lives in this tab, which stays mounted across them);
- * pills, search and sort reset when the card goes back to the Graphique tab, which unmounts this one.
+ * Pills, search and sort are controlled by the card ([filters] / [onFiltersChange]): they survive pill, campaign and
+ * window changes, and a Graphique → Données round trip (which unmounts this tab) finds them as left, like the mock-up.
+ * The debounced search starts from the kept text, so the remount loads once with every filter.
  *
  * Expenses carry the proof button (📎 / « +📎 ») opening {@link PaymentProofModal}; a save patches the row in place.
  * Amounts and days follow the active locale, like the chart.
  */
-export function AccountingDataTab({ campaignId, from, to, hasExports, refreshKey = 0 }: AccountingDataTabProps) {
+export function AccountingDataTab({
+  campaignId, from, to, hasExports, refreshKey = 0, filters, onFiltersChange,
+}: AccountingDataTabProps) {
   const t = useTranslations('dashboard.association.accounting');
   const locale = useLocale();
-  const [direction, setDirection] = useState<DirectionFilter>(DirectionFilter.ALL);
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<AccountingSortKey>(AccountingSortKey.DATE);
-  const [dir, setDir] = useState<SortDirection>(defaultSortDirection(AccountingSortKey.DATE));
+  const { direction, search, sort, dir } = filters;
+  // Debounced copy of the search; starts from the kept text so a remount does not query twice.
+  const [q, setQ] = useState(search);
   const [proofTarget, setProofTarget] = useState<PaymentProofTarget | null>(null);
 
   useEffect(() => {
@@ -85,11 +91,10 @@ export function AccountingDataTab({ campaignId, from, to, hasExports, refreshKey
   /** Same column → flips the direction; another column → its own first direction (newest / largest / A→Z first). */
   const handleSort = (key: AccountingSortKey) => {
     if (key === sort) {
-      setDir((d) => (d === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC));
+      onFiltersChange({ dir: dir === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC });
       return;
     }
-    setSort(key);
-    setDir(defaultSortDirection(key));
+    onFiltersChange({ sort: key, dir: defaultSortDirection(key) });
   };
 
   const sortHeader = (key: AccountingSortKey) => {
@@ -190,7 +195,7 @@ export function AccountingDataTab({ campaignId, from, to, hasExports, refreshKey
               type="button"
               className={`pj-pill${direction === pill ? ' active' : ''}`}
               aria-pressed={direction === pill}
-              onClick={() => setDirection(pill)}
+              onClick={() => onFiltersChange({ direction: pill })}
             >
               {t(`data.pills.${pill}`)} <span className="pj-pill-count">{entries.counts?.[pill] ?? '–'}</span>
             </button>
@@ -203,7 +208,7 @@ export function AccountingDataTab({ campaignId, from, to, hasExports, refreshKey
           aria-label={t('data.searchLabel')}
           maxLength={ENTRIES_SEARCH_MAX_LENGTH}
           value={search}
-          onChange={(e) => setSearch(e.target.value.slice(0, ENTRIES_SEARCH_MAX_LENGTH))}
+          onChange={(e) => onFiltersChange({ search: e.target.value.slice(0, ENTRIES_SEARCH_MAX_LENGTH) })}
         />
       </div>
       <div className="overflow-x-auto tw">

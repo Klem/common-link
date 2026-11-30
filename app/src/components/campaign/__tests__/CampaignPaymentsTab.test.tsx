@@ -1237,10 +1237,11 @@ describe('CampaignPaymentsTab — export this campaign', () => {
     newCount: 3,
     newIn: 2,
     newOut: 1,
-    lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta' },
+    lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta', fileName: 'basicompta-2026-11-04.xlsx' },
     hasExports: true,
     totalCount: 40,
     firstOperationDate: '2026-01-05',
+    firstOperationDateByCampaign: {},
     basicomptaRowsPerFile: 898,
   };
   const exportButton = () => screen.getByRole('button', { name: '⬇ journal.export' });

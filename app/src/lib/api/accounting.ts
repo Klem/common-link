@@ -54,6 +54,15 @@ export function problemCodeOf(error: unknown): string | null {
 }
 
 /**
+ * Whether an API call of this module was refused with 404 (e.g. a custom format deleted meanwhile from another tab).
+ *
+ * @param error rejection of an API call of this module.
+ */
+export function isNotFoundError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 404;
+}
+
+/**
  * Error bodies of `responseType: 'blob'` requests arrive as a Blob: parses a JSON body back into an object so that
  * {@link problemCodeOf} reads its `code` like for any other call. Leaves any other error untouched.
  */
@@ -112,9 +121,19 @@ export const getAccountingSummary = (): Promise<AccountingSummaryDto> =>
  * Calls `GET /api/association/accounting/entries`.
  *
  * @param query filters, sort and slice; null / blank values are not sent.
+ * @param options `silentErrors: true` skips the global error toast (the format editor's preview, which falls back to
+ *   fixed samples); the Données tab keeps the default (toast + its own inline error).
  */
-export const getAccountingEntries = (query: AccountingEntriesQuery): Promise<AccountingEntriesDto> =>
-  api.get<AccountingEntriesDto>(`${BASE}/entries`, { params: compactParams(query) }).then((r) => r.data);
+export const getAccountingEntries = (
+  query: AccountingEntriesQuery,
+  options: { silentErrors?: boolean } = {},
+): Promise<AccountingEntriesDto> =>
+  api
+    .get<AccountingEntriesDto>(`${BASE}/entries`, {
+      params: compactParams(query),
+      ...(options.silentErrors ? { silentErrors: true } : {}),
+    })
+    .then((r) => r.data);
 
 /**
  * Bars of the accounting chart, one per day (week / month scale) or per month (year scale) of [from, to], zero bars
@@ -147,7 +166,7 @@ export const createExportProfile = (request: ExportProfileRequest): Promise<Expo
 
 /**
  * Replaces a custom export format (the name may stay the same: uniqueness excludes the format itself).
- * Silent, like {@link createExportProfile}.
+ * Silent, like {@link createExportProfile}. 404 when the format no longer exists ({@link isNotFoundError}).
  * Calls `PUT /api/association/accounting/export-profiles/{id}`.
  *
  * @param id format id.
@@ -158,7 +177,7 @@ export const updateExportProfile = (id: string, request: ExportProfileRequest): 
 
 /**
  * Deletes a custom export format; the export history keeps the format's name. Silent, like
- * {@link createExportProfile}.
+ * {@link createExportProfile}. 404 when the format is already gone ({@link isNotFoundError}).
  * Calls `DELETE /api/association/accounting/export-profiles/{id}` (204).
  *
  * @param id format id.

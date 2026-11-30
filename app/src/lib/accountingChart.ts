@@ -6,7 +6,7 @@
  * Calendar days are ISO `yyyy-MM-dd` strings. « Today » is the Europe/Paris day (sprint §0.2, Q6); every other
  * computation is plain calendar arithmetic done on UTC midnights, so the browser's time zone never leaks in.
  */
-import { ChartScale } from '@/types/accounting';
+import { ChartScale, type AccountingSummaryDto } from '@/types/accounting';
 
 // ── Constants (mock-up values) ──────────────────────────────────────────────
 
@@ -107,6 +107,18 @@ export function chartWindow(scale: ChartScale, offset: number, today: string): C
  */
 export function canGoBack(window: ChartWindow, firstOperationDate: string | null): boolean {
   return firstOperationDate !== null && window.from > firstOperationDate;
+}
+
+/**
+ * Oldest operation day of the card's scope, the bound of {@link canGoBack}: the association's on « every campaign »,
+ * the selected campaign's own otherwise (null for a campaign without operation, so ‹ stays disabled).
+ *
+ * @param summary page summary (`GET /summary`), absent while it loads.
+ * @param campaignId selected campaign, null for every campaign.
+ */
+export function firstOperationDateOf(summary: AccountingSummaryDto | null | undefined, campaignId: string | null): string | null {
+  if (!summary) return null;
+  return campaignId ? (summary.firstOperationDateByCampaign[campaignId] ?? null) : summary.firstOperationDate;
 }
 
 /**

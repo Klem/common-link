@@ -1,6 +1,5 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-
-const API_BASE = 'http://localhost:8080';
+import { apiRoute } from './apiRoute';
 
 const mockAssoUser = {
   id: 'e2e-asso-1',
@@ -40,7 +39,7 @@ test.describe('Campaigns page', () => {
   test('Campaigns page loads for association user', async ({ page, context }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -52,7 +51,7 @@ test.describe('Campaigns page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/auth/me`, (route) =>
+    await page.route(apiRoute('/api/auth/me'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -60,7 +59,7 @@ test.describe('Campaigns page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/association/campaigns`, (route) =>
+    await page.route(apiRoute('/api/association/campaigns'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -80,7 +79,7 @@ test.describe('Campaigns page', () => {
   test('Sidebar campaigns link is active on campaigns page', async ({ page, context }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -92,7 +91,7 @@ test.describe('Campaigns page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/auth/me`, (route) =>
+    await page.route(apiRoute('/api/auth/me'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -100,7 +99,7 @@ test.describe('Campaigns page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/association/campaigns`, (route) =>
+    await page.route(apiRoute('/api/association/campaigns'), (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',

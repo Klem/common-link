@@ -28,6 +28,7 @@ const summary = {
   hasExports: false,
   totalCount: 40,
   firstOperationDate: '2026-03-02',
+  firstOperationDateByCampaign: {},
   basicomptaRowsPerFile: 898,
 };
 

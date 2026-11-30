@@ -150,6 +150,39 @@ describe('HelloAssoLinkAttemptsDashboard', () => {
     expect(names).toEqual(['ZETA', 'ALPHA']);
   });
 
+  it('first click on « Date » sorts newest first, and the header exposes aria-sort', async () => {
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('FOOTBALL CLUB DE MOUGINS');
+    const dateButton = screen.getByRole('button', { name: /col\.date/ });
+    expect(dateButton).toHaveAccessibleName(/^sortDescendingAria/);
+    expect(dateButton.closest('th')).toHaveAttribute('aria-sort', 'none');
+
+    fireEvent.click(dateButton);
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.DATE, direction: 'desc', page: 0 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /col\.date/ }).closest('th')).toHaveAttribute('aria-sort', 'descending'),
+    );
+    // Every sortable header of both tables carries aria-sort (2 outcome-table + 6 attempts-table columns).
+    const sortable = document.querySelectorAll('th[aria-sort]');
+    expect(sortable).toHaveLength(8);
+  });
+
+  it('outcome table: first click on « count » puts the largest first', async () => {
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByTestId('kpi-total');
+    const countButton = screen.getByRole('button', { name: /col\.count/ });
+    fireEvent.click(countButton);
+
+    const th = screen.getByRole('button', { name: /col\.count/ }).closest('th')!;
+    expect(th).toHaveAttribute('aria-sort', 'descending');
+    const firstRow = th.closest('table')!.querySelectorAll('tbody tr')[0];
+    expect(firstRow).toHaveTextContent(`outcome.${HelloAssoLinkOutcome.NAME_MISMATCH}`);
+  });
+
   it('reloads both endpoints over 7 days when that period is chosen', async () => {
     render(<HelloAssoLinkAttemptsDashboard />);
     await screen.findByTestId('kpi-total');

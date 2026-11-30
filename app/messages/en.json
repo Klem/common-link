@@ -456,7 +456,8 @@
       "EXPORT_PROOFS_TOO_LARGE": "The proofs are too large for a single export: choose a shorter period or export without the proofs.",
       "notFound": "Format, campaign or export not found. Reload the page.",
       "download": "The export could not be downloaded. Try again."
-    }
+    },
+    "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded."
   },
   "compliance": {
     "alerts": {
@@ -1461,6 +1462,8 @@
             "fileType": "Format not accepted: choose a PDF, a JPG or a PNG.",
             "fileSize": "File too large: 10 MB maximum.",
             "rejected": "Proof refused: the reference is at most 100 characters, the file must be a valid PDF, JPG or PNG of 10 MB maximum.",
+            "referenceTooLong": "Reference too long: 100 characters maximum.",
+            "fileRejected": "File refused: it must be a valid PDF, JPG or PNG of 10 MB maximum.",
             "invalidDate": "Unreadable date: enter a valid date.",
             "notConfirmed": "This payment has not been executed: a proof can only be attached to an executed payment.",
             "notFound": "Payment not found. Reload the page.",

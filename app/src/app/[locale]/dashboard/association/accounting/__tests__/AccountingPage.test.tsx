@@ -60,10 +60,11 @@ const SUMMARY: AccountingSummaryDto = {
   newCount: 3,
   newIn: 2,
   newOut: 1,
-  lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta' },
+  lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta', fileName: 'basicompta-2026-11-04.xlsx' },
   hasExports: true,
   totalCount: 40,
   firstOperationDate: '2026-01-05',
+  firstOperationDateByCampaign: {},
   basicomptaRowsPerFile: 898,
 };
 const FIRST: AccountingSummaryDto = { ...SUMMARY, hasExports: false, lastBaselineExport: null, newCount: 40 };
@@ -95,7 +96,8 @@ describe('AccountingPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Comptabilité');
     expect(hero().tagName).toBe('SECTION');
     expect(hero()).toHaveClass('acx-hero');
-    expect(hero()).toHaveAttribute('aria-live', 'polite');
+    // State changes are announced by the banner's status region, not by a live region around the whole banner.
+    expect(within(hero()).getByRole('status')).toBeInTheDocument();
     await waitFor(() => expect(hero()).toHaveAttribute('data-state', 'new'));
     expect(screen.getByTestId('accounting-card')).toHaveAttribute('data-has-summary', 'true');
     expect(mockSummary).toHaveBeenCalledTimes(1);

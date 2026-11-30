@@ -4,6 +4,7 @@ import {
   barLabel,
   canGoBack,
   canGoForward,
+  firstOperationDateOf,
   chartTarget,
   chartWindow,
   easeOutCubic,
@@ -72,6 +73,18 @@ describe('navigation bounds', () => {
     expect(canGoBack(nov, '2026-11-01')).toBe(false);
     expect(canGoBack(nov, '2026-11-12')).toBe(false);
     expect(canGoBack(nov, null)).toBe(false);
+  });
+
+  it('‹ is bounded by the association on every campaign, by the selected campaign otherwise', () => {
+    const summary = {
+      newCount: 0, newIn: 0, newOut: 0, lastBaselineExport: null, hasExports: false, totalCount: 3,
+      firstOperationDate: '2026-01-05', firstOperationDateByCampaign: { c1: '2026-06-10' }, basicomptaRowsPerFile: 898,
+    };
+    expect(firstOperationDateOf(summary, null)).toBe('2026-01-05');
+    expect(firstOperationDateOf(summary, 'c1')).toBe('2026-06-10');
+    // A campaign without operation: no bound, ‹ disabled.
+    expect(firstOperationDateOf(summary, 'c2')).toBeNull();
+    expect(firstOperationDateOf(undefined, 'c1')).toBeNull();
   });
 
   it('› is enabled only before the current period', () => {

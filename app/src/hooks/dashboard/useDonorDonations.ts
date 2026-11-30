@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { getDonorDonations } from '@/lib/api/donor';
-import type { DonorDonationSort, DonorDonationsPage } from '@/types/donor';
+import { defaultDonorDonationSortDirection, type DonorDonationSort, type DonorDonationsPage } from '@/types/donor';
 import { SortDirection } from '@/types/donor-campaign';
 
 interface UseDonorDonationsReturn {
@@ -20,7 +20,10 @@ interface UseDonorDonationsReturn {
   setPage: (page: number) => void;
   setAssociationId: (associationId: string | null) => void;
   setYear: (year: number | null) => void;
-  /** Same column → flip the direction; other column → sort it ascending. Always back to page 0. */
+  /**
+   * Same column → flip the direction; other column → its own first direction (date / amount newest / largest first,
+   * text A→Z: {@link defaultDonorDonationSortDirection}). Always back to page 0.
+   */
   toggleSort: (sort: DonorDonationSort) => void;
 }
 
@@ -56,7 +59,7 @@ export function useDonorDonations(size = 20): UseDonorDonationsReturn {
         setDirection((d) => (d === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC));
       } else {
         setSort(key);
-        setDirection(SortDirection.ASC);
+        setDirection(defaultDonorDonationSortDirection(key));
       }
       setPage(0);
     },

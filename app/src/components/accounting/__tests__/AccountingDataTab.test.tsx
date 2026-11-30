@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { AccountingDataTab, type AccountingDataTabProps } from '../AccountingDataTab';
+import { INITIAL_DATA_FILTERS, type AccountingDataFilters } from '@/hooks/accounting/useAccountingCardState';
 import type { AccountingEntryDto } from '@/types/accounting';
 import { useToastStore } from '@/stores/toastStore';
 import fr from '../../../../messages/fr.json';
@@ -63,16 +65,24 @@ const expenseWithProof: AccountingEntryDto = {
 const rows = (from: number, n: number): AccountingEntryDto[] =>
   Array.from({ length: n }, (_, i) => ({ ...donation, id: `op-${from + i}`, isNew: false }));
 
-const PROPS: AccountingDataTabProps = { campaignId: null, from: '2026-11-01', to: '2026-11-30', hasExports: true };
+type TabProps = Omit<AccountingDataTabProps, 'filters' | 'onFiltersChange'>;
 
-function renderTab(props: Partial<AccountingDataTabProps> = {}, locale: 'fr' | 'en' = 'fr') {
-  const ui = (p: Partial<AccountingDataTabProps>) => (
+const PROPS: TabProps = { campaignId: null, from: '2026-11-01', to: '2026-11-30', hasExports: true };
+
+/** The tab with its filters held by a parent, as the card does. */
+function Harness(props: TabProps) {
+  const [filters, setFilters] = useState<AccountingDataFilters>(INITIAL_DATA_FILTERS);
+  return <AccountingDataTab {...props} filters={filters} onFiltersChange={(p) => setFilters((f) => ({ ...f, ...p }))} />;
+}
+
+function renderTab(props: Partial<TabProps> = {}, locale: 'fr' | 'en' = 'fr') {
+  const ui = (p: Partial<TabProps>) => (
     <NextIntlClientProvider locale={locale} messages={locale === 'fr' ? fr : en}>
-      <AccountingDataTab {...PROPS} {...p} />
+      <Harness {...PROPS} {...p} />
     </NextIntlClientProvider>
   );
   const result = render(ui(props));
-  return { ...result, rerenderTab: (p: Partial<AccountingDataTabProps>) => result.rerender(ui(p)) };
+  return { ...result, rerenderTab: (p: Partial<TabProps>) => result.rerender(ui(p)) };
 }
 
 const lastQuery = () => mockGetEntries.mock.lastCall?.[0];

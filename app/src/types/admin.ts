@@ -1,7 +1,7 @@
 import type { PaymentProviderId, ProviderReadinessStatus } from '@/types/paymentProvider';
 import type { VerificationStatus } from '@/types/association';
 import type { DocumentSlotDto, OptionalDocumentDto } from '@/types/verification';
-import type { SortDirection } from '@/types/donor-campaign';
+import { SortDirection } from '@/types/donor-campaign';
 
 export type { Page } from '@/types/payment';
 
@@ -254,6 +254,14 @@ export const HelloAssoLinkAttemptSort = {
   ASSOCIATION_RNA: 'association_rna',
 } as const;
 export type HelloAssoLinkAttemptSort = (typeof HelloAssoLinkAttemptSort)[keyof typeof HelloAssoLinkAttemptSort];
+
+/**
+ * Direction an attempts column is sorted in on its first click: newest first for the date, ascending (A→Z, enum
+ * order for the outcome) for the others — same rule as the accounting tables' `defaultSortDirection`.
+ */
+export function defaultHelloAssoLinkAttemptSortDirection(key: HelloAssoLinkAttemptSort): SortDirection {
+  return key === HelloAssoLinkAttemptSort.DATE ? SortDirection.DESC : SortDirection.ASC;
+}
 
 /** Query of the HelloAsso link-attempt endpoints; the period is `[from, to)`, ISO-8601 instants. */
 export interface HelloAssoLinkAttemptQuery {

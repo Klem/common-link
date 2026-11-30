@@ -65,6 +65,13 @@ export interface AccountingHeroProps {
  * `new` and `uptodate` end with the last reference export (re-download) and « Tous les exports ».
  *
  * The menu closes on an outside click, Escape (focus back on ▾) and Tab; arrows / Home / End move between items.
+ *
+ * The export buttons stay disabled while an export runs and until the summary it triggers is reloaded: a second
+ * one-click export on the stale counters would only get a 422 `EXPORT_NO_OPERATIONS`.
+ *
+ * Screen readers: state changes are announced by a visually hidden `role="status"` holding the current headline,
+ * not by a live region around the whole banner — the formats menu lives in the banner and its opening must not be
+ * announced.
  */
 export function AccountingHero(props: AccountingHeroProps) {
   const {
@@ -181,9 +188,25 @@ export function AccountingHero(props: AccountingHeroProps) {
     const last = summary.data?.lastBaselineExport;
     if (!last) return;
     try {
-      saveDownloadedFile(await downloadExportFile(last.id, 'export'));
+      saveDownloadedFile(await downloadExportFile(last.id, last.fileName));
     } catch {
       addToast('error', 'accountingExportErrors.download');
+    }
+  };
+
+  /** An export runs, or the summary it refreshes is reloading (its counters are stale until then). */
+  const exportBusy = runner.exporting || summary.isLoading;
+
+  /** Headline of the current state, announced by the status region (empty while loading). */
+  const announcement = (): string => {
+    const data = summary.data;
+    switch (state) {
+      case AccountingHeroState.LOADING: return '';
+      case AccountingHeroState.ERROR: return t('hero.loadErrorTitle');
+      case AccountingHeroState.EMPTY: return t('hero.emptyTitle');
+      case AccountingHeroState.FIRST: return t('hero.first.title');
+      case AccountingHeroState.NEW: return t('hero.newTitle', { count: data?.newCount ?? 0 });
+      default: return t('hero.upToDateTitle');
     }
   };
 
@@ -293,8 +316,8 @@ export function AccountingHero(props: AccountingHeroProps) {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!picked || runner.exporting}
-                aria-busy={runner.exporting}
+                disabled={!picked || exportBusy}
+                aria-busy={exportBusy}
                 onClick={() => void firstExport()}
               >
                 ⬇ {t('hero.first.exportButton', { count: data.totalCount })}
@@ -324,8 +347,8 @@ export function AccountingHero(props: AccountingHeroProps) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={runner.exporting}
-              aria-busy={runner.exporting}
+              disabled={exportBusy}
+              aria-busy={exportBusy}
               onClick={() => void quickExport()}
             >
               ⬇ {t('hero.exportFor', { format: formatInfo(formatKey).name })}
@@ -464,7 +487,8 @@ export function AccountingHero(props: AccountingHeroProps) {
   };
 
   return (
-    <section className="acx-hero" aria-live="polite" data-testid="accounting-hero" data-state={state}>
+    <section className="acx-hero" data-testid="accounting-hero" data-state={state}>
+      <p className="sr-only" role="status" data-testid="accounting-hero-status">{announcement()}</p>
       {renderContent()}
       {associationId && (
         <ExportProfileEditor

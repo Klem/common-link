@@ -1,4 +1,5 @@
 import { test, expect, BrowserContext, Page, Route } from '@playwright/test';
+import { API } from './apiRoute';
 
 /**
  * "Où en sont vos dons" (Payments tab, sprint FD6-06): a HelloAsso transfer on its way is confirmed as received, the
@@ -6,7 +7,6 @@ import { test, expect, BrowserContext, Page, Route } from '@playwright/test';
  * like the other specs of this folder. Second journey: the same confirmation with the keyboard only.
  */
 
-const API_BASE = 'http://localhost:8080';
 const CAMPAIGN_ID = 'camp-e2e-funds';
 
 const assoUser = {
@@ -64,7 +64,7 @@ async function setAuthCookies(context: BrowserContext) {
 }
 
 async function mockApi(page: Page, backend: FakeBackend) {
-  await page.route(`${API_BASE}/api/**`, async (route) => {
+  await page.route(API, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();

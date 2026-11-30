@@ -1,4 +1,5 @@
 import { test, expect, BrowserContext, Page, Route } from '@playwright/test';
+import { API } from './apiRoute';
 
 /**
  * HelloAsso journey of the "Encaissement des dons" tab (lot G, S7-09). The API is simulated with `page.route`, like the
@@ -7,8 +8,8 @@ import { test, expect, BrowserContext, Page, Route } from '@playwright/test';
  * own mock mode (`HELLOASSO_MOCK`) is covered API-side by `HelloAssoEndToEndMockTest`.
  */
 
-const API_BASE = 'http://localhost:8080';
-const NOTIFICATION_URL = `${API_BASE}/api/public/webhooks/helloasso/tok-e2e`;
+/** Displayed as text only (never requested): the https dev API origin. */
+const NOTIFICATION_URL = 'https://localhost:8080/api/public/webhooks/helloasso/tok-e2e';
 
 const assoUser = {
   id: 'e2e-asso-ha',
@@ -87,7 +88,7 @@ function paymentStatus(b: FakeBackend) {
 
 /** Routes every API call the profile page makes; HelloAsso calls go through [backend]. */
 async function mockApi(page: Page, backend: FakeBackend) {
-  await page.route(`${API_BASE}/api/**`, async (route) => {
+  await page.route(API, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();

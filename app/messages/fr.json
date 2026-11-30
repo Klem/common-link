@@ -456,7 +456,8 @@
       "EXPORT_PROOFS_TOO_LARGE": "Les justificatifs sont trop lourds pour un seul export : choisissez une période plus courte ou exportez sans les justificatifs.",
       "notFound": "Format, campagne ou export introuvable. Rechargez la page.",
       "download": "Impossible de télécharger l’export. Réessayez."
-    }
+    },
+    "exportProfileGone": "Le format « {name} » n’existe plus (supprimé depuis un autre onglet) : la liste des formats a été rechargée."
   },
   "compliance": {
     "alerts": {
@@ -1461,6 +1462,8 @@
             "fileType": "Format non accepté : choisissez un PDF, un JPG ou un PNG.",
             "fileSize": "Fichier trop lourd : 10 Mo maximum.",
             "rejected": "Justificatif refusé : la référence fait au plus 100 caractères, le fichier doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
+            "referenceTooLong": "Référence trop longue : 100 caractères maximum.",
+            "fileRejected": "Fichier refusé : il doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
             "invalidDate": "Date illisible : saisissez une date valide.",
             "notConfirmed": "Ce paiement n’est pas exécuté : un justificatif ne se joint qu’à un paiement exécuté.",
             "notFound": "Paiement introuvable. Rechargez la page.",

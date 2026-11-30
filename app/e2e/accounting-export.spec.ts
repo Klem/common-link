@@ -91,7 +91,7 @@ interface FakeBackend {
   totalCount: number;
   newIn: number;
   newOut: number;
-  lastBaselineExport: { id: string; createdAt: string; operationCount: number; formatName: string } | null;
+  lastBaselineExport: AccountingSummaryDto['lastBaselineExport'];
   profiles: ExportProfileDto[];
   payoutProof: PayoutProofDto | null;
   calls: ApiCall[];
@@ -110,7 +110,7 @@ function neverExported(): FakeBackend {
 function exportedBefore(): FakeBackend {
   return {
     hasExports: true, totalCount: 12, newIn: 3, newOut: 2,
-    lastBaselineExport: { id: 'e0000000-0000-4000-8000-000000000001', createdAt: '2026-11-04T09:12:00Z', operationCount: 7, formatName: 'BasiCompta' },
+    lastBaselineExport: { id: 'e0000000-0000-4000-8000-000000000001', createdAt: '2026-11-04T09:12:00Z', operationCount: 7, formatName: 'BasiCompta', fileName: 'basicompta-2026-11-04.xlsx' },
     profiles: [], payoutProof: null, calls: [], unexpected: [],
   };
 }
@@ -128,7 +128,8 @@ function summaryOf(b: FakeBackend): AccountingSummaryDto {
   const newCount = b.newIn + b.newOut;
   return {
     newCount, newIn: b.newIn, newOut: b.newOut, lastBaselineExport: b.lastBaselineExport, hasExports: b.hasExports,
-    totalCount: b.totalCount, firstOperationDate: '2026-10-02', basicomptaRowsPerFile: 898,
+    totalCount: b.totalCount, firstOperationDate: '2026-10-02', firstOperationDateByCampaign: { [CAMPAIGN_ID]: '2026-10-02' },
+    basicomptaRowsPerFile: 898,
   };
 }
 
@@ -235,7 +236,7 @@ async function mockApi(page: Page, b: FakeBackend) {
       const request = body as { format: string; baseline: boolean; type: string; period: string };
       const count = request.type === 'OUT' ? 3 : request.period === 'SINCE' ? b.newIn + b.newOut : b.totalCount;
       if (request.baseline || !b.hasExports) {
-        b.lastBaselineExport = { id: 'e0000000-0000-4000-8000-000000000099', createdAt: new Date().toISOString(), operationCount: count, formatName: 'BasiCompta' };
+        b.lastBaselineExport = { id: 'e0000000-0000-4000-8000-000000000099', createdAt: new Date().toISOString(), operationCount: count, formatName: 'BasiCompta', fileName: 'basicompta.xlsx' };
         b.newIn = 0;
         b.newOut = 0;
       }

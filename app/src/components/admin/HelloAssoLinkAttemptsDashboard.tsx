@@ -6,6 +6,7 @@ import { getHelloAssoLinkAttemptStats, listHelloAssoLinkAttempts } from '@/lib/a
 import {
   HelloAssoLinkAttemptSort,
   HelloAssoLinkOutcome,
+  defaultHelloAssoLinkAttemptSortDirection,
   type HelloAssoLinkAttemptPage,
   type HelloAssoLinkAttemptStats,
   type HelloAssoLinkOutcomeCount,
@@ -37,6 +38,10 @@ export const OUTCOME_COLORS: Record<HelloAssoLinkOutcome, string> = {
 /** Sortable columns of the outcome table (client-side: the table always holds every outcome). */
 const OutcomeSortKey = { OUTCOME: 'OUTCOME', COUNT: 'COUNT' } as const;
 type OutcomeSortKey = typeof OutcomeSortKey[keyof typeof OutcomeSortKey];
+
+/** First direction of an outcome-table column: largest count first, outcome labels A→Z. */
+const outcomeSortDefault = (key: OutcomeSortKey): SortDirection =>
+  key === OutcomeSortKey.COUNT ? SortDirection.DESC : SortDirection.ASC;
 
 /*
  * The attempts table sorts server-side (`HelloAssoLinkAttemptSort`): the API orders the whole period before cutting the
@@ -178,26 +183,36 @@ export default function HelloAssoLinkAttemptsDashboard() {
     return outcomeSort.direction === SortDirection.DESC ? sorted.reverse() : sorted;
   }, [stats, outcomeSort, outcomeLabel]);
 
-  function sortButton<K extends string>(
+  /**
+   * Sortable column header (`DonationHistoryTable` standard): `<th aria-sort>` wrapping the `th-sort` button. A click
+   * flips the active column, or sorts an inactive one in its own first direction ([defaultDirection]).
+   */
+  function sortHeader<K extends string>(
     key: K,
     label: string,
     current: { key: K; direction: SortDirection } | null,
     set: (next: { key: K; direction: SortDirection }) => void,
+    defaultDirection: (key: K) => SortDirection,
   ) {
-    const active = current?.key === key;
-    const next = active && current?.direction === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
+    const activeDirection = current?.key === key ? current.direction : null;
+    const active = activeDirection !== null;
+    const next = activeDirection === null
+      ? defaultDirection(key)
+      : (activeDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC);
     return (
-      <button
-        type="button"
-        className={`th-sort${active ? ' active' : ''}`}
-        onClick={() => set({ key, direction: next })}
-        aria-label={next === SortDirection.ASC ? t('sortAscendingAria', { column: label }) : t('sortDescendingAria', { column: label })}
-      >
-        {label}
-        <span className={`th-sort-chev${active && current?.direction === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
-          ▲
-        </span>
-      </button>
+      <th scope="col" aria-sort={activeDirection === null ? 'none' : (activeDirection === SortDirection.ASC ? 'ascending' : 'descending')}>
+        <button
+          type="button"
+          className={`th-sort${active ? ' active' : ''}`}
+          onClick={() => set({ key, direction: next })}
+          aria-label={next === SortDirection.ASC ? t('sortAscendingAria', { column: label }) : t('sortDescendingAria', { column: label })}
+        >
+          {label}
+          <span className={`th-sort-chev${activeDirection === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
+            ▲
+          </span>
+        </button>
+      </th>
     );
   }
 
@@ -270,8 +285,8 @@ export default function HelloAssoLinkAttemptsDashboard() {
                   <caption className="sr-only">{t('chart.caption')}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{sortButton(OutcomeSortKey.OUTCOME, t('col.outcome'), outcomeSort, setOutcomeSort)}</th>
-                      <th scope="col">{sortButton(OutcomeSortKey.COUNT, t('col.count'), outcomeSort, setOutcomeSort)}</th>
+                      {sortHeader(OutcomeSortKey.OUTCOME, t('col.outcome'), outcomeSort, setOutcomeSort, outcomeSortDefault)}
+                      {sortHeader(OutcomeSortKey.COUNT, t('col.count'), outcomeSort, setOutcomeSort, outcomeSortDefault)}
                       <th scope="col">{t('col.share')}</th>
                     </tr>
                   </thead>
@@ -318,12 +333,12 @@ export default function HelloAssoLinkAttemptsDashboard() {
             <caption className="sr-only">{t('list.title')}</caption>
             <thead>
               <tr>
-                <th scope="col">{sortButton(HelloAssoLinkAttemptSort.DATE, t('col.date'), attemptSort, sortAttempts)}</th>
-                <th scope="col">{sortButton(HelloAssoLinkAttemptSort.ASSOCIATION, t('col.association'), attemptSort, sortAttempts)}</th>
-                <th scope="col">{sortButton(HelloAssoLinkAttemptSort.OUTCOME, t('col.outcome'), attemptSort, sortAttempts)}</th>
-                <th scope="col">{sortButton(HelloAssoLinkAttemptSort.ORGANIZATION, t('col.organization'), attemptSort, sortAttempts)}</th>
-                <th scope="col">{sortButton(HelloAssoLinkAttemptSort.ORGANIZATION_RNA, t('col.organizationRna'), attemptSort, sortAttempts)}</th>
-                <th scope="col">{sortButton(HelloAssoLinkAttemptSort.ASSOCIATION_RNA, t('col.associationRna'), attemptSort, sortAttempts)}</th>
+                {sortHeader(HelloAssoLinkAttemptSort.DATE, t('col.date'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ASSOCIATION, t('col.association'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.OUTCOME, t('col.outcome'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ORGANIZATION, t('col.organization'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ORGANIZATION_RNA, t('col.organizationRna'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ASSOCIATION_RNA, t('col.associationRna'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
               </tr>
             </thead>
             <tbody>

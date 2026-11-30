@@ -4,7 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { PaymentProofModal, proofFileErrorKey, type PaymentProofTarget } from '../PaymentProofModal';
 import { useToastStore } from '@/stores/toastStore';
-import { PROOF_MAX_FILE_BYTES, type PayoutProofDto } from '@/types/payment';
+import { PROOF_MAX_FILE_BYTES, PayoutProofErrorCode, type PayoutProofDto } from '@/types/payment';
 import fr from '../../../../messages/fr.json';
 
 // Real messages, no next-intl mock: the labels below are the mock-up wording.
@@ -15,7 +15,11 @@ const { mockSave, mockDownload, mockSaveFile } = vi.hoisted(() => ({
   mockSaveFile: vi.fn(),
 }));
 vi.mock('@/lib/api/payment', () => ({ savePaymentProof: mockSave, downloadPaymentProof: mockDownload }));
-vi.mock('@/lib/api/accounting', () => ({ saveDownloadedFile: mockSaveFile }));
+// Real `problemCodeOf`: the dialog branches on the `code` of a 422.
+vi.mock('@/lib/api/accounting', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounting')>()),
+  saveDownloadedFile: mockSaveFile,
+}));
 
 const STORED: PayoutProofDto = { date: '2026-11-04', reference: 'FAC-2026-0187', fileName: 'facture.pdf', hasFile: true };
 
@@ -50,8 +54,8 @@ function fileOf(name: string, type: string, size = 1000): File {
 const fileInput = () => screen.getByTestId('proof-file-input') as HTMLInputElement;
 const pickFile = (file: File) => fireEvent.change(fileInput(), { target: { files: [file] } });
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-const httpError = (status: number) =>
-  new AxiosError('refused', 'ERR', undefined, undefined, { status, data: {} } as AxiosResponse);
+const httpError = (status: number, code?: string) =>
+  new AxiosError('refused', 'ERR', undefined, undefined, { status, data: code ? { code } : {} } as AxiosResponse);
 
 beforeEach(() => {
   mockSave.mockReset();
@@ -213,6 +217,19 @@ describe('PaymentProofModal — save', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ id: 'p1', proof: null }));
     expect(mockSave).toHaveBeenCalledWith('c1', 'p1', { date: '', reference: '', file: null });
+  });
+
+  it.each([
+    [PayoutProofErrorCode.REFERENCE_TOO_LONG, 'Référence trop longue : 100 caractères maximum.'],
+    [PayoutProofErrorCode.FILE_REJECTED, 'Fichier refusé : il doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.'],
+  ])('explains a 422 %s with its own message', async (code, message) => {
+    mockSave.mockRejectedValue(httpError(422, code));
+    const { onSaved } = renderModal();
+
+    save();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it.each([

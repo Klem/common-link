@@ -162,6 +162,15 @@ export const PROOF_MAX_FILE_BYTES = 10 * 1024 * 1024;
 /** Content types accepted for a proof file, mirrored from the backend (PDF, JPEG, PNG). */
 export const PROOF_ACCEPTED_CONTENT_TYPES: readonly string[] = ['application/pdf', 'image/jpeg', 'image/png'];
 
+/** `code` property of a 422 refusing a proof (`PUT …/proof`). Backend enum `PayoutProofErrorCode`. */
+export const PayoutProofErrorCode = {
+  /** The trimmed reference is longer than {@link PROOF_REFERENCE_MAX_LENGTH} characters. */
+  REFERENCE_TOO_LONG: 'PROOF_REFERENCE_TOO_LONG',
+  /** The file is over 10 MB, not a PDF / JPEG / PNG, or its bytes contradict its declared type. */
+  FILE_REJECTED: 'PROOF_FILE_REJECTED',
+} as const;
+export type PayoutProofErrorCode = (typeof PayoutProofErrorCode)[keyof typeof PayoutProofErrorCode];
+
 /** True while the payout's transfer is engaged but not yet settled by the bank. */
 export function isPayoutInFlight(payout: PayoutDto): boolean {
   return payout.bridgeStatus !== null && BRIDGE_IN_FLIGHT_STATUSES.includes(payout.bridgeStatus);

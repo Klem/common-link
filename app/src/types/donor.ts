@@ -1,7 +1,7 @@
 import type { Page } from '@/types/payment';
 import type { BudgetVariance } from '@/types/reporting';
 import type { CampaignCause, CampaignStatus, MilestoneDto } from '@/types/campaign';
-import type { SortDirection } from '@/types/donor-campaign';
+import { SortDirection } from '@/types/donor-campaign';
 
 /**
  * Read model for a donor's profile as returned by `GET`/`PATCH /api/donor/me`.
@@ -132,6 +132,14 @@ export const DonorDonationSort = {
   AMOUNT: 'amount',
 } as const;
 export type DonorDonationSort = (typeof DonorDonationSort)[keyof typeof DonorDonationSort];
+
+/**
+ * Direction a donation-history column is sorted in on its first click: newest / largest first for date and amount,
+ * A→Z for the text columns (same rule as the accounting tables' `defaultSortDirection`).
+ */
+export function defaultDonorDonationSortDirection(key: DonorDonationSort): SortDirection {
+  return key === DonorDonationSort.DATE || key === DonorDonationSort.AMOUNT ? SortDirection.DESC : SortDirection.ASC;
+}
 
 /** Parameters accepted by `GET /api/donor/me/donations`. */
 export interface DonorDonationsQuery {

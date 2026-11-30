@@ -19,6 +19,7 @@ import { useExportProfileSamples } from '@/hooks/accounting/useExportProfileSamp
 import {
   createExportProfile,
   deleteExportProfile,
+  isNotFoundError,
   problemCodeOf,
   updateExportProfile,
 } from '@/lib/api/accounting';
@@ -75,6 +76,8 @@ export interface ExportProfileEditorProps {
   /**
    * A format was deleted, already toasted; the stored default format already fell back to BasiCompta when it was
    * this one. Refetch the formats and drop any selection of it (mock-up `deleteProfile`). Called before `onClose`.
+   * Also called when the format turns out to be already gone (404 on « Enregistrer » or « Supprimer », deleted from
+   * another tab): the list is reloaded the same way.
    */
   onDeleted: (profileId: string) => void;
 }
@@ -121,6 +124,8 @@ function Stripes({ count }: { count: number }) {
  *   of a column (pointer, 5 px threshold, FLIP 200 ms, auto-scroll near the edges).
  * - Live validation, in the backend order; the save button stays disabled while a rule fails; server 422 codes
  *   map to the same messages.
+ * - A format deleted meanwhile (another tab): « Supprimer » answering 404 counts as done (same toast, removed from
+ *   the list); « Enregistrer » answering 404 toasts that the format no longer exists, reloads the list and closes.
  *
  * Rendered in a portal on `<body>` as `.ov.ov-top`, above the export window. Escape is handled on `window` in the
  * capture phase and never reaches the windows underneath: it closes the delete confirmation, else the « + » menu,
@@ -474,6 +479,21 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
   };
 
   // ── Save, delete ───────────────────────────────────────────────────────────
+  /**
+   * Forgets a format that no longer exists (deleted here, or already gone): the stored default falls back to
+   * BasiCompta when it was this one, then the parent reloads the list and drops any selection of it.
+   */
+  const forgetProfile = (deleted: ExportProfileDto) => {
+    if (readStoredDefaultFormat(associationId) === formatKeyOfProfile(deleted.id)) {
+      writeDefaultFormat(associationId, BASICOMPTA_FORMAT);
+    }
+    onDeleted(deleted.id);
+  };
+
+  /**
+   * Creates or updates the format, toasts it and closes. A 422 shows its mapped message; a 404 on update (format
+   * deleted from another tab) warns, forgets the format (list reloaded) and closes.
+   */
   const save = async () => {
     if (liveCode || busy) return;
     setBusy(true);
@@ -485,11 +505,22 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
       onSaved(saved, !profile);
       onClose();
     } catch (error) {
+      if (profile && isNotFoundError(error)) {
+        // Deleted from another tab meanwhile: nothing left to update.
+        addToast('warning', 'exportProfileGone', { name: profile.name });
+        forgetProfile(profile);
+        onClose();
+        return;
+      }
       setServerErrorKey(profileErrorKey(problemCodeOf(error)));
       setBusy(false);
     }
   };
 
+  /**
+   * Deletes the format after the confirmation; a 404 (already deleted elsewhere) counts as done. Then toasts, forgets
+   * the format (list reloaded, stored default back to BasiCompta when it was this one) and closes.
+   */
   const confirmDelete = async () => {
     setConfirmOpen(false);
     if (!profile || busy) return;
@@ -497,16 +528,17 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
     setServerErrorKey(null);
     try {
       await deleteExportProfile(profile.id);
-      if (readStoredDefaultFormat(associationId) === formatKeyOfProfile(profile.id)) {
-        writeDefaultFormat(associationId, BASICOMPTA_FORMAT);
+    } catch (error) {
+      // 404: already deleted (another tab) — the wanted outcome, handled as a success.
+      if (!isNotFoundError(error)) {
+        setServerErrorKey('deleteFailed');
+        setBusy(false);
+        return;
       }
-      addToast('success', 'exportProfileDeleted', { name: profile.name });
-      onDeleted(profile.id);
-      onClose();
-    } catch {
-      setServerErrorKey('deleteFailed');
-      setBusy(false);
     }
+    addToast('success', 'exportProfileDeleted', { name: profile.name });
+    forgetProfile(profile);
+    onClose();
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
