@@ -458,7 +458,9 @@
       "download": "The export could not be downloaded. Try again."
     },
     "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded.",
-    "exportProfileConflict": "Format “{name}” was modified elsewhere (another tab or user): the list of formats was reloaded, reopen it to start from its latest version."
+    "exportProfileConflict": "Format “{name}” was modified elsewhere (another tab or user): the list of formats was reloaded, reopen it to start from its latest version.",
+    "paymentProofNotSaved": "Payment issued; proof not saved — add it from the payment journal.",
+    "donorsExportError": "Could not download the donor list. Please try again."
   },
   "compliance": {
     "alerts": {
@@ -1472,11 +1474,12 @@
             "fileRejected": "File refused: it must be a valid PDF, JPG or PNG of 10 MB maximum.",
             "removeAndReplace": "Remove the file or choose a new one, not both.",
             "invalidDate": "Unreadable date: enter a valid date.",
-            "notConfirmed": "This payment has not been executed: a proof can only be attached to an executed payment.",
             "notFound": "Payment not found. Reload the page.",
             "generic": "Could not save the proof. Try again.",
             "download": "Could not download the file. Try again."
-          }
+          },
+          "localContext": "The proof will be saved with the payment, right after it is issued.",
+          "apply": "Confirm"
         },
         "editor": {
           "titleCreate": "Create my format",
@@ -2026,7 +2029,10 @@
             "notPaidOut": "This campaign's donations have not been paid out to your bank account yet.",
             "notPaidOutAtProvider": "This campaign's donations have not been paid out to your bank account yet ({amount} at HelloAsso).",
             "payWhenArrived": "You will be able to pay as soon as they arrive."
-          }
+          },
+          "proofAdd": "+ Add a proof",
+          "proofEdit": "Edit",
+          "proofRemove": "Remove"
         },
         "history": {
           "authorise": "Authorise",
@@ -2241,6 +2247,11 @@
               "notFound": "This transfer no longer needs confirming."
             }
           }
+        },
+        "proofNotSaved": {
+          "title": "Proof not saved",
+          "message": "Payment issued; proof not saved — add it from the payment journal. You still need to authorise the transfer with your bank.",
+          "continue": "Continue to my bank"
         }
       },
       "publish": {

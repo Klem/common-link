@@ -458,7 +458,9 @@
       "download": "Impossible de télécharger l’export. Réessayez."
     },
     "exportProfileGone": "Le format « {name} » n’existe plus (supprimé depuis un autre onglet) : la liste des formats a été rechargée.",
-    "exportProfileConflict": "Le format « {name} » a été modifié ailleurs (autre onglet ou autre utilisateur) : la liste des formats a été rechargée, rouvrez-le pour repartir de sa dernière version."
+    "exportProfileConflict": "Le format « {name} » a été modifié ailleurs (autre onglet ou autre utilisateur) : la liste des formats a été rechargée, rouvrez-le pour repartir de sa dernière version.",
+    "paymentProofNotSaved": "Paiement émis ; justificatif non enregistré — ajoutez-le depuis le journal des paiements.",
+    "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez."
   },
   "compliance": {
     "alerts": {
@@ -1472,11 +1474,12 @@
             "fileRejected": "Fichier refusé : il doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
             "removeAndReplace": "Retirez le fichier ou choisissez-en un nouveau, pas les deux.",
             "invalidDate": "Date illisible : saisissez une date valide.",
-            "notConfirmed": "Ce paiement n’est pas exécuté : un justificatif ne se joint qu’à un paiement exécuté.",
             "notFound": "Paiement introuvable. Rechargez la page.",
             "generic": "Impossible d’enregistrer le justificatif. Réessayez.",
             "download": "Impossible de télécharger le fichier. Réessayez."
-          }
+          },
+          "localContext": "Le justificatif sera enregistré avec le paiement, juste après son émission.",
+          "apply": "Valider"
         },
         "editor": {
           "titleCreate": "Créer mon format",
@@ -2026,7 +2029,10 @@
             "notPaidOut": "Les dons de cette campagne n'ont pas encore été versés sur votre compte bancaire.",
             "notPaidOutAtProvider": "Les dons de cette campagne n'ont pas encore été versés sur votre compte bancaire ({amount} chez HelloAsso).",
             "payWhenArrived": "Vous pourrez payer dès leur arrivée."
-          }
+          },
+          "proofAdd": "+ Ajouter un justificatif",
+          "proofEdit": "Modifier",
+          "proofRemove": "Retirer"
         },
         "history": {
           "authorise": "Autoriser",
@@ -2241,6 +2247,11 @@
               "notFound": "Ce virement n'est plus à confirmer."
             }
           }
+        },
+        "proofNotSaved": {
+          "title": "Justificatif non enregistré",
+          "message": "Paiement émis ; justificatif non enregistré — ajoutez-le depuis le journal des paiements. Il vous reste à autoriser le virement auprès de votre banque.",
+          "continue": "Continuer vers ma banque"
         }
       },
       "publish": {

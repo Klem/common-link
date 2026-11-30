@@ -74,7 +74,7 @@ class PayoutProofHttpTest : RealPostgresTest() {
     }
 
     /**
-     * A CONFIRMED payout of a fresh association, ready to carry a proof.
+     * A payout of a fresh association in [status] (CONFIRMED by default), ready to carry a proof.
      *
      * @property token Access token of the association's user.
      * @property url Proof endpoint of the payout.
@@ -82,7 +82,7 @@ class PayoutProofHttpTest : RealPostgresTest() {
      */
     private class ProofTarget(val token: String, val url: String, val payoutId: UUID)
 
-    private fun proofTarget(): ProofTarget {
+    private fun proofTarget(status: PayoutStatus = PayoutStatus.CONFIRMED): ProofTarget {
         val user = userRepository.save(TestFixtures.associationUser(email = "proof-http-${UUID.randomUUID()}@example.com"))
         val assoc = profileRepository.save(
             TestFixtures.associationProfile(user, identifier = (100_000_000..999_999_999).random().toString()),
@@ -91,7 +91,8 @@ class PayoutProofHttpTest : RealPostgresTest() {
         val payee = payeeRepository.save(TestFixtures.payee(assoc))
         val iban = payeeIbanRepository.save(TestFixtures.payeeIban(payee))
         val payout = payoutRepository.save(
-            TestFixtures.payout(campaign, payee, iban, status = PayoutStatus.CONFIRMED).also { it.confirmedAt = Instant.now() },
+            TestFixtures.payout(campaign, payee, iban, status = status)
+                .also { if (status == PayoutStatus.CONFIRMED) it.confirmedAt = Instant.now() },
         )
         return ProofTarget(
             token = jwtService.generateAccessToken(user),
@@ -147,6 +148,32 @@ class PayoutProofHttpTest : RealPostgresTest() {
         assertEquals("application/pdf", download.headers().firstValue("Content-Type").orElse(null))
         assertTrue(download.headers().firstValue("Content-Disposition").orElse("").startsWith("attachment;"))
         assertArrayEquals(pdfBytes, download.body())
+    }
+
+    /**
+     * Post-sprint Lot 5: the issuance form sends the proof right after issuing the payout, still PENDING — and the
+     * journal offers it on FAILED payouts too. Both are accepted (no 409 any more).
+     */
+    @Test
+    fun `a proof with a file is accepted on a PENDING and on a FAILED payout`() {
+        for (status in listOf(PayoutStatus.PENDING, PayoutStatus.FAILED)) {
+            val target = proofTarget(status)
+            val put = http.send(
+                HttpRequest.newBuilder(URI.create(target.url))
+                    .header("Authorization", "Bearer ${target.token}")
+                    .header("Content-Type", "multipart/form-data; boundary=$boundary")
+                    .PUT(HttpRequest.BodyPublishers.ofByteArray(multipart(listOf(
+                        Part("reference", "FAC-$status".toByteArray()),
+                        Part("file", pdfBytes, fileName = "facture.pdf", type = "application/pdf"),
+                    )))).build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            assertEquals(200, put.statusCode(), put.body())
+            assertTrue(put.body().contains("\"status\":\"$status\""), put.body())
+            val stored = proofRepository.findByPayoutId(target.payoutId)!!
+            assertEquals("FAC-$status", stored.reference)
+            assertEquals("facture.pdf", stored.fileName)
+        }
     }
 
     /**

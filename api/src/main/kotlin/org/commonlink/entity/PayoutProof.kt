@@ -12,12 +12,19 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Proof (« justificatif ») of an executed [Payout], entered by the association: a document date, a reference (e.g. an
- * invoice number) and a file. Every part is optional; [org.commonlink.service.PayoutProofService] deletes the row once
- * none is left. Stored as-is: CommonLink never verifies it and never writes it on-chain.
+ * Proof (« justificatif ») of a [Payout], entered by the association: a document date, a reference (e.g. an invoice
+ * number) and a file. Every part is optional; [org.commonlink.service.PayoutProofService] deletes the row once none is
+ * left. Stored as-is: CommonLink never verifies it and never writes it on-chain.
  *
- * Only a [PayoutStatus.CONFIRMED] payout can carry a proof, and CONFIRMED is terminal (a confirmed payout can neither
- * be cancelled nor failed, see [org.commonlink.service.PayoutConfirmer]): a proof never outlives that status.
+ * A payout carries at most one proof (`payout_id` UNIQUE), **whatever its [PayoutStatus]**: since the post-sprint
+ * Lot 5 (2026-11-30) the issuance form attaches it to the payout it has just issued (PENDING), and the journal accepts
+ * it on PENDING, CONFIRMED, FAILED or CANCELLED payouts alike. The V103 migration comment (« only a CONFIRMED payout
+ * can carry one ») predates that decision and is left untouched (Flyway checksum): this KDoc supersedes it. Accounting
+ * exports still only take CONFIRMED payouts, so a proof is exported once its payout is executed.
+ *
+ * The proof follows its payout row: when [org.commonlink.service.PayoutConfirmer.discardNeverInitiated] deletes a
+ * PENDING payout Bridge never accepted, `ON DELETE CASCADE` (V103) deletes its proof in the database — Hibernate is
+ * not involved, the payout entity holds no relation to it.
  *
  * The four file fields ([fileName], [contentType], [content], [sizeBytes]) are all set or all null — enforced by the
  * `payout_proofs_file_all_or_nothing_check` constraint (V103) and by [attachFile] / [detachFile] / [hasFile].

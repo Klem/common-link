@@ -16,7 +16,6 @@ import org.commonlink.entity.PayoutProof
 import org.commonlink.entity.PayoutStatus
 import org.commonlink.entity.User
 import org.commonlink.entity.UserRole
-import org.commonlink.exception.ConflictException
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.PayoutProofErrorCode
 import org.commonlink.exception.PayoutProofException
@@ -338,16 +337,22 @@ class PayoutProofServiceTest {
         verify(exactly = 0) { payoutRepository.findByIdForUpdate(any()) }
     }
 
+    /** Post-sprint Lot 5: the issuance form attaches the proof to a PENDING payout; no status is refused. */
     @Test
-    fun `409 when the payout is not CONFIRMED`() {
-        for (status in listOf(PayoutStatus.PENDING, PayoutStatus.FAILED, PayoutStatus.CANCELLED)) {
+    fun `accepts a proof whatever the payout status`() {
+        for (status in PayoutStatus.entries) {
             val other = payout(status)
             every { payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, other.id, assocId) } returns other
             every { payoutRepository.findByIdForUpdate(other.id) } returns other
+            every { proofRepository.findByPayoutId(other.id) } returns null
 
-            assertThrows<ConflictException> { service.saveProof(campaignId, other.id, userId, null, "REF", null, false) }
+            val dto = service.saveProof(campaignId, other.id, userId, null, "REF-$status", pdf, false)
+
+            assertThat(dto.status).isEqualTo(status)
+            assertThat(dto.proof!!.reference).isEqualTo("REF-$status")
+            assertThat(dto.proof!!.hasFile).isTrue()
         }
-        verify(exactly = 0) { proofRepository.save(any()) }
+        verify(exactly = PayoutStatus.entries.size) { proofRepository.save(any()) }
     }
 
     // ── Read paths ──────────────────────────────────────────────────────────

@@ -29,9 +29,9 @@ import java.util.UUID
  * @param createdAt When the payout was created.
  * @param confirmedAt When the payout was confirmed; null if still PENDING.
  * @param onchainJobId UUID of the on-chain job enqueued on confirmation; null until confirmed.
- * @param proof Proof (« justificatif ») entered by the association, or null when there is none. Only a CONFIRMED
- *   payout can carry one; filled by list/get/proof endpoints, null on create/confirm/cancel (a payout that is not
- *   CONFIRMED yet cannot have one).
+ * @param proof Proof (« justificatif ») entered by the association, or null when there is none. Any payout can carry
+ *   one, whatever its status; filled by the list/get/proof endpoints only — create/confirm/cancel do not look it up
+ *   and return null (a created payout has none yet; the frontend re-reads the list after confirm and cancel).
  */
 data class PayoutDto(
     val id: UUID,

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useCampaignDonors } from '@/hooks/campaign/useCampaignDonors';
 import { downloadDonorsCsv } from '@/lib/api/donor-campaign';
 import { saveDownloadedFile } from '@/lib/api/accounting';
+import { useToastStore } from '@/stores/toastStore';
 import { DonorSort, SortDirection } from '@/types/donor-campaign';
 import type { DonationDto } from '@/types/donor-campaign';
 import type { CampaignDto } from '@/types/campaign';
@@ -236,6 +237,7 @@ export function CampaignDonorsTab({ campaign }: Props) {
   const totalPages = donorsPage?.totalPages ?? 0;
 
   const [isExporting, setIsExporting] = useState(false);
+  const addToast = useToastStore((s) => s.addToast);
 
   const isTopFirst = sort === DonorSort.AMOUNT && direction === SortDirection.DESC && page === 0;
   const topDonor = isTopFirst && donors.length > 0 ? donors[0].displayName : '—';
@@ -248,8 +250,8 @@ export function CampaignDonorsTab({ campaign }: Props) {
 
   /**
    * Downloads the server-built CSV of every donor of the campaign (all pages, no name search) in the current sort.
-   * Disabled while a download runs or when the campaign has no donor. A failed download only re-enables the button:
-   * the API interceptor toasts 409 / 429 / 5xx, other failures (404, network) show nothing.
+   * Disabled while a download runs or when the campaign has no donor. Any failed download (404, network, 409 / 429 /
+   * 5xx: the call is silent) toasts one translated error and re-enables the button.
    */
   async function handleExportCsv() {
     if (isExporting || avgAmount === null) return;
@@ -257,7 +259,7 @@ export function CampaignDonorsTab({ campaign }: Props) {
     try {
       saveDownloadedFile(await downloadDonorsCsv(campaign.id, sort, direction));
     } catch {
-      // Nothing to save; 409 / 429 / 5xx are toasted by the API interceptor.
+      addToast('error', 'donorsExportError');
     } finally {
       setIsExporting(false);
     }

@@ -19,6 +19,8 @@ vi.mock('@/lib/api/accounting', () => ({ saveDownloadedFile: vi.fn() }));
 import { useCampaignDonors } from '@/hooks/campaign/useCampaignDonors';
 import { downloadDonorsCsv } from '@/lib/api/donor-campaign';
 import { saveDownloadedFile } from '@/lib/api/accounting';
+import { useToastStore } from '@/stores/toastStore';
+import { AxiosError, type AxiosResponse } from 'axios';
 const mockUseDonors = useCampaignDonors as ReturnType<typeof vi.fn>;
 const mockDownload = downloadDonorsCsv as ReturnType<typeof vi.fn>;
 const mockSave = saveDownloadedFile as ReturnType<typeof vi.fn>;
@@ -273,14 +275,20 @@ describe('CampaignDonorsTab', () => {
     await waitFor(() => expect(button).toBeEnabled());
   });
 
-  it('re-enables the export after a failed download without saving anything', async () => {
-    mockDownload.mockRejectedValue(new Error('500'));
+  it.each([
+    ['a network error', new Error('Network Error')],
+    ['a 404', new AxiosError('not found', 'ERR', undefined, undefined, { status: 404, data: {} } as AxiosResponse)],
+    ['a 500', new AxiosError('server', 'ERR', undefined, undefined, { status: 500, data: {} } as AxiosResponse)],
+  ])('after %s: one translated error toast, export re-enabled, nothing saved', async (_, error) => {
+    useToastStore.setState({ toasts: [] });
+    mockDownload.mockRejectedValue(error);
     render(<CampaignDonorsTab campaign={campaign} />);
     const button = screen.getByRole('button', { name: 'exportCsv' });
 
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeEnabled());
     expect(mockSave).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toasts.map((t) => [t.type, t.messageKey])).toEqual([['error', 'donorsExportError']]);
   });
 
   it('renders pager when totalPages > 1', () => {

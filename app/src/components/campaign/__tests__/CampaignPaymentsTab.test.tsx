@@ -1171,18 +1171,34 @@ describe('CampaignPaymentsTab — proof column', () => {
   const mockSaveProof = savePaymentProof as ReturnType<typeof vi.fn>;
   const proof = { date: '2026-06-02', reference: 'FAC-2026-0187', fileName: 'facture.pdf', hasFile: true };
 
-  it('offers a proof button on executed payouts only (the server refuses the others with 409)', () => {
+  it('offers a proof button on every payout, whatever its status (post-sprint Lot 5)', () => {
     setupMocks();
     const payouts = [
       { ...samplePayout, id: 'done' },
       { ...inFlightPayout, id: 'in-flight' },
       { ...releasedPayout, id: 'released' },
+      { ...samplePayout, id: 'failed', status: 'FAILED' as const },
       { ...samplePayout, id: 'cancelled', status: 'CANCELLED' as const },
     ];
     render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
 
-    expect(screen.getAllByRole('button', { name: 'add' })).toHaveLength(1);
-    expect(document.querySelectorAll('.acx-clip')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'add' })).toHaveLength(5);
+    expect(document.querySelectorAll('.acx-clip')).toHaveLength(5);
+  });
+
+  it('saves a proof on a PENDING payout in flight', async () => {
+    setupMocks();
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    const pending = { ...inFlightPayout, id: 'in-flight' };
+    mockSaveProof.mockResolvedValue({ ...pending, proof });
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [pending], refetch })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'add' }));
+    fireEvent.change(screen.getByPlaceholderText('referencePlaceholder'), { target: { value: 'FAC-2026-0187' } });
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+
+    await waitFor(() => expect(refetch).toHaveBeenCalledWith(true));
+    expect(mockSaveProof).toHaveBeenCalledWith('camp-1', 'in-flight', { date: '', reference: 'FAC-2026-0187', file: null });
   });
 
   it('shows 📎 titled with the reference when a proof exists, « +📎 » otherwise', () => {

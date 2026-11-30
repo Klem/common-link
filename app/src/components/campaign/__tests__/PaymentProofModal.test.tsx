@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { AxiosError, type AxiosResponse } from 'axios';
-import { PaymentProofModal, proofFileErrorKey, type PaymentProofTarget } from '../PaymentProofModal';
+import {
+  PaymentProofModal, proofFileErrorKey, type PaymentProofDraft, type PaymentProofTarget,
+} from '../PaymentProofModal';
 import { useToastStore } from '@/stores/toastStore';
 import { PROOF_MAX_FILE_BYTES, PayoutProofErrorCode, type PayoutProofDto } from '@/types/payment';
 import fr from '../../../../messages/fr.json';
@@ -312,7 +314,8 @@ describe('PaymentProofModal — save', () => {
     [422, 'Justificatif refusé'],
     [413, 'Fichier trop lourd : 10 Mo maximum.'],
     [400, 'Date illisible'],
-    [409, 'Ce paiement n’est pas exécuté'],
+    // No status rule any more (post-sprint Lot 5): an unexpected 409 is a generic failure.
+    [409, 'Impossible d’enregistrer le justificatif.'],
     [404, 'Paiement introuvable'],
     [500, 'Impossible d’enregistrer le justificatif.'],
   ])('explains a %i refusal in the dialog and stays open', async (status, message) => {
@@ -325,5 +328,74 @@ describe('PaymentProofModal — save', () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+  });
+});
+
+// ── Local mode (issuance form, post-sprint Lot 5) ───────────────────────────
+
+describe('PaymentProofModal — local mode', () => {
+  function renderLocal(draft: PaymentProofDraft | null = null) {
+    const onClose = vi.fn();
+    const onApply = vi.fn();
+    render(
+      <NextIntlClientProvider locale="fr" messages={fr}>
+        <PaymentProofModal local={{ draft, onApply }} onClose={onClose} />
+      </NextIntlClientProvider>,
+    );
+    return { onClose, onApply };
+  }
+  const apply = () => fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
+
+  it('keeps the chosen proof in memory: trimmed values handed back, no API call, no toast', () => {
+    const { onApply, onClose } = renderLocal();
+    expect(screen.getByText('Le justificatif sera enregistré avec le paiement, juste après son émission.')).toBeDefined();
+    const file = fileOf('facture.pdf', 'application/pdf');
+
+    fireEvent.change(screen.getByLabelText(/Date du justificatif/), { target: { value: '2026-11-30' } });
+    fireEvent.change(screen.getByLabelText(/Référence/), { target: { value: '  FAC-9  ' } });
+    pickFile(file);
+    apply();
+
+    expect(onApply).toHaveBeenCalledWith({ date: '2026-11-30', reference: 'FAC-9', file });
+    expect(onClose).toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it('applies the same file checks as the server mode', () => {
+    const { onApply } = renderLocal();
+
+    pickFile(fileOf('notes.txt', 'text/plain'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Format non accepté');
+    pickFile(fileOf('scan.pdf', 'application/pdf', PROOF_MAX_FILE_BYTES + 1));
+    expect(screen.getByRole('alert')).toHaveTextContent('Fichier trop lourd');
+    expect(screen.getByLabelText(/Référence/)).toHaveAttribute('maxLength', '100');
+    apply();
+
+    expect(onApply).toHaveBeenCalledWith(null);
+  });
+
+  it('reopens on the chosen proof, its file shown as chosen without « Voir », and can drop it', () => {
+    const file = fileOf('facture.pdf', 'application/pdf');
+    const { onApply } = renderLocal({ date: '2026-11-30', reference: 'FAC-9', file });
+
+    expect(screen.getByDisplayValue('2026-11-30')).toBeDefined();
+    expect(screen.getByDisplayValue('FAC-9')).toBeDefined();
+    expect(screen.getByTestId('proof-file-line')).toHaveTextContent('facture.pdf');
+    expect(screen.queryByRole('button', { name: 'Voir' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le fichier choisi facture.pdf' }));
+    apply();
+
+    expect(onApply).toHaveBeenCalledWith({ date: '2026-11-30', reference: 'FAC-9', file: null });
+  });
+
+  it('every field emptied clears the proof', () => {
+    const { onApply } = renderLocal({ date: '', reference: 'FAC-9', file: null });
+
+    fireEvent.change(screen.getByLabelText(/Référence/), { target: { value: '   ' } });
+    apply();
+
+    expect(onApply).toHaveBeenCalledWith(null);
   });
 });

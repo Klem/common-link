@@ -4,8 +4,6 @@ import org.commonlink.dto.PayoutDto
 import org.commonlink.dto.PayoutProofDto
 import org.commonlink.dto.toDto
 import org.commonlink.entity.PayoutProof
-import org.commonlink.entity.PayoutStatus
-import org.commonlink.exception.ConflictException
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.PayoutProofErrorCode
 import org.commonlink.exception.PayoutProofException
@@ -34,13 +32,17 @@ import java.util.UUID
 class PayoutProofFile(val fileName: String, val contentType: String, val content: ByteArray)
 
 /**
- * Proof (« justificatif ») of an executed payout: a date, a reference and a file, all optional, entered by the
- * association that owns the payout's campaign. Stored as-is, never verified by CommonLink, never written on-chain.
+ * Proof (« justificatif ») of a payout: a date, a reference and a file, all optional, entered by the association that
+ * owns the payout's campaign. Stored as-is, never verified by CommonLink, never written on-chain.
  *
- * Rules mirrored by the frontend (rule 8): only a [PayoutStatus.CONFIRMED] payout can carry a proof; the reference is
- * trimmed and at most [REFERENCE_MAX_LENGTH] characters; the file is a PDF, JPEG or PNG of at most 10 MB whose bytes
- * match its declared type ([UploadedFileValidator]); removing the stored file and sending a new one are mutually
- * exclusive. The date is not constrained.
+ * A payout carries at most one proof, whatever its [org.commonlink.entity.PayoutStatus]: the issuance form attaches
+ * it right after issuing the payout (still PENDING, awaiting the bank authorisation), and the journal lets it be
+ * added or changed at any status. Accounting exports still only list CONFIRMED payouts, so a proof reaches an export
+ * once its payout is executed.
+ *
+ * Rules mirrored by the frontend (rule 8): the reference is trimmed and at most [REFERENCE_MAX_LENGTH] characters;
+ * the file is a PDF, JPEG or PNG of at most 10 MB whose bytes match its declared type ([UploadedFileValidator]);
+ * removing the stored file and sending a new one are mutually exclusive. The date is not constrained.
  *
  * Also the single place that attaches proofs to payout DTOs ([proofsByPayoutId], [proofOf]) without ever loading a
  * file.
@@ -91,7 +93,6 @@ class PayoutProofService(
      *   bytes do not match its declared type; [PayoutProofErrorCode.PROOF_REMOVE_AND_REPLACE_FILE] if [removeFile] comes
      *   with a new [file].
      * @throws NotFoundException if the payout does not exist in this campaign of the user's association.
-     * @throws ConflictException if the payout is not CONFIRMED.
      */
     @Transactional
     fun saveProof(
@@ -120,11 +121,9 @@ class PayoutProofService(
         val associationId = resolveAssociationId(userId)
         payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, payoutId, associationId)
             ?: throw NotFoundException("Payout not found: $payoutId")
+        // Any status: a proof can be attached from the issuance of the payout on (PENDING) — Lot 5 of the post-sprint.
         val payout = payoutRepository.findByIdForUpdate(payoutId)
             ?: throw NotFoundException("Payout not found: $payoutId")
-        if (payout.status != PayoutStatus.CONFIRMED) {
-            throw ConflictException("Payout $payoutId is ${payout.status}: only a CONFIRMED payout can carry a proof")
-        }
 
         val existing = proofRepository.findByPayoutId(payoutId)
         val hadFile = existing?.hasFile == true

@@ -648,7 +648,7 @@ A customizable, publicly visible page for each association. Showcases campaigns,
 `functional` `business`
 
 ### Payment proof (Justificatif)
-Optional supporting document attached by the association to an executed campaign payment: a document date, a reference (e.g. an invoice number) and a file (PDF, JPG or PNG, 10 MB max). Every field is optional and CommonLink does not verify its content. Editable from the "Données" tab of the Comptabilité page and from the campaign's payment journal; an export can bundle the files in a .zip, named by reference.
+Optional supporting document attached by the association to a campaign payment: a document date, a reference (e.g. an invoice number) and a file (PDF, JPG or PNG, 10 MB max). Every field is optional and CommonLink does not verify its content. One proof per payment, accepted whatever the payment status (pending, executed, failed, cancelled). It can be chosen in the issuance form before the payment is issued (kept in the form, sent right after the payment is issued, still pending, and before the redirection to the bank; if that upload fails the payment still goes on and the association is told to add the proof from the journal), and edited from the campaign's payment journal (every status) and from the "Données" tab of the Comptabilité page. Accounting exports only contain executed payments, so a proof is exported once its payment is executed; an export can bundle the files in a .zip, named by reference.
 `functional` `business`
 
 ---

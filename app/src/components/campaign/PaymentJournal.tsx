@@ -20,7 +20,6 @@ import { parisToday } from '@/lib/accountingChart';
 import { formatOperationDay } from '@/lib/accountingFormat';
 import {
   PayoutAction,
-  PayoutStatus,
   PayoutUiState,
   canCancelPayout,
   payoutAction,
@@ -58,8 +57,8 @@ const DAY_MS = 86_400_000;
 const COLUMN_KEYS = ['date', 'payee', 'type', 'amount', 'status', 'proof', 'action'] as const;
 
 /**
- * Proof dialog target of an executed payout: context line in the journal's own formatting (fr-FR amounts) and the
- * Europe/Paris day of its execution.
+ * Proof dialog target of a payout (any status): context line in the journal's own formatting (fr-FR amounts) and the
+ * Europe/Paris day of its execution (of its creation while it is not executed).
  */
 function proofTarget(payout: PayoutDto): PaymentProofTarget {
   return {
@@ -100,7 +99,7 @@ type SortDir = 'asc' | 'desc';
  * statement, and it would be a lie over a twenty-row window. Paging happens at the very end, on
  * rows already searched, filtered and sorted.
  *
- * Executed (CONFIRMED) payouts carry a proof button (📎 / « +📎 ») opening the shared
+ * Every payout, whatever its status, carries a proof button (📎 / « +📎 ») opening the shared
  * {@link PaymentProofModal}; `onProofSaved` lets the caller refresh the list after a save.
  *
  * « ⬇ Exporter cette campagne » opens the accounting export window ({@link CampaignExportModal}) preset on this
@@ -112,7 +111,7 @@ export function PaymentJournal({
   typeLabel, onRetry, onCancel, onOpen, onProofSaved,
 }: Props) {
   const t = useTranslations('dashboard.campaigns.payments');
-  /** Executed payout whose proof dialog is open, null when closed. */
+  /** Payout whose proof dialog is open, null when closed. */
   const [proofPayout, setProofPayout] = useState<PaymentProofTarget | null>(null);
   /** Whether the accounting export window is open (mounted only then: no accounting request on a mere visit). */
   const [exportOpen, setExportOpen] = useState(false);
@@ -527,13 +526,11 @@ export function PaymentJournal({
                         )}
                       </td>
                       {/*
-                        Proof of an executed payout only (the server answers 409 otherwise). Stops the
-                        click from reaching the row, like the action cell.
+                        Proof of the payout, whatever its status (it can be attached from the issuance on).
+                        Stops the click from reaching the row, like the action cell.
                       */}
                       <td onClick={(e) => e.stopPropagation()}>
-                        {p.status === PayoutStatus.CONFIRMED && (
-                          <PaymentProofButton proof={p.proof} onClick={() => setProofPayout(proofTarget(p))} />
-                        )}
+                        <PaymentProofButton proof={p.proof} onClick={() => setProofPayout(proofTarget(p))} />
                       </td>
                       {/*
                         Stops the click from reaching the row: opening the detail panel and firing a

@@ -7,7 +7,9 @@ import { usePayees } from '@/hooks/payee/usePayees';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { fmtEur } from '@/components/campaign/payoutDisplay';
 import { useToastStore } from '@/stores/toastStore';
-import { getBlockingReasons } from '@/lib/api/payment';
+import { getBlockingReasons, savePaymentProof } from '@/lib/api/payment';
+import { PaymentProofModal, type PaymentProofDraft } from '@/components/campaign/PaymentProofModal';
+import { formatOperationDay } from '@/lib/accountingFormat';
 import {
   PayoutKind,
   PayoutBlockingReason,
@@ -38,7 +40,10 @@ interface Props {
   funds?: CampaignFunds | null;
   /** True while the funds are read for the first time. */
   fundsLoading?: boolean;
-  /** Re-reads the funds after a payment or a `FUNDS_NOT_AVAILABLE` refusal. */
+  /**
+   * Re-reads the funds after a payment or a `FUNDS_NOT_AVAILABLE` refusal. After a payment it is called once the
+   * chosen proof was sent, so a caller re-reading the journal there also gets the proof.
+   */
   onFundsChanged?: () => void;
 }
 
@@ -72,6 +77,13 @@ function kindFromTypeCode(code: string) {
  * can fund a payment": the amount usable is shown under the amount, a larger amount is flagged and
  * cannot be sent, and nothing usable at all is explained at the top. A `409 FUNDS_NOT_AVAILABLE`
  * (funds changed meanwhile) is explained with the figures of the refusal, without the generic toast.
+ *
+ * A proof (« justificatif »: file, date, reference, all optional) can be chosen before issuing, under the free-text
+ * « Justificatif » field: the shared {@link PaymentProofModal} in local mode keeps it in this form (same client checks,
+ * nothing sent), shown as a summary with « Modifier » / « Retirer ». Once the payout is issued it is sent with
+ * `PUT …/proof` (accepted whatever the payout status), before the redirection to the bank. A refused proof never stops
+ * the payment: the association is told to add it from the journal — in a one-action notice before the redirection
+ * (a toast would not survive leaving the page), or in a toast when the page stays.
  */
 export function IssuePaymentForm({
   campaignId, submit, isSaving, paymentsDisabled, funds = null, fundsLoading = false, onFundsChanged,
@@ -89,6 +101,11 @@ export function IssuePaymentForm({
   const [amount, setAmount] = useState('');
   const [label, setLabel] = useState('');
   const [showConfirm, setShowConfirm] = useState(false);
+  /** Proof chosen for the payment being written, sent once it is issued; null when none. */
+  const [proof, setProof] = useState<PaymentProofDraft | null>(null);
+  const [proofModalOpen, setProofModalOpen] = useState(false);
+  /** Bank authorisation URL held back while the « proof not saved » notice is shown; null otherwise. */
+  const [redirectAfterNotice, setRedirectAfterNotice] = useState<string | null>(null);
 
   const isCustomType = typeCodeRaw === 'custom';
   const effectiveTypeCode = isCustomType ? customTypeCode.trim() : typeCodeRaw;
@@ -201,8 +218,33 @@ export function IssuePaymentForm({
     router.push(ROUTES.ASSOCIATION_PAYEES);
   }
 
+  /** Sends the association to its bank to authorise the transfer (Bridge checkout). */
+  function goToBank(url: string) {
+    addToast('success', 'paymentAwaitingBank');
+    window.location.href = url;
+  }
+
+  /**
+   * Stores the proof chosen in the form on the payout just issued.
+   *
+   * @return true when stored, false when refused or unreachable (the payment goes on regardless).
+   */
+  async function sendProof(payoutId: string, chosen: PaymentProofDraft): Promise<boolean> {
+    try {
+      await savePaymentProof(campaignId, payoutId, chosen);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Issues the payment (create + confirm), then stores the chosen proof, then redirects to the bank — or, when the
+   * page stays, reports the outcome. A proof that could not be stored never undoes nor blocks the payment.
+   */
   async function handleConfirm() {
     setShowConfirm(false);
+    const chosenProof = proof;
     try {
       const initiated = await submit({
         payeeId, payeeIbanId, amount: amountNum,
@@ -211,16 +253,20 @@ export function IssuePaymentForm({
         label: label.trim(),
       });
       setPayeeId(''); setPayeeIbanId(''); setTypeCodeRaw('');
-      setCustomTypeCode(''); setAmount(''); setLabel('');
+      setCustomTypeCode(''); setAmount(''); setLabel(''); setProof(null);
+
+      const proofSaved = chosenProof ? await sendProof(initiated.id, chosenProof) : null;
 
       // The association is the debtor: nothing moves until it authorises the transfer with its own
       // bank. Send it straight there rather than reporting a payment that has not happened.
       if (needsBankAuthorisation(initiated) && initiated.bridgeCheckoutUrl) {
-        addToast('success', 'paymentAwaitingBank');
-        window.location.href = initiated.bridgeCheckoutUrl;
+        // A toast would be lost with the page: the refusal is shown first, and acknowledging it redirects.
+        if (proofSaved === false) setRedirectAfterNotice(initiated.bridgeCheckoutUrl);
+        else goToBank(initiated.bridgeCheckoutUrl);
         return;
       }
       addToast('success', isPayoutInFlight(initiated) ? 'paymentSubmitted' : 'paymentSuccess');
+      if (proofSaved === false) addToast('warning', 'paymentProofNotSaved');
       onFundsChanged?.();
     } catch (error) {
       const refusal = fundsNotAvailableBody(error);
@@ -379,6 +425,29 @@ export function IssuePaymentForm({
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
+          {proof ? (
+            <div className="acx-file-line" data-testid="issue-proof-summary">
+              📎 {[
+                proof.file?.name,
+                proof.date ? formatOperationDay(proof.date, 'fr-FR') : null,
+                proof.reference || null,
+              ].filter(Boolean).join(' · ')}{' '}
+              <button type="button" className="btn btn-ghost" onClick={() => setProofModalOpen(true)}>
+                {t('form.proofEdit')}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setProof(null)}>
+                {t('form.proofRemove')}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="cm-btn cm-btn-ghost cm-btn-sm mt-6"
+              onClick={() => setProofModalOpen(true)}
+            >
+              {t('form.proofAdd')}
+            </button>
+          )}
         </div>
 
         {/* Payment method (SEPA only) */}
@@ -427,6 +496,25 @@ export function IssuePaymentForm({
         confirmLabel={t('confirm.submit')}
         onConfirm={handleConfirm}
         onCancel={() => setShowConfirm(false)}
+      />
+
+      {proofModalOpen && (
+        <PaymentProofModal
+          local={{ draft: proof, onApply: setProof }}
+          onClose={() => setProofModalOpen(false)}
+        />
+      )}
+
+      {/* The payment is issued: every way out of this notice goes on to the bank. */}
+      <ConfirmDialog
+        isOpen={redirectAfterNotice !== null}
+        variant="default"
+        hideCancel
+        title={t('proofNotSaved.title')}
+        message={t('proofNotSaved.message')}
+        confirmLabel={t('proofNotSaved.continue')}
+        onConfirm={() => { if (redirectAfterNotice) goToBank(redirectAfterNotice); }}
+        onCancel={() => { if (redirectAfterNotice) goToBank(redirectAfterNotice); }}
       />
     </>
   );

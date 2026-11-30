@@ -29,7 +29,8 @@ export const listDonors = (
 /**
  * Downloads the CSV of every donor of a campaign (all pages, no name search), sorted like the list by
  * [sort]/[direction]. The server builds the file (UTF-8 with BOM, `;` separator, « Anonyme » masking) and names it in
- * `Content-Disposition`; `donateurs.csv` is used when that header carries no name.
+ * `Content-Disposition`; `donateurs.csv` is used when that header carries no name. Silent (no global 409 / 429 /
+ * 5xx toast): the caller reports every failure itself, network errors and 404 included, with a single message.
  * Calls `GET /api/campaigns/{campaignId}/donors/export`.
  */
 export async function downloadDonorsCsv(
@@ -40,6 +41,7 @@ export async function downloadDonorsCsv(
   const response = await api.get<Blob>(`${base(campaignId)}/donors/export`, {
     params: { sort, direction },
     responseType: 'blob',
+    silentErrors: true,
   });
   const disposition = String(response.headers?.['content-disposition'] ?? '');
   return { blob: response.data, fileName: fileNameFromDisposition(disposition) ?? 'donateurs.csv' };

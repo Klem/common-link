@@ -12,7 +12,7 @@ export interface PaymentProofButtonProps {
 }
 
 /**
- * Proof (« justificatif ») cell button of an executed payout (mock-up `rowHtml`): 📎 when a proof exists, titled with
+ * Proof (« justificatif ») cell button of a payout, whatever its status (mock-up `rowHtml`): 📎 when a proof exists, titled with
  * its reference (or file name); otherwise a discreet « +📎 » that only shows on row hover or focus — a proof is
  * optional and never pushed forward. Shared by the Données tab of the accounting page and the payments journal.
  */

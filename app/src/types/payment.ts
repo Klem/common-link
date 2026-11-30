@@ -134,13 +134,14 @@ export interface PayoutDto {
    * than inventing a reference: a payout that never reached a bank has none to show.
    */
   bridgePaymentTransactionId: string | null;
-  /** Proof (« justificatif ») of a CONFIRMED payout; null when none. */
+  /** Proof (« justificatif ») of the payout, whatever its status; null when none. */
   proof: PayoutProofDto | null;
 }
 
 /**
- * Proof (« justificatif ») attached to a CONFIRMED payout (`PUT …/payments/{id}/proof`, accounting-export EXP-2).
- * Every part is optional: a proof may carry only a date, only a reference, or only a file.
+ * Proof (« justificatif ») attached to a payout (`PUT …/payments/{id}/proof`, accounting-export EXP-2), whatever its
+ * status since the post-sprint Lot 5 (it can be chosen in the issuance form). Every part is optional: a proof may
+ * carry only a date, only a reference, or only a file.
  */
 export interface PayoutProofDto {
   /** Date printed on the proof (ISO `yyyy-MM-dd`), null when not given. */

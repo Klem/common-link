@@ -434,14 +434,6 @@ class PayoutControllerTest {
     }
 
     @Test
-    fun `PUT proof - 409 when the payout is not CONFIRMED`() {
-        every { payoutProofService.saveProof(any(), any(), any(), any(), any(), any(), any()) } throws ConflictException("PENDING")
-
-        mockMvc.perform(putProof().param("reference", "FAC-1").with(user(assocId.toString()).roles("ASSOCIATION")))
-            .andExpect(status().isConflict)
-    }
-
-    @Test
     fun `GET proof file - streams the file as a UTF-8 attachment`() {
         val bytes = "%PDF-1.4 test".toByteArray()
         every { payoutProofService.downloadFile(campaignId, payoutId, assocId) } returns

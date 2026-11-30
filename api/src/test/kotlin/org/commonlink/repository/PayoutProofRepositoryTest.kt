@@ -2,6 +2,7 @@ package org.commonlink.repository
 
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.PayoutStatus
+import org.commonlink.service.PayoutConfirmer
 import org.commonlink.service.PayoutProofService
 import org.commonlink.service.PayoutService
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -32,6 +33,7 @@ class PayoutProofRepositoryTest : RealPostgresTest() {
 
     @Autowired private lateinit var proofService: PayoutProofService
     @Autowired private lateinit var payoutService: PayoutService
+    @Autowired private lateinit var payoutConfirmer: PayoutConfirmer
     @Autowired private lateinit var proofRepository: PayoutProofRepository
     @Autowired private lateinit var userRepository: UserRepository
     @Autowired private lateinit var profileRepository: AssociationProfileRepository
@@ -119,6 +121,43 @@ class PayoutProofRepositoryTest : RealPostgresTest() {
         assertThrows<DataIntegrityViolationException> {
             jdbcTemplate.update(insert, UUID.randomUUID(), payoutId, null, null, null, null, userId)
         }
+    }
+
+    /** Post-sprint Lot 5: a proof is stored on a payout of any status, and listed with it. */
+    @Test
+    fun `a proof is stored and listed on PENDING, FAILED and CANCELLED payouts`() {
+        for (status in listOf(PayoutStatus.PENDING, PayoutStatus.FAILED, PayoutStatus.CANCELLED)) {
+            val (userId, campaignId, payoutId) = seed(status)
+            val file = MockMultipartFile("file", "facture.pdf", "application/pdf", pdfBytes)
+
+            val saved = proofService.saveProof(campaignId, payoutId, userId, LocalDate.of(2026, 11, 30), "FAC-$status", file, false)
+            assertEquals(status, saved.status)
+            assertTrue(saved.proof!!.hasFile)
+
+            val listed = transactionTemplate.execute {
+                payoutService.list(campaignId, userId, PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt"))).content.single()
+            }!!
+            assertEquals("FAC-$status", listed.proof!!.reference)
+            assertArrayEquals(pdfBytes, proofService.downloadFile(campaignId, payoutId, userId).content)
+        }
+    }
+
+    /**
+     * A PENDING payout Bridge never accepted is discarded ([PayoutConfirmer.discardNeverInitiated]) — now that the
+     * issuance form attaches a proof to it first, the discard must still succeed and leave no orphan proof.
+     */
+    @Test
+    fun `discarding a never-initiated PENDING payout deletes its proof`() {
+        val (userId, campaignId, payoutId) = seed(PayoutStatus.PENDING)
+        val file = MockMultipartFile("file", "facture.pdf", "application/pdf", pdfBytes)
+        proofService.saveProof(campaignId, payoutId, userId, null, "FAC-DISCARD", file, false)
+
+        payoutConfirmer.discardNeverInitiated(payoutId)
+
+        assertEquals(0L, jdbcTemplate.queryForObject("SELECT count(*) FROM payouts WHERE id = ?", Long::class.java, payoutId))
+        assertEquals(0L, jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM payout_proofs WHERE payout_id = ?", Long::class.java, payoutId,
+        ))
     }
 
     @Test

@@ -16,6 +16,11 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   /** Visual variant: default = primary, danger = coral/red. */
   variant?: 'default' | 'danger';
+  /**
+   * Hides the cancel button: a notice with one way forward (Escape, the backdrop and the close button still call
+   * {@link onCancel}, which the caller then points at the same action).
+   */
+  hideCancel?: boolean;
   /** Called when the user confirms the action. */
   onConfirm: () => void;
   /** Called when the user cancels or dismisses the dialog. */
@@ -35,6 +40,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   variant = 'danger',
+  hideCancel = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -72,9 +78,11 @@ export function ConfirmDialog({
           <p className="text-sm text-text-2">{message}</p>
         </div>
         <div className="modal-footer">
-          <button onClick={onCancel} className="btn btn-ghost btn-sm">
-            {cancelLabel ?? t('cancel')}
-          </button>
+          {!hideCancel && (
+            <button onClick={onCancel} className="btn btn-ghost btn-sm">
+              {cancelLabel ?? t('cancel')}
+            </button>
+          )}
           <button onClick={onConfirm} className={confirmBtnClass}>
             {confirmLabel ?? t('confirm')}
           </button>

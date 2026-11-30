@@ -179,7 +179,7 @@ class PayoutController(
         )
 
     /**
-     * Creates, replaces or deletes the proof (« justificatif ») of a CONFIRMED payout — PUT semantics, see
+     * Creates, replaces or deletes the proof (« justificatif ») of a payout, whatever its status — PUT semantics, see
      * [PayoutProofService.saveProof]: date and reference are overwritten, a new file replaces the stored one, no file
      * keeps it unless [removeFile] drops it (« Retirer le fichier »), and the proof is deleted when nothing is left.
      *
@@ -196,7 +196,8 @@ class PayoutController(
     @PutMapping("/{payoutId}/proof", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     @Operation(
         summary = "Save a payout proof",
-        description = "Creates, replaces or deletes the proof of a CONFIRMED payout: date and reference are " +
+        description = "Creates, replaces or deletes the proof of a payout, whatever its status (PENDING included, " +
+            "so the issuance form can attach it right after issuing the payout): date and reference are " +
             "overwritten (absent or blank clears them), a new file replaces the stored one, no file keeps it, " +
             "removeFile=true drops it (never together with a new file). When date, reference and file are all empty " +
             "the proof is deleted. Stored as-is, not verified by CommonLink.",
@@ -208,7 +209,6 @@ class PayoutController(
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
         ApiResponse(responseCode = "404", description = "Payout not found", content = [Content()]),
-        ApiResponse(responseCode = "409", description = "Payout is not CONFIRMED", content = [Content()]),
         ApiResponse(responseCode = "413", description = "Request larger than the multipart limit", content = [Content()]),
         ApiResponse(responseCode = "422", description = "code PROOF_REFERENCE_TOO_LONG: reference longer than 100 " +
             "characters; code PROOF_FILE_REJECTED: file not a PDF / JPEG / PNG, larger than 10 MB, or whose bytes do " +

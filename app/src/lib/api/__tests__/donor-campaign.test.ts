@@ -22,6 +22,8 @@ describe('downloadDonorsCsv', () => {
     expect(mockGet).toHaveBeenCalledWith('/api/campaigns/camp-1/donors/export', {
       params: { sort: 'name', direction: 'asc' },
       responseType: 'blob',
+      // Silent: the Donors tab reports every failure itself (no double toast on 5xx).
+      silentErrors: true,
     });
     expect(file).toEqual({ blob, fileName: 'donateurs-école.csv' });
   });
@@ -34,6 +36,7 @@ describe('downloadDonorsCsv', () => {
     expect(mockGet).toHaveBeenCalledWith('/api/campaigns/camp-1/donors/export', {
       params: { sort: 'amount', direction: 'desc' },
       responseType: 'blob',
+      silentErrors: true,
     });
     expect(file.fileName).toBe('donateurs.csv');
   });

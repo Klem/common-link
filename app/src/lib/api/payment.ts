@@ -80,13 +80,13 @@ export interface PaymentProofInput {
 }
 
 /**
- * Creates, replaces or deletes the proof (« justificatif ») of a CONFIRMED payout, PUT semantics: date and
+ * Creates, replaces or deletes the proof (« justificatif ») of a payout, whatever its status, PUT semantics: date and
  * reference are always overwritten (absent clears them), a new file replaces the stored one, no file keeps it unless
  * `removeFile` drops it, and the proof is deleted when nothing is left. `removeFile=true` is sent only when set.
  * Client-side checks (type, 10 MB, reference length, no removal with a new file) are the caller's; the backend
  * re-validates: 422 (reference too long, file type / size / bytes, removal with a new file), 413 (request over the
- * multipart limit), 400 (unreadable date), 409 (payout not CONFIRMED), 404. Silent (no global 409 / 5xx toast): the
- * proof dialog explains every refusal itself.
+ * multipart limit), 400 (unreadable date), 404. Silent (no global 409 / 5xx toast): the proof dialog explains every
+ * refusal itself, and the issuance form reports a proof it could not store after issuing the payment.
  * Calls `PUT /api/campaigns/{campaignId}/payments/{payoutId}/proof` as multipart form data.
  *
  * @return the payout with its `proof` (null once deleted).
