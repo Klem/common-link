@@ -2,6 +2,7 @@ package org.commonlink.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import io.swagger.v3.oas.annotations.media.Schema
+import org.commonlink.entity.AccountingCategory
 import org.commonlink.entity.AccountingOperationKind
 import org.commonlink.repository.AccountingExportSummary
 import org.commonlink.service.accounting.AccountingChartBar
@@ -169,3 +170,21 @@ fun AccountingEntries.toDto() = AccountingEntriesDto(
 
 /** Maps a chart bar to its DTO. */
 fun AccountingChartBar.toDto() = AccountingChartBarDto(start, inAmount, outAmount)
+
+/** One account of the reference table of accounting categories, for the budget editor's suggestions. */
+@Schema(description = "Account of the reference table of accounting categories (PCG / ANC 2018-06)")
+data class AccountingCategoryDto(
+    @field:Schema(description = "Account number", example = "606")
+    val code: String,
+    @field:Schema(description = "Label of the account in the official text", example = "Achats non stockés de matière et fournitures")
+    val officialLabel: String,
+    @field:Schema(
+        description = "Plain category: the category label when set, else the official label (same rule as the " +
+            "« Catégorie » of the accounting page and exports)",
+        example = "Matières / fournitures",
+    )
+    val category: String,
+)
+
+/** Maps an account of the reference table to its DTO; the category falls back to the official label. */
+fun AccountingCategory.toDto() = AccountingCategoryDto(code, officialLabel, categoryLabel ?: officialLabel)

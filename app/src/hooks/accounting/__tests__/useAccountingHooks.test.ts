@@ -4,16 +4,26 @@ import { useAccountingSummary } from '../useAccountingSummary';
 import { useAccountingChart } from '../useAccountingChart';
 import { useExportProfiles } from '../useExportProfiles';
 import { useExportHistory } from '../useExportHistory';
+import { useAccountingCategories } from '../useAccountingCategories';
 import { ChartScale } from '@/types/accounting';
 
 vi.mock('@/lib/api/accounting', () => ({
   getAccountingSummary: vi.fn(),
   getAccountingChart: vi.fn(),
+  getAccountingCategories: vi.fn(),
   listExportProfiles: vi.fn(),
   listExports: vi.fn(),
 }));
 
-import { getAccountingChart, getAccountingSummary, listExportProfiles, listExports } from '@/lib/api/accounting';
+import {
+  getAccountingCategories,
+  getAccountingChart,
+  getAccountingSummary,
+  listExportProfiles,
+  listExports,
+} from '@/lib/api/accounting';
+
+const mockCategories = getAccountingCategories as ReturnType<typeof vi.fn>;
 
 const mockSummary = getAccountingSummary as ReturnType<typeof vi.fn>;
 const mockChart = getAccountingChart as ReturnType<typeof vi.fn>;
@@ -56,6 +66,27 @@ describe('accounting read hooks', () => {
     await act(() => result.current.refetch());
     expect(result.current.data?.newCount).toBe(0);
     expect(mockSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it('useAccountingCategories loads the reference table once', async () => {
+    const categories = [{ code: '7541', officialLabel: 'Dons manuels', category: 'Dons' }];
+    mockCategories.mockResolvedValueOnce(categories);
+
+    const { result, rerender } = renderHook(() => useAccountingCategories());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toEqual(categories);
+
+    rerender();
+    expect(mockCategories).toHaveBeenCalledTimes(1);
+  });
+
+  it('useAccountingCategories exposes the error key when the load fails', async () => {
+    mockCategories.mockRejectedValueOnce(new Error('boom'));
+
+    const { result } = renderHook(() => useAccountingCategories());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toBeNull();
+    expect(result.current.error).toBe('common.errors.serverError');
   });
 
   it('useAccountingSummary exposes an i18n error key on failure', async () => {

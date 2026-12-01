@@ -187,6 +187,19 @@ export interface AccountingExportRefDto {
 }
 
 /**
+ * `GET /categories`: one account of the hand-maintained reference table of accounting categories (PCG / ANC 2018-06),
+ * offered as a suggestion when a section is added to a campaign budget.
+ */
+export interface AccountingCategoryDto {
+  /** Account number, e.g. `606`, `7541`. */
+  code: string;
+  /** Label of the account in the official text. */
+  officialLabel: string;
+  /** Plain category: the category label when set, else the official label (« Catégorie » of the accounting page). */
+  category: string;
+}
+
+/**
  * `GET /summary`. Page states: `empty` (totalCount 0), `first` (hasExports false), `new` (newCount > 0),
  * `uptodate` (newCount 0).
  */

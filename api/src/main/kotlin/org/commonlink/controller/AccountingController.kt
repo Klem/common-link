@@ -2,15 +2,18 @@ package org.commonlink.controller
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.ArraySchema
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.commonlink.dto.AccountingCategoryDto
 import org.commonlink.dto.AccountingChartDto
 import org.commonlink.dto.AccountingEntriesDto
 import org.commonlink.dto.AccountingSummaryDto
 import org.commonlink.dto.toDto
+import org.commonlink.service.accounting.AccountingCategoryResolver
 import org.commonlink.service.accounting.AccountingChartScale
 import org.commonlink.service.accounting.AccountingDirectionFilter
 import org.commonlink.service.accounting.AccountingEntriesQuery
@@ -31,9 +34,10 @@ import java.util.UUID
 
 /**
  * Read side of the accounting page (« Comptabilité ») of the authenticated association: summary, operations table and
- * chart (accounting-export sprint, EXP-3). `ROLE_ASSOCIATION` only, enforced by the `/api/association` path matcher
- * in [org.commonlink.security.SecurityConfig]; every read is scoped to the caller's association, and a campaign of
- * another association answers 404.
+ * chart (accounting-export sprint, EXP-3), plus the reference table of accounting categories suggested by the budget
+ * editor. `ROLE_ASSOCIATION` only, enforced by the `/api/association` path matcher in
+ * [org.commonlink.security.SecurityConfig]; every read is scoped to the caller's association (a campaign of another
+ * association answers 404), except `/categories`, which is the same for every association.
  *
  * Parameter errors follow the project convention: an unparseable value (unknown enum, malformed date or UUID) → 400;
  * the sort and paging parameters (`sort`, `direction`, `offset`, `limit`) follow the rule of every sorted list
@@ -43,9 +47,10 @@ import java.util.UUID
  */
 @RestController
 @RequestMapping("/api/association/accounting")
-@Tag(name = "Association · Accounting", description = "Accounting page: operations, summary, chart and custom export formats")
+@Tag(name = "Association · Accounting", description = "Accounting page: operations, summary, chart, custom export formats and accounting categories")
 class AccountingController(
     private val accountingService: AccountingOperationService,
+    private val categoryResolver: AccountingCategoryResolver,
 ) {
 
     /** Header of the accounting page; see [AccountingOperationService.summary]. */
@@ -183,6 +188,27 @@ class AccountingController(
         val bars = accountingService.chart(userId(principal), campaignId, AccountingChartScale.fromParam(scale), from, to)
         return ResponseEntity.ok(AccountingChartDto(bars.map { it.toDto() }))
     }
+
+    /**
+     * Accounts of the reference table of accounting categories, offered as suggestions when the association adds a
+     * section to a campaign budget; see [AccountingCategoryResolver.categories]. The same for every association.
+     */
+    @GetMapping("/categories")
+    @Operation(
+        summary = "Accounting categories",
+        description = "Every account of the hand-maintained reference table (PCG and ANC 2018-06), sorted by code, " +
+            "with its official label and its plain category (category label, else official label).",
+    )
+    @ApiResponses(
+        ApiResponse(
+            responseCode = "200", description = "Accounts",
+            content = [Content(array = ArraySchema(schema = Schema(implementation = AccountingCategoryDto::class)))],
+        ),
+        ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association account", content = [Content()]),
+    )
+    fun categories(): ResponseEntity<List<AccountingCategoryDto>> =
+        ResponseEntity.ok(categoryResolver.categories().map { it.toDto() })
 
     /** The caller's User id (`principal.username`); the service resolves the association profile from it. */
     private fun userId(principal: UserDetails): UUID = UUID.fromString(principal.username)

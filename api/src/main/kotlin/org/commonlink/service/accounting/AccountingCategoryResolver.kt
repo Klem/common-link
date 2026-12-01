@@ -3,6 +3,7 @@ package org.commonlink.service.accounting
 import org.commonlink.entity.AccountingCategory
 import org.commonlink.repository.AccountingCategoryRepository
 import org.commonlink.service.BudgetSectionMatcher
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -61,4 +62,11 @@ class AccountingCategoryResolver(private val repository: AccountingCategoryRepos
     /** Loads the whole reference table once; resolve every operation of an export against the result. */
     @Transactional(readOnly = true)
     fun snapshot(): AccountingCategoryTable = AccountingCategoryTable(repository.findAll())
+
+    /**
+     * Every account of the reference table, sorted by code as text (a parent account precedes its
+     * sub-accounts: `60`, `601`, …, `61`). Feeds the account suggestions of the budget editor.
+     */
+    @Transactional(readOnly = true)
+    fun categories(): List<AccountingCategory> = repository.findAll(Sort.by(AccountingCategory::code.name))
 }

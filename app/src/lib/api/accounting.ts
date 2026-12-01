@@ -2,6 +2,7 @@ import axios, { type AxiosResponse } from 'axios';
 import api from '@/lib/api';
 import { fileNameFromDisposition } from '@/lib/api/association-documents';
 import type {
+  AccountingCategoryDto,
   AccountingChartDto,
   AccountingChartQuery,
   AccountingEntriesDto,
@@ -124,6 +125,14 @@ export function saveDownloadedFile(file: DownloadedFile): void {
  */
 export const getAccountingSummary = (): Promise<AccountingSummaryDto> =>
   api.get<AccountingSummaryDto>(`${BASE}/summary`).then((r) => r.data);
+
+/**
+ * Every account of the reference table of accounting categories, sorted by code (a parent account precedes its
+ * sub-accounts). Feeds the account suggestions of the campaign budget editor.
+ * Calls `GET /api/association/accounting/categories`.
+ */
+export const getAccountingCategories = (): Promise<AccountingCategoryDto[]> =>
+  api.get<AccountingCategoryDto[]>(`${BASE}/categories`).then((r) => r.data);
 
 /**
  * One page of the operations table, filtered (campaign, period, type, search) and sorted on the whole set

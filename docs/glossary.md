@@ -96,7 +96,7 @@ The detailed financial plan of a campaign, structured in the French accounting f
 `functional` `business`
 
 ### Budget prévisionnel
-The forward-looking accounting plan for a campaign, split into two sides: **Charges** (expenses) and **Produits** (income/revenue). Stored as ordered sections with line items, each carrying a label and an estimated amount. The full structure is bulk-replaced on each save (no partial update). Exposed via `PUT /api/association/campaigns/{id}/budget`.
+The forward-looking accounting plan for a campaign, split into two sides: **Charges** (expenses) and **Produits** (income/revenue). Stored as ordered sections with line items, each carrying a label and an estimated amount. The full structure is bulk-replaced on each save (no partial update). Exposed via `PUT /api/association/campaigns/{id}/budget`. When a section is added, its name field suggests the accounts of the reference table of accounting categories (`GET /api/association/accounting/categories`): class 6 in Charges, class 7 in Produits; picking one fills the code and the plain category, and a code typed by hand is still accepted.
 `functional` `technical`
 
 ### BudgetSide

@@ -10,6 +10,19 @@ vi.mock('next-intl', () => ({
 }));
 
 vi.mock('@/hooks/campaign/useBudget');
+vi.mock('@/hooks/accounting/useAccountingCategories', () => ({
+  useAccountingCategories: () => ({
+    data: [
+      { code: '60', officialLabel: 'Achats (sauf 603)', category: 'Achats (sauf 603)' },
+      { code: '606', officialLabel: 'Achats non stockés de matière et fournitures', category: 'Matières / fournitures' },
+      { code: '74', officialLabel: 'Subventions', category: 'Subventions' },
+      { code: '7541', officialLabel: 'Dons manuels', category: 'Dons' },
+    ],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}));
 vi.mock('@/stores/toastStore', () => ({
   useToastStore: () => ({ addToast: vi.fn() }),
 }));
@@ -229,6 +242,67 @@ describe('CampaignBudgetTab', () => {
 
         expect(mockBudgetBase.save).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('add section — account suggestions from the reference table', () => {
+    const sections = [
+      { side: 'EXPENSE' as const, code: '60', name: 'Achats', items: [{ label: 'Fournitures', amount: 500 }] },
+    ];
+
+    beforeEach(() => {
+      mockUseBudget.mockReturnValue({ ...mockBudgetBase, sections });
+    });
+
+    /** Opens the « Ajouter une catégorie » form of one column (0 = charges, 1 = produits) and focuses its name input. */
+    const openForm = (column: 0 | 1): HTMLInputElement => {
+      render(<CampaignBudgetTab campaign={campaign} onBudgetSaved={vi.fn()} />);
+      fireEvent.click(screen.getAllByText(/editor\.budget\.addSection/)[column]);
+      const placeholder = column === 0
+        ? 'editor.budget.sectionNameAccounting'
+        : 'editor.budget.sectionNameAccountingRevenue';
+      const input = screen.getByPlaceholderText(placeholder) as HTMLInputElement;
+      fireEvent.focus(input);
+      return input;
+    };
+
+    const suggestedCodes = () =>
+      Array.from(document.querySelectorAll('.acct-ac-code')).map((el) => el.textContent);
+
+    it('suggests only class 6 accounts in the charges column', () => {
+      openForm(0);
+      expect(suggestedCodes()).toEqual(['60', '606']);
+    });
+
+    it('suggests only class 7 accounts in the produits column', () => {
+      openForm(1);
+      expect(suggestedCodes()).toEqual(['74', '7541']);
+    });
+
+    it('shows the official label of each suggested account', () => {
+      openForm(1);
+      expect(screen.getByText('Dons manuels')).toBeInTheDocument();
+    });
+
+    it('picking an account fills the code and the plain category', () => {
+      openForm(0);
+      fireEvent.mouseDown(screen.getByText('Achats non stockés de matière et fournitures'));
+      expect(screen.getByPlaceholderText('editor.budget.sectionCode')).toHaveValue('606');
+      expect(screen.getByPlaceholderText('editor.budget.sectionNameAccounting')).toHaveValue('Matières / fournitures');
+    });
+
+    it('filters the suggestions on the typed text (code, official label or category)', () => {
+      const input = openForm(0);
+      fireEvent.change(input, { target: { value: 'fourni' } });
+      expect(suggestedCodes()).toEqual(['606']);
+    });
+
+    it('keeps a code typed by hand when it matches no account', () => {
+      const input = openForm(0);
+      fireEvent.change(screen.getByPlaceholderText('editor.budget.sectionCode'), { target: { value: '699' } });
+      fireEvent.change(input, { target: { value: 'Divers' } });
+      fireEvent.click(screen.getByText('editor.budget.confirm'));
+      expect(mockBudgetBase.addSection).toHaveBeenCalledWith('EXPENSE', '699', 'Divers');
     });
   });
 });

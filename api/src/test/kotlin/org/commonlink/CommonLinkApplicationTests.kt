@@ -67,6 +67,7 @@ import org.commonlink.service.FreezeScreeningOnboardingService
 import org.commonlink.service.OnboardingGateService
 import org.commonlink.service.OnchainOutboxService
 import org.commonlink.service.PayoutProofService
+import org.commonlink.service.accounting.AccountingCategoryResolver
 import org.commonlink.service.accounting.AccountingExportProfileService
 import org.commonlink.service.accounting.AccountingExportService
 import org.commonlink.service.accounting.AccountingOperationService
@@ -118,6 +119,7 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var payoutService: PayoutService
     @MockkBean private lateinit var payoutProofService: PayoutProofService
     @MockkBean private lateinit var accountingOperationService: AccountingOperationService
+    @MockkBean private lateinit var accountingCategoryResolver: AccountingCategoryResolver
     @MockkBean private lateinit var accountingExportProfileService: AccountingExportProfileService
     @MockkBean private lateinit var accountingExportService: AccountingExportService
     @MockkBean private lateinit var reportingService: ReportingService

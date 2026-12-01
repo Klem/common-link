@@ -1890,8 +1890,9 @@ tbody tr:last-child td { border-bottom: none; }
 .bsec { overflow: hidden; }
 .bsec-add-form { padding: 10px; margin-top: 4px; }
 .bsec-add-row { display: flex; gap: 6px; margin-bottom: 6px; }
-.bsec-add-code-input { width: 80px; }
-.bsec-add-name-wrap { position: relative; flex: 1; }
+/* flex-basis, not width: .cm-fi (declared later) sets width: 100%. */
+.bsec-add-code-input { flex: 0 0 80px; min-width: 0; }
+.bsec-add-name-wrap { position: relative; flex: 1; min-width: 0; }
 .bsec-add-footer { display: flex; gap: 6px; justify-content: flex-end; }
 .bsec-h { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; cursor: pointer; user-select: none; }
 .bsec-h:hover { background: rgba(78,205,196,.04); }

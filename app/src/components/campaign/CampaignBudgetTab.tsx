@@ -6,7 +6,11 @@ import { useBudget, isFixedRevenueSection, type BudgetTemplateType } from '@/hoo
 import { useDebouncedCallback } from '@/hooks/campaign/useDebouncedSave';
 import { BudgetSide } from '@/types/campaign';
 import type { CampaignDto } from '@/types/campaign';
-import { ACCOUNTING_ACCOUNTS } from '@/data/accountingAccounts';
+import { useAccountingCategories } from '@/hooks/accounting/useAccountingCategories';
+import type { AccountingCategoryDto } from '@/types/accounting';
+
+/** First digit of the accounts suggested per budget column: class 6 (charges) and class 7 (produits). */
+const ACCOUNT_CLASS_BY_SIDE = { [BudgetSide.EXPENSE]: '6', [BudgetSide.REVENUE]: '7' } as const;
 
 interface CampaignBudgetTabProps {
   campaign: CampaignDto;
@@ -60,6 +64,15 @@ export function CampaignBudgetTab({ campaign, onBudgetSaved }: CampaignBudgetTab
   const [selectedTpl, setSelectedTpl] = useState<BudgetTemplateType>('standard');
   const [colFilter, setColFilter] = useState<ColFilter>('both');
   const [armedDelete, setArmedDelete] = useState<ArmedDelete>(null);
+
+  const { data: categories } = useAccountingCategories();
+  const accountsBySide = useMemo(() => {
+    const all = categories ?? [];
+    return {
+      [BudgetSide.EXPENSE]: all.filter((a) => a.code.startsWith(ACCOUNT_CLASS_BY_SIDE[BudgetSide.EXPENSE])),
+      [BudgetSide.REVENUE]: all.filter((a) => a.code.startsWith(ACCOUNT_CLASS_BY_SIDE[BudgetSide.REVENUE])),
+    };
+  }, [categories]);
 
   useEffect(() => {
     init(campaign.budgetSections);
@@ -243,7 +256,8 @@ export function CampaignBudgetTab({ campaign, onBudgetSaved }: CampaignBudgetTab
                   onChangeCode={(v) => setAddForm((f) => f ? { ...f, code: v } : f)}
                   onChangeName={(v) => setAddForm((f) => f ? { ...f, name: v } : f)}
                   codePlaceholder={t('editor.budget.sectionCode')}
-                  namePlaceholder={t('editor.budget.sectionName')}
+                  namePlaceholder={t('editor.budget.sectionNameAccounting')}
+                  accounts={accountsBySide[BudgetSide.EXPENSE]}
                 />
               </div>
             )}
@@ -293,7 +307,8 @@ export function CampaignBudgetTab({ campaign, onBudgetSaved }: CampaignBudgetTab
                     onChangeCode={(v) => setAddForm((f) => f ? { ...f, code: v } : f)}
                     onChangeName={(v) => setAddForm((f) => f ? { ...f, name: v } : f)}
                     codePlaceholder={t('editor.budget.sectionCode')}
-                    namePlaceholder={t('editor.budget.sectionName')}
+                    namePlaceholder={t('editor.budget.sectionNameAccountingRevenue')}
+                    accounts={accountsBySide[BudgetSide.REVENUE]}
                   />
                 )}
               </div>
@@ -458,29 +473,33 @@ interface AddSectionButtonProps {
   onChangeName: (v: string) => void;
   codePlaceholder: string;
   namePlaceholder: string;
+  /** Accounts of the reference table offered for this side (already filtered on its account class). */
+  accounts: AccountingCategoryDto[];
 }
 
+/**
+ * « Ajouter une catégorie » button of one budget column, and its inline form once opened: a free code input and a
+ * name input suggesting the accounts of the reference table (filtered on the typed text, by code, official label or
+ * category). Picking an account fills the code and the plain category; any code typed by hand is still accepted.
+ */
 function AddSectionButton({
   side, label, addForm, onOpen, onConfirm, onCancel, onChangeCode, onChangeName,
-  codePlaceholder, namePlaceholder,
+  codePlaceholder, namePlaceholder, accounts,
 }: AddSectionButtonProps) {
   const t = useTranslations('dashboard.campaigns');
   const isOpen = addForm?.side === side;
-  const isExpense = side === BudgetSide.EXPENSE;
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   const suggestions = useMemo(() => {
-    if (!isExpense) return [];
     const q = (addForm?.name ?? '').trim().toLowerCase();
-    if (!q) return ACCOUNTING_ACCOUNTS.slice(0, 8);
-    return ACCOUNTING_ACCOUNTS
-      .filter((a) => a.code.toLowerCase().includes(q) || a.label.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [isExpense, addForm?.name]);
+    if (!q) return accounts;
+    return accounts.filter((a) =>
+      a.code.includes(q) || a.officialLabel.toLowerCase().includes(q) || a.category.toLowerCase().includes(q));
+  }, [accounts, addForm?.name]);
 
-  const handleSelectAccount = (account: { code: string; label: string }) => {
+  const handleSelectAccount = (account: AccountingCategoryDto) => {
     onChangeCode(account.code);
-    onChangeName(account.label);
+    onChangeName(account.category);
     setShowSuggestions(false);
   };
 
@@ -506,16 +525,16 @@ function AddSectionButton({
           <input
             type="text"
             value={addForm?.name ?? ''}
-            onChange={(e) => { onChangeName(e.target.value); if (isExpense) setShowSuggestions(true); }}
-            onFocus={() => { if (isExpense) setShowSuggestions(true); }}
+            onChange={(e) => { onChangeName(e.target.value); setShowSuggestions(true); }}
+            onFocus={() => setShowSuggestions(true)}
             onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-            placeholder={isExpense ? t('editor.budget.sectionNameAccounting') : namePlaceholder}
-            className="cm-fi w-full"
+            placeholder={namePlaceholder}
+            className="cm-fi"
             onKeyDown={(e) => { if (e.key === 'Enter') onConfirm(); if (e.key === 'Escape') onCancel(); }}
             autoFocus
             autoComplete="off"
           />
-          {isExpense && showSuggestions && suggestions.length > 0 && (
+          {showSuggestions && suggestions.length > 0 && (
             <div className="acct-ac-list">
               {suggestions.map((a) => (
                 <div
@@ -523,7 +542,7 @@ function AddSectionButton({
                   className="acct-ac-item"
                   onMouseDown={(e) => { e.preventDefault(); handleSelectAccount(a); }}
                 >
-                  <span className="acct-ac-code">{a.code}</span> {a.label}
+                  <span className="acct-ac-code">{a.code}</span> {a.officialLabel}
                 </div>
               ))}
             </div>

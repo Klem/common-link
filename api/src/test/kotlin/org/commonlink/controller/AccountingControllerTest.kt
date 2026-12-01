@@ -4,6 +4,7 @@ import com.ninjasquad.springmockk.MockkBean
 import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
+import org.commonlink.entity.AccountingCategory
 import org.commonlink.entity.AccountingOperationKind
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.UnprocessableEntityException
@@ -14,6 +15,7 @@ import org.commonlink.security.JwtAuthenticationFilter
 import org.commonlink.security.JwtService
 import org.commonlink.security.SecurityConfig
 import org.commonlink.security.UserDetailsServiceImpl
+import org.commonlink.service.accounting.AccountingCategoryResolver
 import org.commonlink.service.accounting.AccountingChartBar
 import org.commonlink.service.accounting.AccountingChartScale
 import org.commonlink.service.accounting.AccountingDirectionFilter
@@ -51,6 +53,7 @@ class AccountingControllerTest {
     @Autowired private lateinit var mockMvc: MockMvc
 
     @MockkBean private lateinit var service: AccountingOperationService
+    @MockkBean private lateinit var categoryResolver: AccountingCategoryResolver
     @MockkBean private lateinit var jwtService: JwtService
     @MockkBean private lateinit var userDetailsService: UserDetailsServiceImpl
     @MockkBean private lateinit var userRepository: UserRepository
@@ -87,6 +90,33 @@ class AccountingControllerTest {
         mockMvc.perform(get("/api/association/accounting/summary")).andExpect(status().isUnauthorized)
         mockMvc.perform(get("/api/association/accounting/entries")).andExpect(status().isUnauthorized)
         mockMvc.perform(get("/api/association/accounting/chart")).andExpect(status().isUnauthorized)
+        mockMvc.perform(get("/api/association/accounting/categories")).andExpect(status().isUnauthorized)
+    }
+
+    // ── Categories ───────────────────────────────────────────────────────
+
+    @Test
+    fun `categories are reserved to associations`() {
+        mockMvc.perform(get("/api/association/accounting/categories").with(user("d").roles("DONOR")))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `categories expose the accounts in resolver order, category falling back to the official label`() {
+        every { categoryResolver.categories() } returns listOf(
+            AccountingCategory("60", "Achats (sauf 603)", null, "PCG art. 1121-1"),
+            AccountingCategory("606", "Achats non stockés de matière et fournitures", "Matières / fournitures", "PCG art. 1121-1"),
+        )
+
+        mockMvc.perform(get("/api/association/accounting/categories").with(asAssociation()))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].code").value("60"))
+            .andExpect(jsonPath("$[0].officialLabel").value("Achats (sauf 603)"))
+            .andExpect(jsonPath("$[0].category").value("Achats (sauf 603)"))
+            .andExpect(jsonPath("$[1].code").value("606"))
+            .andExpect(jsonPath("$[1].category").value("Matières / fournitures"))
+            .andExpect(jsonPath("$[1].source").doesNotExist())
     }
 
     @Test
