@@ -37,7 +37,8 @@ class HelloAssoEmailListener(
             emailService.sendHelloAssoConnectionBroken(association.name, email, collectionTabUrl())
             logger.info("Sent HelloAsso broken-link email for association {}", event.associationId)
         } catch (ex: Exception) {
-            logger.warn("Failed to send HelloAsso broken-link email for association {}: {}", event.associationId, ex.message)
+            // Exception class only: a mail exception message often carries the recipient address.
+            logger.warn("Failed to send HelloAsso broken-link email for association {}: {}", event.associationId, ex.javaClass.simpleName)
         }
     }
 

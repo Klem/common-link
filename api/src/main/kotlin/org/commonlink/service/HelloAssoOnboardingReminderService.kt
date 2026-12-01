@@ -85,7 +85,8 @@ class HelloAssoOnboardingReminderService(
             log.info("Sent HelloAsso {} reminder to association {}", if (final) "D+7" else "D+1", association.id)
             true
         } catch (ex: Exception) {
-            log.warn("Failed to send HelloAsso reminder to association {}: {}", association.id, ex.message)
+            // Exception class only: a mail exception message often carries the recipient address.
+            log.warn("Failed to send HelloAsso reminder to association {}: {}", association.id, ex.javaClass.simpleName)
             false
         }
     }

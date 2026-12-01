@@ -45,7 +45,8 @@ class PaymentProviderChangeEmailListener(
             )
             logger.info("Sent payment-provider change email ({} → {}) for association {}", event.from, event.to, event.associationId)
         } catch (ex: Exception) {
-            logger.warn("Failed to send payment-provider change email for association {}: {}", event.associationId, ex.message)
+            // Exception class only: a mail exception message often carries the recipient address.
+            logger.warn("Failed to send payment-provider change email for association {}: {}", event.associationId, ex.javaClass.simpleName)
         }
     }
 
