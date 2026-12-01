@@ -311,12 +311,16 @@ onchain:
   # signing credentials from recorder-pk / curator-pk) are inactive when mock=true.
   # Prod supply real values via environment variables.
   registry-address: ${ONCHAIN_REGISTRY_ADDRESS:}
+  # OnchainSecretsGuard refuses startup outside local/test on a publicly known key, on recorder == curator,
+  # and (mock=false) on a blank key.
   recorder-pk: ${ONCHAIN_RECORDER_PK:}
   curator-pk: ${ONCHAIN_CURATOR_PK:}
   polling-interval-ms: ${ONCHAIN_POLLING_INTERVAL_MS:1500}
   receipt-timeout-ms: ${ONCHAIN_RECEIPT_TIMEOUT_MS:60000}
-  donor-address-secret: ${DONOR_ADDRESS_SECRET:dev-placeholder-change-in-staging}
-  association-address-secret: ${ASSOCIATION_ADDRESS_SECRET:dev-placeholder-change-in-prod}
+  # No default: the address-derivation secrets are used even in mock mode (addresses derived at creation).
+  # A missing variable stops startup; OnchainSecretsGuard also refuses any dev-placeholder value.
+  donor-address-secret: ${DONOR_ADDRESS_SECRET}
+  association-address-secret: ${ASSOCIATION_ADDRESS_SECRET}
   worker:
     enabled: true
     batch-size: 10

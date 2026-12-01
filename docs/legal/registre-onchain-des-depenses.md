@@ -8,8 +8,8 @@
 | **Nature du document** | Fiche décrivant l'état réel d'un mécanisme mentionné au donateur, destinée à la commission juridique |
 | **Rattachement** | Aucun — ce mécanisme concerne la certification on-chain de l'utilisation des fonds (dons et dépenses d'une campagne), donnée affichée au donateur ; il ne relève d'aucune des six responsabilités du dispositif LCB-FT et n'est pas une mesure de vigilance client. Voir `LCB-FT-compliance-overview.md`, section 5.3. |
 | **Date de rédaction** | 29 septembre 2026 |
-| **Dernière mise à jour** | 26 octobre 2026 (registre v3.0 : arrêt d'urgence par une clé dédiée, administration transférable en deux temps et non abandonnable, contrat incapable de recevoir des fonds, plus aucun lien vers le contrat de badges) |
-| **État** | **Code** : dons **et** dépenses sont câblés vers le contrat (fonctions `recordDonation` et `recordPayout`). **Déploiement** : **aucun contrat n'est déployé sur une chaîne publique** — staging et production tournent en mode simulé (`onchain.mock: true`) : les inscriptions y produisent un reçu fictif et **rien n'est écrit sur une chaîne**. Le poste de développement local écrit, par défaut, sur un nœud Anvil **privé et jetable** (chaîne 31337, jamais publique). |
+| **Dernière mise à jour** | 1er décembre 2026 (démarrage refusé hors poste de développement si une clé d'écriture ou un secret de dérivation d'adresses est absent ou connu de tous ; correction : le poste local est lui aussi en mode simulé par défaut). Précédente : 26 octobre 2026 (registre v3.0 : arrêt d'urgence par une clé dédiée, administration transférable en deux temps et non abandonnable, contrat incapable de recevoir des fonds, plus aucun lien vers le contrat de badges) |
+| **État** | **Code** : dons **et** dépenses sont câblés vers le contrat (fonctions `recordDonation` et `recordPayout`). **Déploiement** : **aucun contrat n'est déployé sur une chaîne publique** — staging et production tournent en mode simulé (`onchain.mock: true`) : les inscriptions y produisent un reçu fictif et **rien n'est écrit sur une chaîne**. Le poste de développement local est lui aussi en mode simulé par défaut ; il n'écrit sur un nœud Anvil **privé et jetable** (chaîne 31337, jamais publique) que si on le demande explicitement. |
 | **Rédacteur** | Équipe technique CommonLink |
 
 ---
@@ -99,9 +99,21 @@ durci sans changer ce qu'il enregistre :
   inscription ;
 - le contrat n'appelle plus aucun autre contrat (les badges seront un contrat séparé, non encore écrit).
 
+*Complément du 1er décembre 2026.* **Clés du serveur.** Les deux clés avec lesquelles le serveur écrit au registre
+(enregistrement et curation) et les deux secrets qui servent à calculer les adresses des donateurs et des associations
+sont lus dans les variables d'environnement de l'hébergeur. Hors poste de développement, l'application **refuse de
+démarrer** si l'un d'eux est absent ou égal à une valeur connue de tous (valeurs de développement publiées dans le code),
+ou si les deux clés sont identiques ; une application lancée sans profil déclaré est traitée comme un environnement
+déployé. Tant que le mode simulé est actif, une clé d'écriture absente reste tolérée (elle n'est pas utilisée), jamais une
+clé connue ; les secrets de dérivation d'adresses, utilisés même en mode simulé, sont toujours exigés. Avant ce contrôle,
+la configuration de staging et de production pouvait, faute de variable, retomber sur un secret de dérivation publié dans
+le code. Vérifié par contrôles automatisés (`OnchainSecretsGuardTest`, `ProdConfigSecurityTest`). **Reste ouvert** : ces
+secrets sont des variables d'environnement de l'hébergeur, sans coffre-fort de secrets ni rotation.
+
 **Mais rien n'est déployé sur une chaîne publique.** `onchain.mock: true` en staging et en production
-(`application-staging.yml`, `application-prod.yml`) ; en local, le mode non simulé vise un nœud Anvil
-privé et jetable (`application.yml`, `${ONCHAIN_MOCK:false}`), jamais une chaîne publique. En mode simulé, le worker est actif
+(`application-staging.yml`, `application-prod.yml`) **et aussi en local** (`application.yml`) ; le mode non simulé,
+activé par la variable d'environnement `ONCHAIN_MOCK=false`, ne vise en local qu'un nœud Anvil privé et jetable,
+jamais une chaîne publique. En mode simulé, le worker est actif
 (`onchain.worker.enabled: true`) et traite bien les jobs, mais contre `MockOnchainRegistry`, qui
 renvoie un **reçu fictif** (hash de transaction aléatoire). Un job `RECORD_DONATION` ou
 `RECORD_PAYOUT` passe donc à `DONE` **sans qu'aucune écriture n'ait eu lieu sur une chaîne
@@ -190,6 +202,9 @@ la formulation exacte ci-dessus.
 
 - `OnchainRegistryClient.kt` — `recordDonation` et `recordPayout` câblés au contrat (registre v2.1.0 : `recordPayout` porte la référence du virement).
 - `MockOnchainRegistry.kt` — implémentations simulées des enregistrements (reçu fictif).
+- `OnchainSecretsGuard.kt` — refus de démarrage, hors profils `local` / `test`, sur une clé d'écriture ou un secret de
+  dérivation d'adresses absent ou connu de tous, ou sur deux clés identiques ; `application-staging.yml` et
+  `application-prod.yml` n'ont plus de valeur de repli pour les secrets de dérivation.
 - `PayoutConfirmer.kt:210` (`finaliseSettled`) — enfile `RECORD_PAYOUT` dans la même transaction que le
   passage à `CONFIRMED`, idempotent.
 - `OnchainJobWorker.kt` — KDoc du comportement de reprise (cinq tentatives puis `FAILED`) et du principe
