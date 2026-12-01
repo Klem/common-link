@@ -20,8 +20,8 @@ import java.util.UUID
 /**
  * Computes budget variance (prévu vs réalisé) for a campaign.
  *
- * Charges mapping: payout.typeCode prefix (e.g. "60" from "60-mat") → section.code.
- * Produits mapping: donation.typeCode (e.g. "74") → section.code.
+ * An operation counts under the section whose code its account starts with, longest code first
+ * ([BudgetSectionMatcher]): payout "606-mat" → section "60"; donation "7541" → section "75" or "754".
  * Only CONFIRMED payouts and donations with confirmedAt != null count as réalisé.
  */
 @Service
@@ -63,12 +63,14 @@ class ReportingService(
     private fun computeVariance(campaignId: UUID): BudgetVarianceDto {
         val sections = sectionRepository.findAllWithItemsByCampaignId(campaignId)
 
-        // typeCode prefix → realised amount (payouts: "60-mat" → "60"; donations: "74" → "74")
+        // section code → realised amount (payouts: "606-mat" → "60"; donations: "7541" → "75")
         val actualCharges = buildActualMap(
-            payoutRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId)
+            payoutRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId),
+            sections.filter { it.side == BudgetSide.EXPENSE }.map { it.code },
         )
         val actualProduits = buildActualMap(
-            donationRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId)
+            donationRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId),
+            sections.filter { it.side == BudgetSide.REVENUE }.map { it.code },
         )
 
         val chargeSections = sections
@@ -114,15 +116,19 @@ class ReportingService(
     }
 
     /**
-     * Converts a grouped query result (typeCode, sum) to a map keyed by typeCode prefix.
-     * "60-mat" → "60", "74" → "74" (substringBefore('-') returns the full string when no dash).
+     * Sums a grouped query result (typeCode, sum) per budget section, the section of each typeCode
+     * being resolved by [BudgetSectionMatcher] among [sectionCodes]. A typeCode matching no section
+     * is left out: it has no line in the variance report.
      */
-    private fun buildActualMap(rows: List<Array<Any>>): Map<String, BigDecimal> =
-        rows.associate { row ->
-            val prefix = (row[0] as String).substringBefore('-')
+    private fun buildActualMap(rows: List<Array<Any>>, sectionCodes: List<String>): Map<String, BigDecimal> {
+        val totals = mutableMapOf<String, BigDecimal>()
+        rows.forEach { row ->
+            val section = BudgetSectionMatcher.sectionFor(row[0] as String, sectionCodes) ?: return@forEach
             val amount = (row[1] as Number).let { BigDecimal(it.toString()) }
-            prefix to amount
+            totals.merge(section, amount, BigDecimal::add)
         }
+        return totals
+    }
 
     private fun resolveAssociationId(userId: UUID): UUID =
         associationProfileRepository.findByUserId(userId)

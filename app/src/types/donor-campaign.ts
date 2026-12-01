@@ -29,6 +29,19 @@ export interface CampaignDonorDto {
 }
 
 /**
+ * Response of `GET /api/campaigns/{campaignId}/donors`: one page of donor aggregates plus the campaign-wide
+ * « Moyenne par donateur » (average per donor) of the Donors tab.
+ */
+export interface CampaignDonorsPage extends Page<CampaignDonorDto> {
+  /**
+   * Average per donor of what each donor gave to the campaign (sum of confirmed donations / distinct donors, two
+   * decimals), computed server-side on every donor whatever the page, sort or search. Null or absent when the campaign
+   * has no donor.
+   */
+  averageAmount?: number | null;
+}
+
+/**
  * Public representation of a single donation.
  * onChain is true when confirmedAt is set (recorded on-chain).
  */

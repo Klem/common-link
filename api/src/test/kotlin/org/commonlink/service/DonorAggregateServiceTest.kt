@@ -3,7 +3,9 @@ package org.commonlink.service
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
+import org.commonlink.dto.CampaignDonorSort
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AuthProvider
 import org.commonlink.entity.Campaign
@@ -60,14 +62,105 @@ class DonorAggregateServiceTest {
 
     private fun makeRow(
         dId: UUID = donorId, name: String? = "Marie D.", anon: Boolean = false,
-        total: BigDecimal = BigDecimal("150"), count: Long = 2,
+        total: BigDecimal = BigDecimal("150"), count: Long = 2, last: Instant? = Instant.now(),
     ) = object : DonorAggregateRow {
         override fun getDonorId() = dId
         override fun getDisplayName() = name
         override fun getAnonymous() = anon
         override fun getTotalAmount() = total
         override fun getTxCount() = count
-        override fun getLastDonationAt(): Instant = Instant.now()
+        override fun getLastDonationAt(): Instant? = last
+    }
+
+    private fun totals(total: BigDecimal?, donors: Long) = object : DonationRepository.CampaignDonorTotalsRow {
+        override fun getTotalAmount() = total
+        override fun getDonorCount() = donors
+    }
+
+    private fun ownCampaign() {
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
+    }
+
+    // ── averageDonorAmount (« Don moyen ») ─────────────────────────────────
+
+    @Test
+    fun `averageDonorAmount is the campaign total divided by distinct donors, two decimals half-up`() {
+        ownCampaign()
+        every { donationRepository.findDonorTotalsByCampaignId(campaignId) } returns totals(BigDecimal("425.00"), 3)
+
+        assertThat(service.averageDonorAmount(campaignId, userId)).isEqualTo(BigDecimal("141.67"))
+    }
+
+    @Test
+    fun `averageDonorAmount is null when the campaign has no donor`() {
+        ownCampaign()
+        every { donationRepository.findDonorTotalsByCampaignId(campaignId) } returns totals(null, 0)
+
+        assertThat(service.averageDonorAmount(campaignId, userId)).isNull()
+    }
+
+    @Test
+    fun `averageDonorAmount throws NotFoundException for a campaign of another association`() {
+        val foreignAssoc    = AssociationProfile(user = assocUser, name = "Other", identifier = "999").setId(otherAssocId)
+        val foreignCampaign = Campaign(association = foreignAssoc, name = "C", emoji = "🌍", description = "d", goal = BigDecimal("1000"), status = CampaignStatus.LIVE).setId(campaignId)
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { campaignRepository.findById(campaignId) } returns Optional.of(foreignCampaign)
+
+        assertThrows<NotFoundException> { service.averageDonorAmount(campaignId, userId) }
+        verify(exactly = 0) { donationRepository.findDonorTotalsByCampaignId(any()) }
+    }
+
+    // ── exportDonorsCsv ────────────────────────────────────────────────────
+
+    @Test
+    fun `exportDonorsCsv writes every donor with BOM, semicolons, CRLF, quoted fields, masked and neutralised names`() {
+        ownCampaign()
+        every { donationRepository.findDonorAggregatesByCampaignId(campaignId, any()) } returns PageImpl(
+            listOf(
+                makeRow(name = "Marie \"D.\"", total = BigDecimal("150"), count = 2, last = Instant.parse("2026-12-31T23:30:00Z")),
+                makeRow(dId = UUID.randomUUID(), name = "Real Name", anon = true, total = BigDecimal("75.5"), count = 1, last = null),
+                makeRow(dId = UUID.randomUUID(), name = "=HYPERLINK(1)", total = BigDecimal("10"), count = 1, last = Instant.parse("2026-03-15T10:00:00Z")),
+            ),
+        )
+
+        val file = service.exportDonorsCsv(campaignId, userId, CampaignDonorSort.AMOUNT, Sort.Direction.DESC)
+
+        assertThat(file.fileName).isEqualTo("donateurs-camp.csv")
+        assertThat(file.content.toString(Charsets.UTF_8)).isEqualTo(
+            "﻿" +
+                "\"Nom\";\"Montant (€)\";\"Transactions\";\"Dernier don\"\r\n" +
+                "\"Marie \"\"D.\"\"\";\"150,00\";\"2\";\"01/01/2027\"\r\n" +
+                "\"Anonyme\";\"75,50\";\"1\";\"\"\r\n" +
+                "\"'=HYPERLINK(1)\";\"10,00\";\"1\";\"15/03/2026\"\r\n",
+        )
+    }
+
+    @Test
+    fun `exportDonorsCsv reads every row unpaged in the list order`() {
+        val pageable = slot<Pageable>()
+        ownCampaign()
+        every { donationRepository.findDonorAggregatesByCampaignId(campaignId, capture(pageable)) } returns PageImpl(emptyList())
+
+        val file = service.exportDonorsCsv(campaignId, userId, CampaignDonorSort.NAME, Sort.Direction.ASC)
+
+        assertThat(pageable.captured.isPaged).isFalse()
+        assertThat(pageable.captured.sort).isEqualTo(Sort.by(Sort.Direction.ASC, "sortName").and(Sort.by("donorId")))
+        assertThat(file.content.toString(Charsets.UTF_8))
+            .isEqualTo("﻿\"Nom\";\"Montant (€)\";\"Transactions\";\"Dernier don\"\r\n")
+    }
+
+    @Test
+    fun `exportDonorsCsv throws NotFoundException for a campaign of another association`() {
+        val foreignAssoc    = AssociationProfile(user = assocUser, name = "Other", identifier = "999").setId(otherAssocId)
+        val foreignCampaign = Campaign(association = foreignAssoc, name = "C", emoji = "🌍", description = "d", goal = BigDecimal("1000"), status = CampaignStatus.LIVE).setId(campaignId)
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { campaignRepository.findById(campaignId) } returns Optional.of(foreignCampaign)
+
+        assertThrows<NotFoundException> {
+            service.exportDonorsCsv(campaignId, userId, CampaignDonorSort.AMOUNT, Sort.Direction.DESC)
+        }
+        verify(exactly = 0) { donationRepository.findDonorAggregatesByCampaignId(any(), any()) }
     }
 
     @Test
@@ -77,33 +170,37 @@ class DonorAggregateServiceTest {
         every { donationRepository.findDonorAggregatesByCampaignId(campaignId, any()) } returns
             PageImpl(listOf(makeRow()))
 
-        val result = service.listDonors(campaignId, userId, null, "amount", null, 0, 20)
+        val result = service.listDonors(campaignId, userId, null, CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20)
 
         assertThat(result.content).hasSize(1)
         assertThat(result.content[0].displayName).isEqualTo("Marie D.")
         assertThat(result.content[0].donorId).isEqualTo(donorId)
     }
 
-    @Test
-    fun `listDonors defaults to totalAmount desc with donorId tiebreaker`() {
-        val pageable = slot<Pageable>()
-        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
-        every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
-        every { donationRepository.findDonorAggregatesByCampaignId(campaignId, capture(pageable)) } returns PageImpl(emptyList())
-
-        service.listDonors(campaignId, userId, null, "unknown", "sideways", 0, 20)
-
-        assertThat(pageable.captured.sort).isEqualTo(Sort.by(Sort.Direction.DESC, "totalAmount").and(Sort.by("donorId")))
+    @ParameterizedTest
+    @CsvSource(
+        "-1, 20",
+        "0, 0",
+        "0, 101",
+        "2147483647, 100",
+    )
+    fun `listDonors refuses page or size out of range before any lookup (400)`(page: Int, size: Int) {
+        assertThrows<IllegalArgumentException> {
+            service.listDonors(campaignId, userId, null, CampaignDonorSort.AMOUNT, Sort.Direction.DESC, page, size)
+        }
+        verify(exactly = 0) { associationProfileRepository.findByUserId(any()) }
     }
 
     @ParameterizedTest
     @CsvSource(
-        "amount, asc,  totalAmount,    ASC",
-        "date,   desc, lastDonationAt, DESC",
-        "name,   asc,  sortName,       ASC",
-        "count,  ASC,  txCount,        ASC",
+        "AMOUNT, ASC,  totalAmount,    ASC",
+        "DATE,   DESC, lastDonationAt, DESC",
+        "NAME,   ASC,  sortName,       ASC",
+        "COUNT,  ASC,  txCount,        ASC",
     )
-    fun `listDonors maps sort and direction to aggregate aliases`(sort: String, direction: String, property: String, expected: Sort.Direction) {
+    fun `listDonors maps sort and direction to aggregate aliases`(
+        sort: CampaignDonorSort, direction: Sort.Direction, property: String, expected: Sort.Direction,
+    ) {
         val pageable = slot<Pageable>()
         every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
         every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
@@ -121,7 +218,7 @@ class DonorAggregateServiceTest {
         every { donationRepository.findDonorAggregatesByCampaignId(campaignId, any()) } returns
             PageImpl(listOf(makeRow(anon = true, name = "Real Name")))
 
-        val result = service.listDonors(campaignId, userId, null, "amount", null, 0, 20)
+        val result = service.listDonors(campaignId, userId, null, CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20)
 
         assertThat(result.content[0].displayName).isEqualTo("Anonyme")
     }
@@ -133,7 +230,7 @@ class DonorAggregateServiceTest {
         every { donationRepository.findDonorAggregatesByCampaignIdAndSearch(campaignId, "Marie", any<Pageable>()) } returns
             PageImpl(listOf(makeRow()))
 
-        val result = service.listDonors(campaignId, userId, "Marie", "amount", null, 0, 20)
+        val result = service.listDonors(campaignId, userId, "Marie", CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20)
 
         assertThat(result.content).hasSize(1)
     }
@@ -146,7 +243,7 @@ class DonorAggregateServiceTest {
         every { campaignRepository.findById(campaignId) } returns Optional.of(foreignCampaign)
 
         assertThrows<NotFoundException> {
-            service.listDonors(campaignId, userId, null, null, null, 0, 20)
+            service.listDonors(campaignId, userId, null, CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20)
         }
     }
 
@@ -156,7 +253,7 @@ class DonorAggregateServiceTest {
         every { campaignRepository.findById(campaignId) } returns Optional.empty()
 
         assertThrows<NotFoundException> {
-            service.listDonors(campaignId, userId, null, null, null, 0, 20)
+            service.listDonors(campaignId, userId, null, CampaignDonorSort.AMOUNT, Sort.Direction.DESC, 0, 20)
         }
     }
 

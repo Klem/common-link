@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { useLocale, useTranslations } from 'next-intl';
 import { getHelloAssoLinkAttemptStats, listHelloAssoLinkAttempts } from '@/lib/api/admin';
 import {
+  HelloAssoLinkAttemptSort,
   HelloAssoLinkOutcome,
+  defaultHelloAssoLinkAttemptSortDirection,
   type HelloAssoLinkAttemptPage,
-  type HelloAssoLinkAttemptRow,
   type HelloAssoLinkAttemptStats,
   type HelloAssoLinkOutcomeCount,
 } from '@/types/admin';
+import { SortDirection } from '@/types/donor-campaign';
 
 /** Selectable periods, in days. */
 const PERIODS = [7, 30, 90] as const;
@@ -33,23 +35,18 @@ export const OUTCOME_COLORS: Record<HelloAssoLinkOutcome, string> = {
   [HelloAssoLinkOutcome.HELLOASSO_RATE_LIMITED]: '#ec4647',
 };
 
-const SortDirection = { ASC: 'ASC', DESC: 'DESC' } as const;
-type SortDirection = typeof SortDirection[keyof typeof SortDirection];
-
-/** Sortable columns of the outcome table. */
+/** Sortable columns of the outcome table (client-side: the table always holds every outcome). */
 const OutcomeSortKey = { OUTCOME: 'OUTCOME', COUNT: 'COUNT' } as const;
 type OutcomeSortKey = typeof OutcomeSortKey[keyof typeof OutcomeSortKey];
 
-/** Sortable columns of the attempts table (sorts the loaded page; the server returns newest first). */
-const AttemptSortKey = {
-  DATE: 'DATE',
-  ASSOCIATION: 'ASSOCIATION',
-  OUTCOME: 'OUTCOME',
-  ORGANIZATION: 'ORGANIZATION',
-  ORGANIZATION_RNA: 'ORGANIZATION_RNA',
-  ASSOCIATION_RNA: 'ASSOCIATION_RNA',
-} as const;
-type AttemptSortKey = typeof AttemptSortKey[keyof typeof AttemptSortKey];
+/** First direction of an outcome-table column: largest count first, outcome labels A→Z. */
+const outcomeSortDefault = (key: OutcomeSortKey): SortDirection =>
+  key === OutcomeSortKey.COUNT ? SortDirection.DESC : SortDirection.ASC;
+
+/*
+ * The attempts table sorts server-side (`HelloAssoLinkAttemptSort`): the API orders the whole period before cutting the
+ * page; with no column chosen it returns newest first.
+ */
 
 /** Swatch color as a CSS variable: the only per-outcome (data-driven) style. */
 const swatch = (outcome: HelloAssoLinkOutcome) => ({ '--hla-swatch': OUTCOME_COLORS[outcome] }) as CSSProperties;
@@ -122,7 +119,8 @@ function OutcomeDonut({ stats, tooltip, selected, onSelect, ariaLabel, centerLab
 
 /**
  * Curator screen of the associations' HelloAsso key checks: KPIs, attempts per outcome (donut + outcome table that is
- * also the accessible table view and the outcome filter), and the attempts themselves (server pages, newest first).
+ * also the accessible table view and the outcome filter), and the attempts themselves (server pages, newest first until a
+ * column header asks the server for another sort).
  */
 export default function HelloAssoLinkAttemptsDashboard() {
   const t = useTranslations('admin.helloassoLinkAttempts');
@@ -134,7 +132,7 @@ export default function HelloAssoLinkAttemptsDashboard() {
   const [rows, setRows] = useState<HelloAssoLinkAttemptPage | null>(null);
   const [hasError, setHasError] = useState(false);
   const [outcomeSort, setOutcomeSort] = useState<{ key: OutcomeSortKey; direction: SortDirection } | null>(null);
-  const [attemptSort, setAttemptSort] = useState<{ key: AttemptSortKey; direction: SortDirection } | null>(null);
+  const [attemptSort, setAttemptSort] = useState<{ key: HelloAssoLinkAttemptSort; direction: SortDirection } | null>(null);
   const bounds = useMemo(() => periodBounds(period), [period]);
 
   const outcomeLabel = useCallback((o: HelloAssoLinkOutcome) => t(`outcome.${o}`), [t]);
@@ -150,11 +148,17 @@ export default function HelloAssoLinkAttemptsDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    listHelloAssoLinkAttempts({ ...bounds, outcome, page, size: PAGE_SIZE })
+    listHelloAssoLinkAttempts({
+      ...bounds,
+      outcome,
+      page,
+      size: PAGE_SIZE,
+      ...(attemptSort ? { sort: attemptSort.key, direction: attemptSort.direction } : {}),
+    })
       .then((r) => { if (!cancelled) setRows(r); })
       .catch(() => { if (!cancelled) setHasError(true); });
     return () => { cancelled = true; };
-  }, [bounds, outcome, page]);
+  }, [bounds, outcome, page, attemptSort]);
 
   const selectPeriod = (p: Period) => {
     setPeriod(p);
@@ -162,6 +166,11 @@ export default function HelloAssoLinkAttemptsDashboard() {
   };
   const toggleOutcome = (o: HelloAssoLinkOutcome) => {
     setOutcome((current) => (current === o ? null : o));
+    setPage(0);
+  };
+  /** A new attempts sort reorders the whole period server-side: back to its first page. */
+  const sortAttempts = (next: { key: HelloAssoLinkAttemptSort; direction: SortDirection }) => {
+    setAttemptSort(next);
     setPage(0);
   };
 
@@ -174,43 +183,36 @@ export default function HelloAssoLinkAttemptsDashboard() {
     return outcomeSort.direction === SortDirection.DESC ? sorted.reverse() : sorted;
   }, [stats, outcomeSort, outcomeLabel]);
 
-  const sortedAttempts = useMemo(() => {
-    const content = rows?.content ?? [];
-    if (!attemptSort) return content;
-    const text = (r: HelloAssoLinkAttemptRow): string => {
-      switch (attemptSort.key) {
-        case AttemptSortKey.DATE: return r.attemptedAt;
-        case AttemptSortKey.ASSOCIATION: return r.associationName;
-        case AttemptSortKey.OUTCOME: return outcomeLabel(r.outcome);
-        case AttemptSortKey.ORGANIZATION: return r.organizationName ?? '';
-        case AttemptSortKey.ORGANIZATION_RNA: return r.organizationRna ?? '';
-        case AttemptSortKey.ASSOCIATION_RNA: return r.associationRna ?? '';
-      }
-    };
-    const sorted = [...content].sort((a, b) => text(a).localeCompare(text(b)));
-    return attemptSort.direction === SortDirection.DESC ? sorted.reverse() : sorted;
-  }, [rows, attemptSort, outcomeLabel]);
-
-  function sortButton<K extends string>(
+  /**
+   * Sortable column header (`DonationHistoryTable` standard): `<th aria-sort>` wrapping the `th-sort` button. A click
+   * flips the active column, or sorts an inactive one in its own first direction ([defaultDirection]).
+   */
+  function sortHeader<K extends string>(
     key: K,
     label: string,
     current: { key: K; direction: SortDirection } | null,
     set: (next: { key: K; direction: SortDirection }) => void,
+    defaultDirection: (key: K) => SortDirection,
   ) {
-    const active = current?.key === key;
-    const next = active && current?.direction === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
+    const activeDirection = current?.key === key ? current.direction : null;
+    const active = activeDirection !== null;
+    const next = activeDirection === null
+      ? defaultDirection(key)
+      : (activeDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC);
     return (
-      <button
-        type="button"
-        className={`th-sort${active ? ' active' : ''}`}
-        onClick={() => set({ key, direction: next })}
-        aria-label={next === SortDirection.ASC ? t('sortAscendingAria', { column: label }) : t('sortDescendingAria', { column: label })}
-      >
-        {label}
-        <span className={`th-sort-chev${active && current?.direction === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
-          ▲
-        </span>
-      </button>
+      <th scope="col" aria-sort={activeDirection === null ? 'none' : (activeDirection === SortDirection.ASC ? 'ascending' : 'descending')}>
+        <button
+          type="button"
+          className={`th-sort${active ? ' active' : ''}`}
+          onClick={() => set({ key, direction: next })}
+          aria-label={next === SortDirection.ASC ? t('sortAscendingAria', { column: label }) : t('sortDescendingAria', { column: label })}
+        >
+          {label}
+          <span className={`th-sort-chev${activeDirection === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
+            ▲
+          </span>
+        </button>
+      </th>
     );
   }
 
@@ -283,8 +285,8 @@ export default function HelloAssoLinkAttemptsDashboard() {
                   <caption className="sr-only">{t('chart.caption')}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{sortButton(OutcomeSortKey.OUTCOME, t('col.outcome'), outcomeSort, setOutcomeSort)}</th>
-                      <th scope="col">{sortButton(OutcomeSortKey.COUNT, t('col.count'), outcomeSort, setOutcomeSort)}</th>
+                      {sortHeader(OutcomeSortKey.OUTCOME, t('col.outcome'), outcomeSort, setOutcomeSort, outcomeSortDefault)}
+                      {sortHeader(OutcomeSortKey.COUNT, t('col.count'), outcomeSort, setOutcomeSort, outcomeSortDefault)}
                       <th scope="col">{t('col.share')}</th>
                     </tr>
                   </thead>
@@ -331,16 +333,16 @@ export default function HelloAssoLinkAttemptsDashboard() {
             <caption className="sr-only">{t('list.title')}</caption>
             <thead>
               <tr>
-                <th scope="col">{sortButton(AttemptSortKey.DATE, t('col.date'), attemptSort, setAttemptSort)}</th>
-                <th scope="col">{sortButton(AttemptSortKey.ASSOCIATION, t('col.association'), attemptSort, setAttemptSort)}</th>
-                <th scope="col">{sortButton(AttemptSortKey.OUTCOME, t('col.outcome'), attemptSort, setAttemptSort)}</th>
-                <th scope="col">{sortButton(AttemptSortKey.ORGANIZATION, t('col.organization'), attemptSort, setAttemptSort)}</th>
-                <th scope="col">{sortButton(AttemptSortKey.ORGANIZATION_RNA, t('col.organizationRna'), attemptSort, setAttemptSort)}</th>
-                <th scope="col">{sortButton(AttemptSortKey.ASSOCIATION_RNA, t('col.associationRna'), attemptSort, setAttemptSort)}</th>
+                {sortHeader(HelloAssoLinkAttemptSort.DATE, t('col.date'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ASSOCIATION, t('col.association'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.OUTCOME, t('col.outcome'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ORGANIZATION, t('col.organization'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ORGANIZATION_RNA, t('col.organizationRna'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
+                {sortHeader(HelloAssoLinkAttemptSort.ASSOCIATION_RNA, t('col.associationRna'), attemptSort, sortAttempts, defaultHelloAssoLinkAttemptSortDirection)}
               </tr>
             </thead>
             <tbody>
-              {sortedAttempts.map((r) => (
+              {rows.content.map((r) => (
                 <tr key={r.id}>
                   <td>{formatDate(r.attemptedAt)}</td>
                   <td>{r.associationName}</td>

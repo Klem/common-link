@@ -1,8 +1,18 @@
 import { PayoutUiState } from '@/types/payment';
 
-/** Money as the association reads it on its statement. */
+/**
+ * Money as the association reads it on its statement: always French formatting (`1 234,50 €`), whatever the active
+ * language, like every amount of the app.
+ */
 export function fmtEur(amount: number) {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount);
+}
+
+/** Whole euros, French formatting (`1 235 €`): totals where cents would only add noise (accounting chart). */
+export function fmtEurRounded(amount: number) {
+  return new Intl.NumberFormat('fr-FR', {
+    style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0,
+  }).format(amount);
 }
 
 /** Short date, for the compact transaction lists under the breakdown donut. */
@@ -125,28 +135,3 @@ export const PayoutSort = {
   STATUS: 'STATUS',
 } as const;
 export type PayoutSort = (typeof PayoutSort)[keyof typeof PayoutSort];
-
-/**
- * Builds the journal's CSV export.
- *
- * Semicolon-separated and BOM-prefixed: French Excel splits on `;` and reads a comma as a decimal
- * separator, and without the BOM every accented beneficiary name arrives mojibake.
- *
- * @param rows one entry per visible payout, already formatted for display.
- * @param headers translated column headers, in the same order as a row's fields.
- */
-export function buildCsv(rows: readonly string[][], headers: readonly string[]): string {
-  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  const lines = [headers, ...rows].map((r) => r.map(escape).join(';'));
-  return `﻿${lines.join('\r\n')}\r\n`;
-}
-
-/** Hands the viewer a file to save, then releases the object URL. */
-export function downloadCsv(content: string, filename: string): void {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8;' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}

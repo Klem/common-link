@@ -19,6 +19,30 @@ vi.mock('next-intl', () => ({
     return key;
   },
   useFormatter: () => ({ relativeTime: () => 'now', dateTime: () => '09:15' }),
+  useLocale: () => 'fr',
+}));
+
+// « Exporter cette campagne » (EXP-12): the export window loads these only once opened.
+const accountingApi = vi.hoisted(() => ({
+  getAccountingSummary: vi.fn(),
+  listExportProfiles: vi.fn(),
+  previewExport: vi.fn(),
+  getAssociationProfile: vi.fn(),
+  getCampaigns: vi.fn(),
+}));
+vi.mock('@/lib/api/accounting', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounting')>()),
+  getAccountingSummary: accountingApi.getAccountingSummary,
+  listExportProfiles: accountingApi.listExportProfiles,
+  previewExport: accountingApi.previewExport,
+}));
+vi.mock('@/lib/api/association', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/association')>()),
+  getAssociationProfile: accountingApi.getAssociationProfile,
+}));
+vi.mock('@/lib/api/campaign', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/campaign')>()),
+  getCampaigns: accountingApi.getCampaigns,
 }));
 
 // The funds block has its own tests (CampaignFundsCard, useCampaignFunds); here only its wiring into the tab.
@@ -36,10 +60,12 @@ vi.mock('@/stores/toastStore', () => ({
 }));
 vi.mock('@/lib/api/payment', () => ({
   getBlockingReasons: vi.fn().mockResolvedValue([]),
+  savePaymentProof: vi.fn(),
+  downloadPaymentProof: vi.fn(),
 }));
 
 import { usePayees } from '@/hooks/payee/usePayees';
-import { getBlockingReasons } from '@/lib/api/payment';
+import { getBlockingReasons, savePaymentProof } from '@/lib/api/payment';
 
 const mockUsePayees = usePayees as ReturnType<typeof vi.fn>;
 const mockGetBlockingReasons = getBlockingReasons as ReturnType<typeof vi.fn>;
@@ -93,7 +119,8 @@ const samplePayout: PayoutDto = {
   ibanValue: 'FR76 0000 0000 0000 0000',
   amount: 250,
   kind: 'EXPENSE',
-  typeCode: '60-mat',
+  typeCode: '606-mat',
+  publicRef: '9b2c4f1e-0000-4000-8000-000000000001',
   label: 'Achat fournitures',
   status: 'CONFIRMED',
   createdAt: '2026-06-01T10:00:00Z',
@@ -103,6 +130,7 @@ const samplePayout: PayoutDto = {
   bridgeLastErrorCode: null,
   bridgeCheckoutUrl: null,
   bridgePaymentTransactionId: 'bridge-tx-1',
+  proof: null,
 };
 
 /** Transfer authorised at the bank but not settled yet — still PENDING for accounting. */
@@ -237,7 +265,7 @@ function fillValidForm(form: ReturnType<typeof issueForm>) {
   // Select payee (auto-fills IBAN since only one VERIFIED)
   fireEvent.change(form.getAllByRole('combobox')[1], { target: { value: 'payee-1' } });
   // Select typeCode
-  fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '60-mat' } });
+  fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '606-mat' } });
   fireEvent.change(form.getByPlaceholderText('0,00'), { target: { value: '100' } });
   fireEvent.change(form.getByPlaceholderText('form.labelPlaceholder'), {
     target: { value: 'Achat de fournitures diverses' },
@@ -378,7 +406,7 @@ describe('CampaignPaymentsTab', () => {
           payeeIbanId: 'iban-1',
           amount: 100,
           kind: 'EXPENSE',
-          typeCode: '60-mat',
+          typeCode: '606-mat',
           label: 'Achat de fournitures diverses',
         }),
       );
@@ -387,13 +415,13 @@ describe('CampaignPaymentsTab', () => {
     await waitFor(() => expect((issueForm().getByPlaceholderText('0,00') as HTMLInputElement).value).toBe(''));
   });
 
-  it('typeCode=64-rem sets kind to REMUNERATION', async () => {
+  it('typeCode=641-rem sets kind to REMUNERATION', async () => {
     setupMocks([samplePayeePerson]);
     render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
     const form = issueForm();
 
     // REMUNERATION typeCodes only list PERSON payees — select type first so the payee list updates
-    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '64-rem' } });
+    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '641-rem' } });
     fireEvent.change(form.getAllByRole('combobox')[1], { target: { value: 'payee-person-1' } });
     fireEvent.change(form.getByPlaceholderText('0,00'), { target: { value: '1000' } });
     fireEvent.change(form.getByPlaceholderText('form.labelPlaceholder'), {
@@ -409,7 +437,7 @@ describe('CampaignPaymentsTab', () => {
 
     await waitFor(() => {
       expect(defaultSubmit).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'REMUNERATION', typeCode: '64-rem' }),
+        expect.objectContaining({ kind: 'REMUNERATION', typeCode: '641-rem' }),
       );
     });
   });
@@ -467,7 +495,7 @@ describe('CampaignPaymentsTab', () => {
     const form = issueForm();
 
     fireEvent.change(form.getAllByRole('combobox')[1], { target: { value: 'payee-1' } });
-    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '60-mat' } });
+    fireEvent.change(form.getAllByRole('combobox')[0], { target: { value: '606-mat' } });
     fireEvent.change(form.getByPlaceholderText('0,00'), { target: { value: '100' } });
     fireEvent.change(form.getByPlaceholderText('form.labelPlaceholder'), {
       target: { value: 'dfgdfg' },
@@ -500,8 +528,8 @@ describe('CampaignPaymentsTab', () => {
 
     const row = journalRows()[0];
     expect(row.querySelector('.pj-payee')?.textContent).toBe('ACME Corp');
-    expect(row.querySelector('.pj-type')?.textContent).toBe('typeCodes.60-mat');
-    expect(row.querySelector('.pj-code')?.textContent).toBe('60-mat');
+    expect(row.querySelector('.pj-type')?.textContent).toBe('typeCodes.606-mat');
+    expect(row.querySelector('.pj-code')?.textContent).toBe('606-mat');
     // The reference is Bridge's own transaction id — the payout's only identifier that also
     // exists outside CommonLink.
     expect(row.querySelector('.pj-ref')?.textContent).toBe('bridge-tx-1');
@@ -527,11 +555,11 @@ describe('CampaignPaymentsTab', () => {
 
   it('shows the translated label of a preset type code, in journal and breakdown', () => {
     setupMocks();
-    const payout = { ...samplePayout, typeCode: '60-svc' };
+    const payout = { ...samplePayout, typeCode: '604-svc' };
     const { container } = render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [payout] })} />);
 
-    expect(container.querySelector('.pj-type')?.textContent).toBe('typeCodes.60-svc');
-    expect(container.querySelector('.breakdown-label')?.textContent).toBe('typeCodes.60-svc');
+    expect(container.querySelector('.pj-type')?.textContent).toBe('typeCodes.604-svc');
+    expect(container.querySelector('.breakdown-label')?.textContent).toBe('typeCodes.604-svc');
     // Lone category: the donut still draws its ring.
     expect(container.querySelector('path.donut-segment')).not.toBeNull();
   });
@@ -549,18 +577,18 @@ describe('CampaignPaymentsTab', () => {
   it('lists each expense line under the donut, with its settled transactions in an expandable entry', () => {
     setupMocks();
     const payouts = [
-      { ...samplePayout, id: 'a', typeCode: '60-svc', amount: 100, payeeName: 'Alpha' },
-      { ...samplePayout, id: 'b', typeCode: '60-svc', amount: 50, payeeName: 'Beta' },
-      { ...samplePayout, id: 'c', typeCode: '60-mat', amount: 400, payeeName: 'Gamma' },
+      { ...samplePayout, id: 'a', typeCode: '604-svc', amount: 100, payeeName: 'Alpha' },
+      { ...samplePayout, id: 'b', typeCode: '604-svc', amount: 50, payeeName: 'Beta' },
+      { ...samplePayout, id: 'c', typeCode: '606-mat', amount: 400, payeeName: 'Gamma' },
       // Not settled: stays out of the breakdown.
-      { ...inFlightPayout, id: 'd', typeCode: '60-svc', amount: 999, payeeName: 'Delta' },
+      { ...inFlightPayout, id: 'd', typeCode: '604-svc', amount: 999, payeeName: 'Delta' },
     ];
     const { container } = render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
 
     const items = container.querySelectorAll('details.breakdown-item');
     expect(items).toHaveLength(2);
     // Largest line first.
-    expect(items[0].querySelector('.breakdown-label')?.textContent).toBe('typeCodes.60-mat');
+    expect(items[0].querySelector('.breakdown-label')?.textContent).toBe('typeCodes.606-mat');
     expect(items[1].querySelector('.breakdown-count')?.textContent).toBe('breakdown.count:{"count":2}');
     const names = [...items[1].querySelectorAll('.pay-row-name')].map((n) => n.textContent);
     expect(names).toEqual(['Alpha', 'Beta']);
@@ -580,8 +608,8 @@ describe('CampaignPaymentsTab', () => {
   it('keeps a single expense line expanded at a time', () => {
     setupMocks();
     const payouts = [
-      { ...samplePayout, id: 'a', typeCode: '60-svc', amount: 100 },
-      { ...samplePayout, id: 'c', typeCode: '60-mat', amount: 400 },
+      { ...samplePayout, id: 'a', typeCode: '604-svc', amount: 100 },
+      { ...samplePayout, id: 'c', typeCode: '606-mat', amount: 400 },
     ];
     const { container } = render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
     const [first, second] = [...container.querySelectorAll<HTMLDetailsElement>('details.breakdown-item')];
@@ -632,12 +660,12 @@ describe('CampaignPaymentsTab', () => {
 
     const table = container.querySelector('.pj-table')!;
     expect([...table.querySelectorAll('colgroup col')].map((c) => c.className)).toEqual([
-      'pj-col-date', 'pj-col-payee', 'pj-col-type', 'pj-col-amount', 'pj-col-status', 'pj-col-action',
+      'pj-col-date', 'pj-col-payee', 'pj-col-type', 'pj-col-amount', 'pj-col-status', 'pj-col-proof', 'pj-col-action',
     ]);
     expect([...table.querySelectorAll('colgroup col')].every((c) => !c.getAttribute('style'))).toBe(true);
     expect(table.classList.contains('pj-table-sized')).toBe(false);
 
-    // Five handles for six columns: nothing follows the last one, so its edge cannot be moved.
+    // Five handles for seven columns: nothing follows the last one, and the proof icon column has none.
     expect(container.querySelectorAll('.pj-resizer')).toHaveLength(5);
   });
 
@@ -648,7 +676,7 @@ describe('CampaignPaymentsTab', () => {
     const { container } = render(
       <CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />,
     );
-    stubHeaderWidths(container, [100, 200, 300, 100, 200, 100]);
+    stubHeaderWidths(container, [100, 200, 300, 100, 150, 50, 100]);
 
     fireEvent.keyDown(container.querySelectorAll('.pj-resizer')[0], { key: 'ArrowRight' });
 
@@ -666,7 +694,7 @@ describe('CampaignPaymentsTab', () => {
       <CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />,
     );
     // The beneficiary column is already at the 64px floor, so it can give nothing away.
-    stubHeaderWidths(container, [100, 64, 300, 100, 200, 236]);
+    stubHeaderWidths(container, [100, 64, 300, 100, 136, 64, 236]);
 
     fireEvent.keyDown(container.querySelectorAll('.pj-resizer')[0], { key: 'ArrowRight' });
 
@@ -681,7 +709,7 @@ describe('CampaignPaymentsTab', () => {
     setupMocks();
     const payouts = [
       { ...samplePayout, id: 'a', payeeName: 'Scale That' },
-      { ...samplePayout, id: 'b', payeeName: 'Autre Fournisseur', typeCode: '65-ges' },
+      { ...samplePayout, id: 'b', payeeName: 'Autre Fournisseur', typeCode: '628-ges' },
     ];
     render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
 
@@ -1134,5 +1162,194 @@ describe('CampaignPaymentsTab', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(document.querySelector('.side-panel')).toBeNull();
+  });
+});
+
+// ── Journal: proof column (accounting-export EXP-9) ─────────────────────────
+
+describe('CampaignPaymentsTab — proof column', () => {
+  const mockSaveProof = savePaymentProof as ReturnType<typeof vi.fn>;
+  const proof = { date: '2026-06-02', reference: 'FAC-2026-0187', fileName: 'facture.pdf', hasFile: true };
+
+  it('offers a proof button on every payout, whatever its status (post-sprint Lot 5)', () => {
+    setupMocks();
+    const payouts = [
+      { ...samplePayout, id: 'done' },
+      { ...inFlightPayout, id: 'in-flight' },
+      { ...releasedPayout, id: 'released' },
+      { ...samplePayout, id: 'failed', status: 'FAILED' as const },
+      { ...samplePayout, id: 'cancelled', status: 'CANCELLED' as const },
+    ];
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
+
+    expect(screen.getAllByRole('button', { name: 'add' })).toHaveLength(5);
+    expect(document.querySelectorAll('.acx-clip')).toHaveLength(5);
+  });
+
+  it('saves a proof on a PENDING payout in flight', async () => {
+    setupMocks();
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    const pending = { ...inFlightPayout, id: 'in-flight' };
+    mockSaveProof.mockResolvedValue({ ...pending, proof });
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [pending], refetch })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'add' }));
+    fireEvent.change(screen.getByPlaceholderText('referencePlaceholder'), { target: { value: 'FAC-2026-0187' } });
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+
+    await waitFor(() => expect(refetch).toHaveBeenCalledWith(true));
+    expect(mockSaveProof).toHaveBeenCalledWith('camp-1', 'in-flight', { date: '', reference: 'FAC-2026-0187', file: null });
+  });
+
+  it('shows 📎 titled with the reference when a proof exists, « +📎 » otherwise', () => {
+    setupMocks();
+    const payouts = [{ ...samplePayout, id: 'with', proof }, { ...samplePayout, id: 'without' }];
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts })} />);
+
+    const has = screen.getByRole('button', { name: 'has:{"name":"FAC-2026-0187"}' });
+    expect(has).toHaveClass('acx-clip', 'has');
+    expect(has.textContent).toBe('📎');
+    const add = screen.getByRole('button', { name: 'add' });
+    expect(add).toHaveClass('acx-clip', 'add');
+    expect(add.textContent).toBe('+📎');
+  });
+
+  it('opens the proof dialog prefilled, without opening the detail panel', () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [{ ...samplePayout, proof }] })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^has:/ }));
+
+    expect(document.querySelector('.side-panel')).toBeNull();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveClass('mod', 'mod-sm');
+    expect(within(dialog).getByDisplayValue('2026-06-02')).toBeDefined();
+    expect(within(dialog).getByDisplayValue('FAC-2026-0187')).toBeDefined();
+    // Context line in the journal's own formatting: fr-FR amount, Paris day of the execution.
+    expect(within(dialog).getByText(/^context:/).textContent).toContain('"label":"Achat fournitures"');
+    expect(within(dialog).getByText(/^context:/).textContent).toContain('"date":"01/06/2026"');
+  });
+
+  it('saves the proof and asks the tab to refresh the payouts', async () => {
+    setupMocks();
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    mockSaveProof.mockResolvedValue({ ...samplePayout, proof });
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout], refetch })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'add' }));
+    fireEvent.change(screen.getByPlaceholderText('referencePlaceholder'), { target: { value: 'FAC-2026-0187' } });
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+
+    await waitFor(() => expect(refetch).toHaveBeenCalledWith(true));
+    expect(mockSaveProof).toHaveBeenCalledWith('camp-1', 'payout-1', { date: '', reference: 'FAC-2026-0187', file: null });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+// ── Journal: « Exporter cette campagne » (accounting-export EXP-12) ─────────
+
+describe('CampaignPaymentsTab — export this campaign', () => {
+  const SUMMARY = {
+    newCount: 3,
+    newIn: 2,
+    newOut: 1,
+    lastBaselineExport: { id: 'x1', createdAt: '2026-11-04T08:12:00Z', operationCount: 38, formatName: 'BasiCompta', fileName: 'basicompta-2026-11-04.xlsx' },
+    hasExports: true,
+    totalCount: 40,
+    firstOperationDate: '2026-01-05',
+    firstOperationDateByCampaign: {},
+    basicomptaRowsPerFile: 898,
+  };
+  const exportButton = () => screen.getByRole('button', { name: '⬇ journal.export' });
+  const exportDialog = () => screen.getByRole('dialog', { name: 'exportModal.title' });
+  const accountingRequests = () => [
+    accountingApi.getAccountingSummary, accountingApi.listExportProfiles, accountingApi.previewExport,
+    accountingApi.getAssociationProfile, accountingApi.getCampaigns,
+  ].reduce((n, fn) => n + fn.mock.calls.length, 0);
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    accountingApi.getAccountingSummary.mockResolvedValue(SUMMARY);
+    accountingApi.listExportProfiles.mockResolvedValue([]);
+    accountingApi.previewExport.mockResolvedValue({ count: 2, fileCount: 1 });
+    accountingApi.getAssociationProfile.mockResolvedValue({ id: 'asso-1' });
+    accountingApi.getCampaigns.mockResolvedValue([{ id: 'camp-1', name: 'Test Campaign' }]);
+  });
+
+  it('replaces the CSV export with « ⬇ Exporter cette campagne », enabled even on an empty journal', () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
+
+    expect(exportButton()).toHaveClass('cm-btn', 'cm-btn-ghost', 'cm-btn-sm');
+    expect(exportButton()).toBeEnabled();
+  });
+
+  it('sends no accounting request before the window is opened', async () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />);
+
+    // Let every mount effect of the tab settle: none of them may reach the accounting side.
+    await act(async () => {});
+    expect(accountingRequests()).toBe(0);
+    expect(screen.queryByRole('dialog', { name: 'exportModal.title' })).toBeNull();
+  });
+
+  it('opens the export window preset on this campaign, its expenses and the whole history (all editable)', async () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments({ payouts: [samplePayout] })} />);
+
+    fireEvent.click(exportButton());
+
+    expect(exportDialog()).toBeInTheDocument();
+    await waitFor(() => expect(accountingApi.previewExport.mock.calls.at(-1)?.[0]).toMatchObject({
+      campaignId: 'camp-1', type: 'OUT', period: 'ALL',
+    }), { timeout: 3000 });
+    const dialog = within(exportDialog());
+    expect(dialog.getByRole('button', { name: 'exportModal.types.OUT' })).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('combobox', { name: 'exportModal.rows.period' })).toHaveValue('ALL');
+    await dialog.findByRole('option', { name: 'Test Campaign' });
+    const campaignSelect = dialog.getByRole('combobox', { name: 'exportModal.rows.campaign' });
+    expect(campaignSelect).toHaveValue('camp-1');
+    expect(campaignSelect).toBeEnabled();
+    // The format editor opens from here too (the window owns it).
+    expect(dialog.getByRole('button', { name: /exportModal\.createFormat/ })).toBeEnabled();
+    expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(1);
+    expect(accountingApi.listExportProfiles).toHaveBeenCalledTimes(1);
+    expect(accountingApi.getAssociationProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an error instead of an endless skeleton when a load fails, and « Réessayer » reloads only what failed', async () => {
+    setupMocks();
+    accountingApi.getAccountingSummary.mockRejectedValueOnce(new Error('down'));
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
+
+    fireEvent.click(exportButton());
+    const error = await within(exportDialog()).findByTestId('export-modal-error');
+    expect(error).toHaveTextContent('errors.serverError');
+    expect(accountingApi.previewExport).not.toHaveBeenCalled();
+
+    fireEvent.click(within(error).getByRole('button', { name: 'exportModal.retry' }));
+
+    await waitFor(() => expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(accountingApi.previewExport.mock.calls.at(-1)?.[0]).toMatchObject({
+      campaignId: 'camp-1', type: 'OUT', period: 'ALL',
+    }), { timeout: 3000 });
+    expect(screen.queryByTestId('export-modal-error')).toBeNull();
+    expect(accountingApi.listExportProfiles).toHaveBeenCalledTimes(1);
+    expect(accountingApi.getAssociationProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the window and reloads its data on the next opening', async () => {
+    setupMocks();
+    render(<CampaignPaymentsTab campaign={campaign} payments={setupPayments()} />);
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(exportDialog()).getByRole('button', { name: 'exportModal.cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'exportModal.title' })).toBeNull();
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(accountingApi.getAccountingSummary).toHaveBeenCalledTimes(2));
+    expect(exportDialog()).toBeInTheDocument();
   });
 });

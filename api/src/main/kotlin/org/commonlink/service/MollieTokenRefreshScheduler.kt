@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service
  * `…initial-delay-ms` (default 2 min). `fixedDelay` semantics: the gap is measured from the end of
  * the previous sweep, so a slow or failing sweep never overlaps the next one.
  *
- * Disabled by `app.mollie.connect.token-refresh.enabled=false`. The sweep itself lives in
+ * Off unless `app.mollie.connect.token-refresh.enabled=true` (missing key = off): since the switch to
+ * HelloAsso no association collects through Mollie, so there is no grant worth keeping warm. Turning
+ * it back on is required as soon as one does again. The sweep itself lives in
  * [MollieTokenRefreshExecutor], which stays available as a bean for direct invocation in tests and
  * operational tooling even when the schedule is off.
  *
@@ -24,7 +26,7 @@ import org.springframework.stereotype.Service
     prefix = "app.mollie.connect.token-refresh",
     name = ["enabled"],
     havingValue = "true",
-    matchIfMissing = true,
+    matchIfMissing = false,
 )
 class MollieTokenRefreshScheduler(private val executor: MollieTokenRefreshExecutor) {
 

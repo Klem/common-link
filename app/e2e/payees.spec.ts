@@ -1,6 +1,5 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-
-const API_BASE = 'http://localhost:8080';
+import { apiRoute, fulfill } from './apiRoute';
 
 const mockAssoUser = {
   id: 'e2e-asso-1',
@@ -40,8 +39,8 @@ test.describe('Payees page', () => {
   test('Payees page loads for association user', async ({ page, context }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -52,16 +51,16 @@ test.describe('Payees page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/auth/me`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/auth/me'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(mockAssoUser),
       }),
     );
 
-    await page.route(`${API_BASE}/api/association/payees`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/association/payees'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),
@@ -80,8 +79,8 @@ test.describe('Payees page', () => {
   test('Search input accepts only digits', async ({ page, context }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -92,8 +91,8 @@ test.describe('Payees page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/association/payees`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/association/payees'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),
@@ -116,8 +115,8 @@ test.describe('Payees page', () => {
   test('Sidebar link is active on payees page', async ({ page, context }) => {
     await setAuthCookies(context, 'ASSOCIATION', mockAssoUser.id);
 
-    await page.route(`${API_BASE}/api/auth/refresh`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/auth/refresh'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -128,8 +127,8 @@ test.describe('Payees page', () => {
       }),
     );
 
-    await page.route(`${API_BASE}/api/association/payees`, (route) =>
-      route.fulfill({
+    await page.route(apiRoute('/api/association/payees'), (route) =>
+      fulfill(route, {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([]),

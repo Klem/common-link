@@ -123,4 +123,16 @@ class SecurityConfigTest {
             .andExpect(header().string("Access-Control-Expose-Headers", containsString("Authorization")))
             .andExpect(header().string("Access-Control-Expose-Headers", containsString("Content-Disposition")))
     }
+
+    @Test
+    fun `CORS actual request exposes the accounting export headers to scripts`() {
+        every { jwtService.extractUserId(any()) } throws RuntimeException("invalid token")
+
+        mockMvc.perform(
+            get("/api/auth/me")
+                .header("Origin", "http://localhost:3000")
+        )
+            .andExpect(header().string("Access-Control-Expose-Headers", containsString("X-Export-Id")))
+            .andExpect(header().string("Access-Control-Expose-Headers", containsString("X-Operation-Count")))
+    }
 }

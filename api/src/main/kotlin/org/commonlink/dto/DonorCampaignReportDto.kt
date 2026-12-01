@@ -34,8 +34,9 @@ data class DonorCampaignReportDto(
  * One confirmed payout of the campaign, as shown in the donor's "bilan" fund-use detail.
  *
  * @property sectionCode budget section code this payout belongs to, for grouping under
- *   [DonorCampaignReportDto.variance]'s per-category disclosure — same prefix convention as
- *   [ReportingService.buildActualMap] ("60-mat" → "60").
+ *   [DonorCampaignReportDto.variance]'s per-category disclosure — resolved by
+ *   [org.commonlink.service.BudgetSectionMatcher] like the variance ("606-mat" → section "60"); the
+ *   bare account when no section matches.
  */
 data class CampaignPayoutLineDto(
     val payoutId: UUID,

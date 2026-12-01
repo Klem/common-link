@@ -99,7 +99,7 @@ class PayoutFundsAvailabilityConcurrencyTest : RealPostgresTest() {
     private fun create(campaignId: UUID, amount: String): UUID =
         payoutService.create(
             campaignId,
-            CreatePayoutRequest(payeeId, ibanId, BigDecimal(amount), PayoutKind.EXPENSE, "60-mat",
+            CreatePayoutRequest(payeeId, ibanId, BigDecimal(amount), PayoutKind.EXPENSE, "606-mat",
                 "Achat matériel pédagogique — facture FAC-001"),
             associationUserId,
         ).id

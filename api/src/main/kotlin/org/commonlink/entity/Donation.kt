@@ -59,9 +59,14 @@ class Donation(
     @Column(name = "payment_method", length = 32)
     var paymentMethod: String? = null,
 
-    /** French plan comptable prefix used for budget variance reporting. Default "74" (subventions). */
+    /**
+     * French accounting account of the donation, used by budget variance reporting and accounting exports.
+     *
+     * Default "7541" — « Dons manuels » (règlement ANC 2018-06). Donors are natural persons (contrat
+     * type donateur), so 7542 « Mécénats » is never produced.
+     */
     @Column(name = "type_code", nullable = false, length = 50)
-    var typeCode: String = "74",
+    var typeCode: String = "7541",
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

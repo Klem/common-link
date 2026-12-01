@@ -1,6 +1,7 @@
 import type { PaymentProviderId, ProviderReadinessStatus } from '@/types/paymentProvider';
 import type { VerificationStatus } from '@/types/association';
 import type { DocumentSlotDto, OptionalDocumentDto } from '@/types/verification';
+import { SortDirection } from '@/types/donor-campaign';
 
 export type { Page } from '@/types/payment';
 
@@ -239,6 +240,29 @@ export interface HelloAssoLinkAttemptPage {
   totalPages: number;
 }
 
+/**
+ * Sortable columns of the HelloAsso attempts table — the `sort` values accepted by
+ * `GET /api/admin/helloasso/link-attempts` (server whitelist, any other value → 400). `outcome` sorts in the enum's
+ * declaration order (the order of the statistics), not by translated label.
+ */
+export const HelloAssoLinkAttemptSort = {
+  DATE: 'date',
+  ASSOCIATION: 'association',
+  OUTCOME: 'outcome',
+  ORGANIZATION: 'organization',
+  ORGANIZATION_RNA: 'organization_rna',
+  ASSOCIATION_RNA: 'association_rna',
+} as const;
+export type HelloAssoLinkAttemptSort = (typeof HelloAssoLinkAttemptSort)[keyof typeof HelloAssoLinkAttemptSort];
+
+/**
+ * Direction an attempts column is sorted in on its first click: newest first for the date, ascending (A→Z, enum
+ * order for the outcome) for the others — same rule as the accounting tables' `defaultSortDirection`.
+ */
+export function defaultHelloAssoLinkAttemptSortDirection(key: HelloAssoLinkAttemptSort): SortDirection {
+  return key === HelloAssoLinkAttemptSort.DATE ? SortDirection.DESC : SortDirection.ASC;
+}
+
 /** Query of the HelloAsso link-attempt endpoints; the period is `[from, to)`, ISO-8601 instants. */
 export interface HelloAssoLinkAttemptQuery {
   from: string;
@@ -249,4 +273,8 @@ export interface HelloAssoLinkAttemptQuery {
   page?: number;
   /** Page size, at most 100 server-side. */
   size?: number;
+  /** Column sorted server-side on the whole period before paging; absent = date, newest first. */
+  sort?: HelloAssoLinkAttemptSort;
+  /** Sort direction; absent = descending. */
+  direction?: SortDirection;
 }

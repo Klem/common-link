@@ -109,8 +109,10 @@ export interface PayoutDto {
   ibanValue: string;
   amount: number;
   kind: PayoutKind;
-  /** French plan comptable code, e.g. "60-mat", "64-rem". */
+  /** French plan comptable code, e.g. "606-mat", "641-rem". */
   typeCode: string;
+  /** Opaque public reference (« N° d'opération » of accounting exports); null for older payouts. */
+  publicRef: string | null;
   label: string;
   status: PayoutStatus;
   createdAt: string;
@@ -132,7 +134,45 @@ export interface PayoutDto {
    * than inventing a reference: a payout that never reached a bank has none to show.
    */
   bridgePaymentTransactionId: string | null;
+  /** Proof (« justificatif ») of the payout, whatever its status; null when none. */
+  proof: PayoutProofDto | null;
 }
+
+/**
+ * Proof (« justificatif ») attached to a payout (`PUT …/payments/{id}/proof`, accounting-export EXP-2), whatever its
+ * status since the post-sprint Lot 5 (it can be chosen in the issuance form). Every part is optional: a proof may
+ * carry only a date, only a reference, or only a file.
+ */
+export interface PayoutProofDto {
+  /** Date printed on the proof (ISO `yyyy-MM-dd`), null when not given. */
+  date: string | null;
+  /** Reference of the proof (invoice number…), at most {@link PROOF_REFERENCE_MAX_LENGTH} characters. */
+  reference: string | null;
+  /** Original name of the stored file, null without file. */
+  fileName: string | null;
+  /** Whether a file is stored (downloadable from `GET …/proof/file`). */
+  hasFile: boolean;
+}
+
+/** Maximum length of a proof reference, mirrored from the backend (422 beyond). */
+export const PROOF_REFERENCE_MAX_LENGTH = 100;
+
+/** Maximum size of a proof file in bytes (10 MB), mirrored from the backend (422 or 413 beyond). */
+export const PROOF_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/** Content types accepted for a proof file, mirrored from the backend (PDF, JPEG, PNG). */
+export const PROOF_ACCEPTED_CONTENT_TYPES: readonly string[] = ['application/pdf', 'image/jpeg', 'image/png'];
+
+/** `code` property of a 422 refusing a proof (`PUT …/proof`). Backend enum `PayoutProofErrorCode`. */
+export const PayoutProofErrorCode = {
+  /** The trimmed reference is longer than {@link PROOF_REFERENCE_MAX_LENGTH} characters. */
+  REFERENCE_TOO_LONG: 'PROOF_REFERENCE_TOO_LONG',
+  /** The file is over 10 MB, not a PDF / JPEG / PNG, or its bytes contradict its declared type. */
+  FILE_REJECTED: 'PROOF_FILE_REJECTED',
+  /** `removeFile=true` sent together with a new file (the dialog never does: picking a file cancels the removal). */
+  REMOVE_AND_REPLACE_FILE: 'PROOF_REMOVE_AND_REPLACE_FILE',
+} as const;
+export type PayoutProofErrorCode = (typeof PayoutProofErrorCode)[keyof typeof PayoutProofErrorCode];
 
 /** True while the payout's transfer is engaged but not yet settled by the bank. */
 export function isPayoutInFlight(payout: PayoutDto): boolean {

@@ -5,8 +5,10 @@ import org.commonlink.entity.Payout
 import org.commonlink.entity.PayoutErrorCode
 import org.commonlink.entity.PayoutKind
 import org.commonlink.entity.PayoutStatus
+import org.commonlink.repository.PayoutProofSummary
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -20,12 +22,16 @@ import java.util.UUID
  * @param ibanValue Masked or full IBAN string.
  * @param amount Amount in euros.
  * @param kind High-level category (REMUNERATION or EXPENSE).
- * @param typeCode French plan comptable code, e.g. "60-mat", "64-rem".
+ * @param typeCode French plan comptable code, e.g. "606-mat", "641-rem".
+ * @param publicRef Opaque public reference (« N° d'opération » of accounting exports); null for older payouts.
  * @param label Justification text provided by the association.
  * @param status Current lifecycle status.
  * @param createdAt When the payout was created.
  * @param confirmedAt When the payout was confirmed; null if still PENDING.
  * @param onchainJobId UUID of the on-chain job enqueued on confirmation; null until confirmed.
+ * @param proof Proof (« justificatif ») entered by the association, or null when there is none. Any payout can carry
+ *   one, whatever its status; filled by the list/get/proof endpoints only — create/confirm/cancel do not look it up
+ *   and return null (a created payout has none yet; the frontend re-reads the list after confirm and cancel).
  */
 data class PayoutDto(
     val id: UUID,
@@ -37,6 +43,7 @@ data class PayoutDto(
     val amount: BigDecimal,
     val kind: PayoutKind,
     val typeCode: String,
+    val publicRef: UUID?,
     val label: String,
     val status: PayoutStatus,
     val createdAt: Instant,
@@ -69,9 +76,39 @@ data class PayoutDto(
      * appears when Bridge reports the transaction, so a payout that never reached a bank has none.
      */
     val bridgePaymentTransactionId: String? = null,
+    val proof: PayoutProofDto? = null,
 )
 
-fun Payout.toDto() = PayoutDto(
+/**
+ * Proof (« justificatif ») of a payout as shown to the association, without the file itself (downloaded separately).
+ *
+ * @param date Date of the proof document, if entered.
+ * @param reference Reference of the proof document (e.g. invoice number), if entered.
+ * @param fileName Name of the stored file, or null when the proof has no file.
+ * @param hasFile Whether a file can be downloaded (`GET …/proof/file`).
+ */
+data class PayoutProofDto(
+    val date: LocalDate?,
+    val reference: String?,
+    val fileName: String?,
+    val hasFile: Boolean,
+)
+
+/** Maps the file-less projection of a proof to its DTO. */
+fun PayoutProofSummary.toDto() = PayoutProofDto(
+    date = proofDate,
+    reference = reference,
+    fileName = fileName,
+    hasFile = fileName != null,
+)
+
+/**
+ * Maps a payout to its DTO.
+ *
+ * @param proof The payout's proof, looked up by the caller in one batch query (null when it has none, or when the
+ *   caller knows none can exist).
+ */
+fun Payout.toDto(proof: PayoutProofDto? = null) = PayoutDto(
     id = id,
     campaignId = campaign.id!!,
     payeeId = payee.id!!,
@@ -81,6 +118,7 @@ fun Payout.toDto() = PayoutDto(
     amount = amount,
     kind = kind,
     typeCode = typeCode,
+    publicRef = publicRef,
     label = label,
     status = status,
     createdAt = createdAt,
@@ -90,4 +128,5 @@ fun Payout.toDto() = PayoutDto(
     bridgeLastErrorCode = bridgeLastErrorCode,
     bridgeCheckoutUrl = bridgeCheckoutUrl,
     bridgePaymentTransactionId = bridgePaymentTransactionId,
+    proof = proof,
 )

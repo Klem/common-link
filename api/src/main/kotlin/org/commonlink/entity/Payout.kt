@@ -22,8 +22,9 @@ import java.util.UUID
  * On terminal failure the status becomes [PayoutStatus.FAILED]. A PENDING payout with no transfer in
  * progress can be withdrawn by the association: [PayoutStatus.CANCELLED].
  *
- * The [typeCode] stores the French plan comptable category code (e.g. "60-mat", "64-rem")
- * selected by the user; [kind] is the derived high-level group used for budget reporting.
+ * The [typeCode] stores the French plan comptable account chosen by the user: a preset carries the
+ * detailed 3-digit account before its `-` (e.g. "606-mat", "641-rem"), a code typed under « Autre »
+ * is stored as typed. [kind] is the derived high-level group used for budget reporting.
  *
  * [payeeIbanId]/[payeeIbanValue] are a denormalized snapshot of the [PayeeIban] used at
  * creation time, not a JPA relation — later edits or deletion of that IBAN must never
@@ -60,9 +61,18 @@ class Payout(
     @Column(name = "kind", nullable = false, length = 20)
     val kind: PayoutKind,
 
-    /** French plan comptable code, e.g. "60-mat", "64-rem". */
+    /** French plan comptable code: the account before `-` (e.g. "606-mat", "641-rem"), or a typed code. */
     @Column(name = "type_code", nullable = false, length = 50)
     val typeCode: String,
+
+    /**
+     * Opaque public reference of the operation, shown as « N° d'opération » in accounting exports.
+     *
+     * Minted at creation; null only for payouts created before the accounting-export sprint (no
+     * backfill). Distinct from the Bridge identifiers, which exist only once a transfer is ordered.
+     */
+    @Column(name = "public_ref", unique = true, updatable = false)
+    val publicRef: UUID? = UUID.randomUUID(),
 
     /** Justification text — object of payment, invoice reference, etc. */
     @Column(name = "label", nullable = false, length = 500)

@@ -41,6 +41,7 @@ class PayeeService(
     private val vopService: VopService,
     private val payoutRepository: PayoutRepository,
     private val ibanFingerprint: IbanFingerprint,
+    private val payoutProofService: PayoutProofService,
 ) {
 
     /**
@@ -301,14 +302,8 @@ class PayeeService(
     }
 
     /**
-     * Resolves the association profile id for the given user.
-     *
-     * @param userId UUID of the authenticated user.
-     * @return UUID of the corresponding [org.commonlink.entity.AssociationProfile].
-     * @throws UserNotFoundException if no profile exists for this user.
-     */
-    /**
-     * Returns all payouts for a given payee, scoped to the authenticated association.
+     * Returns all payouts for a given payee, scoped to the authenticated association, each with its proof (one batch
+     * query, file contents never loaded — [PayoutProofService.proofsByPayoutId]).
      *
      * @param userId UUID of the authenticated association user.
      * @param payeeId UUID of the payee.
@@ -319,11 +314,18 @@ class PayeeService(
         val associationId = resolveAssociationId(userId)
         payeeRepository.findByIdAndAssociationId(payeeId, associationId)
             .orElseThrow { UserNotFoundException("Payee not found") }
-        return payoutRepository
-            .findByPayeeIdAndPayeeAssociationIdOrderByCreatedAtDesc(payeeId, associationId)
-            .map { it.toDto() }
+        val payouts = payoutRepository.findByPayeeIdAndPayeeAssociationIdOrderByCreatedAtDesc(payeeId, associationId)
+        val proofs = payoutProofService.proofsByPayoutId(payouts.map { it.id })
+        return payouts.map { it.toDto(proof = proofs[it.id]) }
     }
 
+    /**
+     * Resolves the association profile id for the given user.
+     *
+     * @param userId UUID of the authenticated user.
+     * @return UUID of the corresponding [org.commonlink.entity.AssociationProfile].
+     * @throws UserNotFoundException if no profile exists for this user.
+     */
     private fun resolveAssociationId(userId: UUID): UUID =
         associationProfileRepository.findByUserId(userId)
             .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }

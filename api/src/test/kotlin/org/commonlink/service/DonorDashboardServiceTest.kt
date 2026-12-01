@@ -6,6 +6,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AuthProvider
 import org.commonlink.entity.Campaign
@@ -36,6 +37,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Optional
 import java.util.UUID
+import org.springframework.data.domain.Sort
 
 private fun <T> T.setId(id: UUID): T = also {
     it!!.javaClass.getDeclaredField("id").also { f -> f.isAccessible = true }.set(it, id)
@@ -178,7 +180,7 @@ class DonorDashboardServiceTest {
     @Test
     fun `listDonations maps rows and resolves receipt availability for the whole page`() {
         resolvesDonor()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(donation()))
         every { donationReceiptRepository.findRefsByDonationIds(listOf(donationId)) } returns listOf(
             object : DonationReceiptRepository.ReceiptRefRow {
@@ -190,7 +192,7 @@ class DonorDashboardServiceTest {
             DonationAllocationDto(donationId, usedAmount = BigDecimal("60.00"), remainingAmount = BigDecimal("40.00"), fundedPayouts = emptyList())
         )
 
-        val page = service.listDonations(userId, null, null, 0, 20)
+        val page = service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20)
 
         assertThat(page.content).hasSize(1)
         with(page.content[0]) {
@@ -210,12 +212,12 @@ class DonorDashboardServiceTest {
     @Test
     fun `listDonations marks a donation without receipt as unavailable`() {
         resolvesDonor()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(donation()))
         every { donationReceiptRepository.findRefsByDonationIds(listOf(donationId)) } returns emptyList()
         every { donationAllocationService.allocateCampaign(campaignId) } returns emptyList()
 
-        val row = service.listDonations(userId, null, null, 0, 20).content[0]
+        val row = service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20).content[0]
 
         assertThat(row.receiptAvailable).isFalse()
         assertThat(row.receiptNumber).isNull()
@@ -230,7 +232,7 @@ class DonorDashboardServiceTest {
         val d1 = donation(id = donationId)
         val otherDonationId = UUID.randomUUID()
         val d2 = donation(id = otherDonationId) // same campaign as d1
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(listOf(d1, d2))
         every { donationReceiptRepository.findRefsByDonationIds(any()) } returns emptyList()
         every { donationAllocationService.allocateCampaign(campaignId) } returns listOf(
@@ -238,7 +240,7 @@ class DonorDashboardServiceTest {
             DonationAllocationDto(otherDonationId, usedAmount = BigDecimal("20"), remainingAmount = BigDecimal("80"), fundedPayouts = emptyList()),
         )
 
-        service.listDonations(userId, null, null, 0, 20)
+        service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20)
 
         verify(exactly = 1) { donationAllocationService.allocateCampaign(campaignId) }
     }
@@ -246,36 +248,41 @@ class DonorDashboardServiceTest {
     @Test
     fun `listDonations issues no receipt query on an empty page`() {
         resolvesDonor()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, any()) } returns
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(emptyList(), Pageable.ofSize(20), 0)
 
-        assertThat(service.listDonations(userId, null, null, 0, 20).content).isEmpty()
+        assertThat(service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20).content).isEmpty()
         verify(exactly = 0) { donationReceiptRepository.findRefsByDonationIds(any()) }
     }
 
     @Test
-    fun `listDonations forwards both filters to the query, combined`() {
+    fun `listDonations forwards both filters to the query, the year as Europe-Paris bounds`() {
         resolvesDonor()
-        every { donationRepository.findByDonorIdFiltered(donorId, assocAId, 2024, any()) } returns
+        // 1 January 00:00 Paris (UTC+1 in winter) = 31 December 23:00 UTC of the previous year.
+        val paris2024 = Instant.parse("2023-12-31T23:00:00Z")..<Instant.parse("2024-12-31T23:00:00Z")
+        every { donationRepository.findByDonorIdFiltered(donorId, assocAId, paris2024, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
             PageImpl(emptyList(), Pageable.ofSize(20), 0)
 
-        service.listDonations(userId, assocAId, 2024, 0, 20)
+        service.listDonations(userId, assocAId, 2024, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20)
 
-        verify { donationRepository.findByDonorIdFiltered(donorId, assocAId, 2024, any()) }
+        verify { donationRepository.findByDonorIdFiltered(donorId, assocAId, paris2024, DonorDonationSort.DATE, Sort.Direction.DESC, any()) }
     }
 
     @Test
-    fun `listDonations passes page and size through without imposing a sort`() {
+    fun `listDonations forwards sort and direction to the query, paging through the Pageable only`() {
         resolvesDonor()
         val pageable = slot<org.springframework.data.domain.Pageable>()
-        every { donationRepository.findByDonorIdFiltered(donorId, null, null, capture(pageable)) } returns
-            PageImpl(emptyList(), Pageable.ofSize(20), 0)
+        every {
+            donationRepository.findByDonorIdFiltered(
+                donorId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, capture(pageable),
+            )
+        } returns PageImpl(emptyList(), Pageable.ofSize(20), 0)
 
-        service.listDonations(userId, null, null, 2, 50)
+        service.listDonations(userId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, 2, 50)
 
         assertThat(pageable.captured.pageNumber).isEqualTo(2)
         assertThat(pageable.captured.pageSize).isEqualTo(50)
-        // The ordering belongs to the query; a Sort here would append a second ORDER BY
+        // The ordering is built by the query from the whitelisted sort; the Pageable carries no Sort of its own
         assertThat(pageable.captured.sort.isSorted).isFalse()
     }
 
@@ -283,16 +290,39 @@ class DonorDashboardServiceTest {
     fun `listDonations rejects paging and year values outside their range`() {
         resolvesDonor()
 
-        assertThatThrownBy { service.listDonations(userId, null, null, -1, 20) }
+        assertThatThrownBy { service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, -1, 20) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { service.listDonations(userId, null, null, 0, 0) }
+        assertThatThrownBy { service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 0) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { service.listDonations(userId, null, null, 0, 101) }
+        assertThatThrownBy { service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 101) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { service.listDonations(userId, null, 1999, 0, 20) }
+        assertThatThrownBy { service.listDonations(userId, null, 1999, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { service.listDonations(userId, null, 2999, 0, 20) }
+        assertThatThrownBy { service.listDonations(userId, null, 2999, DonorDonationSort.DATE, Sort.Direction.DESC, 0, 20) }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `listDonations refuses a page whose offset overflows an Int, before any query`() {
+        resolvesDonor()
+
+        // 2147483647 * 100 would silently truncate to a negative / wrong offset if it reached the query.
+        assertThatThrownBy { service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, Int.MAX_VALUE, 100) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessage("page is out of range")
+        verify(exactly = 0) { donationRepository.findByDonorIdFiltered(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `listDonations accepts the last page whose offset still fits in an Int`() {
+        resolvesDonor()
+        every { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) } returns
+            PageImpl(emptyList(), Pageable.ofSize(1), 0)
+
+        // offset = 2147483647 * 1 = Int.MAX_VALUE: the boundary itself is legal.
+        service.listDonations(userId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, Int.MAX_VALUE, 1)
+
+        verify { donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, any()) }
     }
 
     @Test
@@ -304,13 +334,31 @@ class DonorDashboardServiceTest {
                 override fun getName() = "Alpha"
             }
         )
-        every { donationRepository.findDistinctYearsByDonorId(donorId) } returns listOf(2026, 2024)
+        every { donationRepository.findConfirmedInstantsByDonorId(donorId) } returns listOf(
+            Instant.parse("2024-03-01T10:00:00Z"),
+            Instant.parse("2026-02-01T10:00:00Z"),
+            Instant.parse("2024-07-01T10:00:00Z"),
+        )
 
         val filters = service.getFilters(userId)
 
         assertThat(filters.associations).singleElement()
             .satisfies({ assertThat(it.id).isEqualTo(assocAId); assertThat(it.name).isEqualTo("Alpha") })
         assertThat(filters.years).containsExactly(2026, 2024)
+    }
+
+    @Test
+    fun `getFilters files a donation of 31 December 23-30 UTC under the next Paris year`() {
+        resolvesDonor()
+        every { donationRepository.findDistinctAssociationsByDonorId(donorId) } returns emptyList()
+        every { donationRepository.findConfirmedInstantsByDonorId(donorId) } returns listOf(
+            // 1 January 2026 00:30 in Paris.
+            Instant.parse("2025-12-31T23:30:00Z"),
+            // 31 December 2024 23:30 in Paris: still 2024.
+            Instant.parse("2024-12-31T22:30:00Z"),
+        )
+
+        assertThat(service.getFilters(userId).years).containsExactly(2026, 2024)
     }
 
     // ── Receipt ───────────────────────────────────────────────────────────

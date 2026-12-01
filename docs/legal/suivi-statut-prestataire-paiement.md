@@ -79,6 +79,14 @@ qu'il ne l'aurait fait si la date exacte était connue.
 associations dont le prestataire est Mollie. Une association passée de Mollie à un autre prestataire
 conserve sa connexion Mollie, mais celle-ci n'est plus consultée périodiquement.
 
+*Complément du 27 novembre 2026 (livré dans le code, non encore déployé).* La consultation
+périodique automatique est désactivée dans tous les environnements, production comprise : depuis le
+passage à HelloAsso, aucune association n'encaisse plus par Mollie (constat de l'équipe à cette date).
+Les deux autres occasions, l'affichage de l'espace de l'association et l'actualisation qu'elle
+demande, restent en place. La consultation périodique se réactive par configuration, sans
+modification du code ; elle doit l'être avant de rattacher de nouveau une association à Mollie,
+faute de quoi son dossier n'avance côté CommonLink que lorsqu'elle ouvre son espace.
+
 ### 3.2 Un compte qui encaisse déjà n'est plus consulté
 
 Dès qu'un dossier est validé par le prestataire **et** que l'autorisation d'encaisser est accordée,
@@ -114,6 +122,10 @@ l'espace de l'association l'affiche comme un **complément demandé par le prest
 qui commencerait et s'achèverait entre deux consultations, soit en moins de cinq minutes, ne serait
 pas observé, et la demande de complément serait alors présentée comme un dossier simplement « à
 compléter ».
+*Complément du 27 novembre 2026* : la consultation périodique étant désactivée (point 3.1), les
+consultations n'ont plus lieu qu'à l'affichage de l'espace ou sur actualisation demandée ; l'écart
+entre deux consultations, et donc la durée d'un examen qui peut passer inaperçu, n'est plus borné à
+cinq minutes.
 
 ### 3.5 Le paiement test
 
@@ -135,6 +147,9 @@ Les courriels existants qui informent l'association d'un changement d'état de s
 désormais dès que la consultation périodique observe ce changement, sans attendre une visite. Dans
 un cas particulier — l'autorisation d'encaisser accordée après la validation du dossier — le
 courriel annonçant la validation peut être envoyé une seconde fois ; ce doublon est accepté.
+*Complément du 27 novembre 2026* : la consultation périodique étant désactivée (point 3.1), ces
+courriels ne partent plus qu'après une consultation déclenchée par l'association (affichage de son
+espace ou actualisation demandée).
 
 ## 4. Les éléments de preuve
 
@@ -169,6 +184,9 @@ recette, et activée dans la configuration de production. En recette, ni la cons
 périodique, ni l'actualisation demandée, ni le signal « complément demandé » ne sont donc
 observables ; seule une simulation de la validation est disponible, réservée à ces environnements.
 Aucun des comportements décrits au point 3 n'a, à ce jour, été observé sur un dossier réel.
+
+Depuis le 27 novembre 2026, la consultation périodique est également désactivée en production
+(point 3.1, complément de cette date).
 
 La limite de trente secondes de l'actualisation demandée est tenue en mémoire par chaque serveur :
 elle est remise à zéro au redémarrage et, si plusieurs serveurs fonctionnent simultanément,

@@ -222,7 +222,7 @@ object TestFixtures {
      * @param campaign The campaign receiving the donation.
      * @param amount Donation amount in euros.
      * @param confirmedAt When the payment was confirmed; null means unconfirmed.
-     * @param typeCode Plan comptable prefix for budget variance reporting (default "74").
+     * @param typeCode Accounting account of the donation (default "7541", « Dons manuels »).
      * @param createdAt Overridable so tests can simulate a donation old enough to be picked up by
      *   [org.commonlink.service.MolliePaymentReconciler]'s staleness threshold.
      */
@@ -232,7 +232,7 @@ object TestFixtures {
         amount: BigDecimal = BigDecimal("50.00"),
         providerRef: String = "test:${UUID.randomUUID()}",
         confirmedAt: Instant? = Instant.now(),
-        typeCode: String = "74",
+        typeCode: String = "7541",
         riskLevel: RiskLevel = RiskLevel.STANDARD,
         createdAt: Instant = Instant.now(),
     ) = Donation(
@@ -316,7 +316,7 @@ object TestFixtures {
         payeeIban: PayeeIban,
         amount: BigDecimal = BigDecimal("500.00"),
         kind: PayoutKind = PayoutKind.EXPENSE,
-        typeCode: String = "60-mat",
+        typeCode: String = "606-mat",
         label: String = "Achat matériel pédagogique — facture FAC-001",
         status: PayoutStatus = PayoutStatus.PENDING,
     ) = Payout(

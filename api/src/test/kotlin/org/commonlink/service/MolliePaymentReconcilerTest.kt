@@ -48,6 +48,8 @@ import java.util.UUID
     "app.frontend-url=http://localhost:3000",
     "app.vop.demo-mode=true",
     "app.mollie.reconciler.stale-after-minutes=15",
+    // Off by default since the HelloAsso switch (EXP-15); the bean under test only exists when enabled.
+    "app.mollie.reconciler.enabled=true",
 ])
 @Transactional
 class MolliePaymentReconcilerTest {

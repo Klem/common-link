@@ -1,4 +1,5 @@
-import { test, expect, BrowserContext, Page, Route } from '@playwright/test';
+import { test, expect, BrowserContext, Page } from '@playwright/test';
+import { API, fulfill, fulfillJson, isPreflight } from './apiRoute';
 
 /**
  * HelloAsso journey of the "Encaissement des dons" tab (lot G, S7-09). The API is simulated with `page.route`, like the
@@ -7,8 +8,8 @@ import { test, expect, BrowserContext, Page, Route } from '@playwright/test';
  * own mock mode (`HELLOASSO_MOCK`) is covered API-side by `HelloAssoEndToEndMockTest`.
  */
 
-const API_BASE = 'http://localhost:8080';
-const NOTIFICATION_URL = `${API_BASE}/api/public/webhooks/helloasso/tok-e2e`;
+/** Displayed as text only (never requested): the https dev API origin. */
+const NOTIFICATION_URL = 'https://localhost:8080/api/public/webhooks/helloasso/tok-e2e';
 
 const assoUser = {
   id: 'e2e-asso-ha',
@@ -57,9 +58,6 @@ async function setAuthCookies(context: BrowserContext) {
   ]);
 }
 
-const json = (route: Route, body: unknown, status = 200) =>
-  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-
 function paymentStatus(b: FakeBackend) {
   const linked = b.link === Link.OK;
   const now = new Date().toISOString();
@@ -87,45 +85,46 @@ function paymentStatus(b: FakeBackend) {
 
 /** Routes every API call the profile page makes; HelloAsso calls go through [backend]. */
 async function mockApi(page: Page, backend: FakeBackend) {
-  await page.route(`${API_BASE}/api/**`, async (route) => {
+  await page.route(API, async (route) => {
+    if (isPreflight(route)) return fulfill(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
     backend.calls.push(`${method} ${path}`);
 
     if (path === '/api/auth/refresh') {
-      return json(route, { accessToken: 'test-access-token', refreshToken: 'test-refresh-token', user: assoUser });
+      return fulfillJson(route, { accessToken: 'test-access-token', refreshToken: 'test-refresh-token', user: assoUser });
     }
-    if (path === '/api/association/me') return json(route, profile);
-    if (path === '/api/association/mandate') return json(route, { signed: true, mandateDocs: [], blocked: false });
-    if (path === '/api/mollie/connect/status') return json(route, { connected: false });
-    if (path === '/api/association/payment/status') return json(route, paymentStatus(backend));
-    if (path === '/api/association/documents/kyb') return json(route, []);
+    if (path === '/api/association/me') return fulfillJson(route, profile);
+    if (path === '/api/association/mandate') return fulfillJson(route, { signed: true, mandateDocs: [], blocked: false });
+    if (path === '/api/mollie/connect/status') return fulfillJson(route, { connected: false });
+    if (path === '/api/association/payment/status') return fulfillJson(route, paymentStatus(backend));
+    if (path === '/api/association/documents/kyb') return fulfillJson(route, []);
 
-    if (path === '/api/association/helloasso/notification-url') return json(route, { notificationUrl: NOTIFICATION_URL });
-    if (path === '/api/association/helloasso/onboarding-started') return route.fulfill({ status: 204 });
+    if (path === '/api/association/helloasso/notification-url') return fulfillJson(route, { notificationUrl: NOTIFICATION_URL });
+    if (path === '/api/association/helloasso/onboarding-started') return fulfill(route, { status: 204 });
     if (path === '/api/association/helloasso/credentials/verify') {
-      if (backend.keys === Keys.INVALID) return json(route, { code: 'HELLOASSO_INVALID_KEYS' }, 422);
+      if (backend.keys === Keys.INVALID) return fulfillJson(route, { code: 'HELLOASSO_INVALID_KEYS' }, 422);
       if (backend.keys === Keys.OTHER) {
-        return json(route, { verifyId: null, orgName: 'Jardins Solidaires', slug: 'jardins-solidaires', matchesKyb: false, canCollect: true });
+        return fulfillJson(route, { verifyId: null, orgName: 'Jardins Solidaires', slug: 'jardins-solidaires', matchesKyb: false, canCollect: true });
       }
-      return json(route, { verifyId: 'verify-e2e', orgName: profile.name, slug: 'les-amis-du-jardin', matchesKyb: true, canCollect: backend.eligibleOnLink });
+      return fulfillJson(route, { verifyId: 'verify-e2e', orgName: profile.name, slug: 'les-amis-du-jardin', matchesKyb: true, canCollect: backend.eligibleOnLink });
     }
     if (path === '/api/association/helloasso/connection' && method === 'POST') {
       backend.link = Link.OK;
       backend.canCollect = backend.eligibleOnLink;
       backend.everCompliant = backend.eligibleOnLink;
-      return route.fulfill({ status: 204 });
+      return fulfill(route, { status: 204 });
     }
     if (path === '/api/association/helloasso/connection' && method === 'DELETE') {
       backend.link = Link.NONE;
       backend.canCollect = false;
-      return route.fulfill({ status: 204 });
+      return fulfill(route, { status: 204 });
     }
-    if (path === '/api/association/helloasso/eligibility/refresh') return route.fulfill({ status: 204 });
+    if (path === '/api/association/helloasso/eligibility/refresh') return fulfill(route, { status: 204 });
 
     // Anything else the dashboard shell reads: an empty but valid answer.
-    return json(route, method === 'GET' ? {} : null);
+    return fulfillJson(route, method === 'GET' ? {} : null);
   });
 }
 

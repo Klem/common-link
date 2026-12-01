@@ -183,20 +183,30 @@ export const getHelloAssoLinkAttemptStats = (
     .then((r) => r.data);
 
 /**
- * Lists the HelloAsso key checks of `[from, to)`, newest first, optionally of one outcome.
- * `GET /api/admin/helloasso/link-attempts?from&to&outcome&page&size` (CURATOR / ADMIN; size at most 100).
+ * Lists the HelloAsso key checks of `[from, to)`, optionally of one outcome, sorted server-side on the whole period
+ * before paging (newest first when no sort is given).
+ * `GET /api/admin/helloasso/link-attempts?from&to&outcome&sort&direction&page&size` (CURATOR / ADMIN; size at most 100).
  *
- * @param query period, optional outcome filter and page (defaults: page 0, size 20).
+ * @param query period, optional outcome filter, optional sort + direction, and page (defaults: page 0, size 20).
  */
 export const listHelloAssoLinkAttempts = ({
   from,
   to,
   outcome,
+  sort,
+  direction,
   page = 0,
   size = 20,
 }: HelloAssoLinkAttemptQuery): Promise<HelloAssoLinkAttemptPage> =>
   api
     .get<HelloAssoLinkAttemptPage>('/api/admin/helloasso/link-attempts', {
-      params: { from, to, page, size, ...(outcome ? { outcome } : {}) },
+      params: {
+        from,
+        to,
+        page,
+        size,
+        ...(outcome ? { outcome } : {}),
+        ...(sort ? { sort, ...(direction ? { direction } : {}) } : {}),
+      },
     })
     .then((r) => r.data);

@@ -1,5 +1,6 @@
 package org.commonlink.dto
 
+import org.commonlink.util.SortKey
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -127,4 +128,19 @@ enum class DonorCampaignStatus {
     COMPLETED,
     /** No widget-destination campaign, or it is neither live nor completed (e.g. draft, paused). */
     NONE,
+}
+
+/**
+ * Sortable columns of the donor's « Mes dons » history (`sort` query parameter of `GET /api/donor/me/donations`).
+ * The enum is the whitelist: only these columns reach the `ORDER BY`. The « % utilisé » column is computed in memory
+ * (FIFO allocation per page) and is deliberately not sortable. API contract (parsed by the controller); the repository
+ * fragment maps each entry to its `ORDER BY` expression. Parsed by [org.commonlink.util.SortParams.key] (anything else → 400).
+ *
+ * @property param Value of the `sort` query parameter (lowercase, like the other sortable endpoints).
+ */
+enum class DonorDonationSort(override val param: String) : SortKey {
+    DATE("date"),
+    PROJECT("project"),
+    ASSOCIATION("association"),
+    AMOUNT("amount"),
 }

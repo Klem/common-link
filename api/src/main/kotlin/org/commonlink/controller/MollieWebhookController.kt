@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController
  * a processing failure is logged **and** reported to [TechnicalAlertService]. That still leaves
  * one failure mode unaddressed by this controller: a webhook that Mollie never manages to
  * deliver at all (e.g. an unreachable `webhookUrl`) never reaches this method, so it can raise no
- * alert here. [org.commonlink.service.MolliePaymentReconciler] is the backstop for that case — it
+ * alert here. [org.commonlink.service.MolliePaymentReconciler] (off by default since EXP-15) is the backstop for that case — it
  * periodically re-checks stale-pending donations directly against Mollie's API and self-heals
  * them, alerting separately if it had to.
  *

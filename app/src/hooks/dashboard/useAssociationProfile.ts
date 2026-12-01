@@ -11,7 +11,10 @@ interface UseAssociationProfileReturn {
   profile: AssociationProfileDto | null;
   /** True while the initial `GET /api/association/me` fetch is in-flight. */
   isLoading: boolean;
-  /** i18n error key set when the initial fetch fails, or null. */
+  /**
+   * i18n error key set when the last fetch failed (the initial one or a {@link refreshProfile}), or null; reset when
+   * a {@link refreshProfile} starts. A loaded `profile` is kept when a refresh fails.
+   */
   error: string | null;
   /** True for one render cycle after a successful `updateProfile` call. */
   isSuccess: boolean;
@@ -23,7 +26,10 @@ interface UseAssociationProfileReturn {
    * @param silent - If true, suppresses the success toast (used for autosave).
    */
   updateProfile: (data: UpdateAssociationProfileRequest, silent?: boolean) => Promise<void>;
-  /** Re-fetches the profile from the server and updates local state. */
+  /**
+   * Re-fetches the profile from the server and updates local state: clears `error` when it starts (a « Réessayer »
+   * shows its loading state, not the previous error), sets it again when the fetch fails. Never rejects.
+   */
   refreshProfile: () => Promise<void>;
 }
 
@@ -76,10 +82,13 @@ export function useAssociationProfile(): UseAssociationProfileReturn {
   };
 
   const refreshProfile = async (): Promise<void> => {
+    setError(null);
     try {
       const data = await getAssociationProfile();
       setProfile(data);
-    } catch {}
+    } catch {
+      setError('errors.serverError');
+    }
   };
 
   return { profile, isLoading, error, isSuccess, updateProfile, refreshProfile };

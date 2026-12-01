@@ -22,7 +22,11 @@ interface MonthlyAmountRow {
 /** Sum of a campaign's confirmed HelloAsso donations in one [org.commonlink.entity.FundsState]. */
 data class FundsStateAmount(val state: org.commonlink.entity.FundsState, val amount: BigDecimal)
 
-interface DonationRepository : JpaRepository<Donation, UUID> {
+/**
+ * Donations. The donor's sorted « Mes dons » history is the [DonorDonationHistoryQuery] fragment (`ORDER BY` built from
+ * a whitelist).
+ */
+interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHistoryQuery {
 
     fun findByProviderRef(providerRef: String): Donation?
 
@@ -345,6 +349,31 @@ interface DonationRepository : JpaRepository<Donation, UUID> {
         pageable: Pageable,
     ): Page<DonorAggregateRow>
 
+    /** Campaign-wide totals of the Donors tab: sum of the confirmed amounts and number of distinct donors. */
+    interface CampaignDonorTotalsRow {
+        /** Sum of the confirmed amounts, null when the campaign has no confirmed donation. */
+        fun getTotalAmount(): BigDecimal?
+
+        /** Number of distinct donors with at least one confirmed donation on the campaign (0 when none). */
+        fun getDonorCount(): Long
+    }
+
+    /**
+     * Sum of the confirmed donations of [campaignId] and number of distinct donors behind them, in one aggregate
+     * (same rows as [findDonorAggregatesByCampaignId], whatever the page or the search). Anonymous donors are counted:
+     * a total reveals no name.
+     */
+    @Query(
+        """
+        SELECT SUM(d.amount)              AS totalAmount,
+               COUNT(DISTINCT d.donor.id) AS donorCount
+        FROM Donation d
+        WHERE d.campaign.id = :campaignId
+          AND d.confirmedAt IS NOT NULL
+        """,
+    )
+    fun findDonorTotalsByCampaignId(@Param("campaignId") campaignId: UUID): CampaignDonorTotalsRow
+
     /**
      * Confirmed donations for a specific donor on a campaign, newest first.
      * Use [pageable] to control page size and offset.
@@ -416,47 +445,6 @@ interface DonationRepository : JpaRepository<Donation, UUID> {
     }
 
     /**
-     * Paginated confirmed-donation history of a donor, newest first, with both optional filters
-     * applied in the query.
-     *
-     * [associationId] and [year] are optional: a null value disables that filter. The campaign and
-     * its association are JOIN FETCHed because every row of the history renders both — without it
-     * each row would trigger two extra selects.
-     *
-     * The count query is supplied explicitly: Spring Data cannot derive one from a query carrying
-     * fetch joins.
-     *
-     * @param pageable page and size only — the ordering is fixed by the query.
-     */
-    @Query(
-        value = """
-            SELECT d FROM Donation d
-            JOIN FETCH d.campaign c
-            JOIN FETCH c.association a
-            WHERE d.donor.id  = :donorId
-              AND d.confirmedAt IS NOT NULL
-              AND (:associationId IS NULL OR a.id = :associationId)
-              AND (:year          IS NULL OR extract(year from d.confirmedAt) = :year)
-            ORDER BY d.confirmedAt DESC
-        """,
-        countQuery = """
-            SELECT COUNT(d) FROM Donation d
-            JOIN d.campaign c
-            JOIN c.association a
-            WHERE d.donor.id  = :donorId
-              AND d.confirmedAt IS NOT NULL
-              AND (:associationId IS NULL OR a.id = :associationId)
-              AND (:year          IS NULL OR extract(year from d.confirmedAt) = :year)
-        """,
-    )
-    fun findByDonorIdFiltered(
-        @Param("donorId") donorId: UUID,
-        @Param("associationId") associationId: UUID?,
-        @Param("year") year: Int?,
-        pageable: Pageable,
-    ): Page<Donation>
-
-    /**
      * Total amount confirmed by a donor, all campaigns and associations combined.
      * Returns null when the donor has no confirmed donation; callers treat null as zero.
      */
@@ -488,19 +476,21 @@ interface DonationRepository : JpaRepository<Donation, UUID> {
     fun countDistinctAssociationsByDonorId(@Param("donorId") donorId: UUID): Long
 
     /**
-     * Years in which the donor has at least one confirmed donation, most recent first.
-     * Feeds the year selector of the history filter.
+     * Confirmation instants of the donor's confirmed donations, in no particular order. Feeds the year selector of
+     * the history filter: [org.commonlink.service.DonorDashboardService.getFilters] turns them into Europe/Paris
+     * years in memory.
      *
-     * Uses HQL `extract()` rather than native SQL so the query runs unchanged on PostgreSQL and H2.
+     * Deliberately not `SELECT DISTINCT extract(year from ...)`: that groups by the database session's timezone,
+     * which disagrees with the Paris-zone year of the filter and of the receipts on donations made within an hour of
+     * a new year (same reasoning as [findReceiptedDetailRowsByDonorId]). Bounded per-donor volume.
      */
     @Query("""
-        SELECT DISTINCT extract(year from d.confirmedAt)
+        SELECT d.confirmedAt
         FROM Donation d
         WHERE d.donor.id = :donorId
           AND d.confirmedAt IS NOT NULL
-        ORDER BY extract(year from d.confirmedAt) DESC
     """)
-    fun findDistinctYearsByDonorId(@Param("donorId") donorId: UUID): List<Int>
+    fun findConfirmedInstantsByDonorId(@Param("donorId") donorId: UUID): List<Instant>
 
     /** Associations the donor has funded, alphabetically — feeds the association selector. */
     @Query("""
@@ -708,4 +698,86 @@ interface DonationRepository : JpaRepository<Donation, UUID> {
         @Param("donorId") donorId: UUID,
         @Param("campaignId") campaignId: UUID,
     ): BigDecimal?
+
+    // ── Accounting page (accounting-export sprint, EXP-3) ──────────────────
+
+    /**
+     * Confirmed donations of [associationId]'s campaigns, as scalar rows, in one query: campaign name, donor name and
+     * anonymity, receipt number (left join on the receipt, never its PDF) and whether a baseline export already
+     * contained the donation (`EXISTS` on `accounting_export_items`, backed by its `(operation_kind, operation_id)`
+     * index). Unordered: [org.commonlink.service.accounting.AccountingOperationService] sorts the whole set.
+     *
+     * @param campaignId Restricts to one campaign; null for every campaign of the association.
+     * @param fromInclusive Lower bound on `confirmedAt` (inclusive); null for no bound.
+     * @param toExclusive Upper bound on `confirmedAt` (exclusive); null for no bound.
+     *
+     * Optional filters are written `column = COALESCE(:param, column)` rather than `:param IS NULL OR …`: PostgreSQL
+     * cannot infer the type of a null parameter that only appears in `IS NULL` (« could not determine data type of
+     * parameter »), whereas `COALESCE` takes it from the column.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.DonationOperationRow(
+                   d.id, d.confirmedAt, d.amount, d.typeCode, d.publicRef, c.id, c.name,
+                   dp.displayName, dp.anonymous, r.receiptNumber,
+                   CASE WHEN EXISTS (
+                            SELECT 1 FROM AccountingExportItem i, AccountingExport e
+                            WHERE e.id = i.id.exportId
+                              AND e.associationId = :associationId
+                              AND e.baseline = true
+                              AND i.id.operationKind = org.commonlink.entity.AccountingOperationKind.DONATION
+                              AND i.id.operationId = d.id
+                        ) THEN true ELSE false END)
+        FROM Donation d
+        JOIN d.campaign c
+        JOIN d.donor dp
+        LEFT JOIN DonationReceipt r ON r.donation = d
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND c.id = COALESCE(:campaignId, c.id)
+          AND d.confirmedAt >= COALESCE(:fromInclusive, d.confirmedAt)
+          AND d.confirmedAt < COALESCE(:toExclusive, d.confirmedAt + 1 second)
+    """)
+    fun findAccountingRows(
+        @Param("associationId") associationId: UUID,
+        @Param("campaignId") campaignId: UUID?,
+        @Param("fromInclusive") fromInclusive: Instant?,
+        @Param("toExclusive") toExclusive: Instant?,
+    ): List<DonationOperationRow>
+
+    /**
+     * Counters of [associationId]'s confirmed donations (every campaign, every date): how many, how many no baseline
+     * export contained yet, and the oldest confirmation instant. One aggregate query.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.AccountingOperationStats(
+                   COUNT(d),
+                   SUM(CASE WHEN EXISTS (
+                            SELECT 1 FROM AccountingExportItem i, AccountingExport e
+                            WHERE e.id = i.id.exportId
+                              AND e.associationId = :associationId
+                              AND e.baseline = true
+                              AND i.id.operationKind = org.commonlink.entity.AccountingOperationKind.DONATION
+                              AND i.id.operationId = d.id
+                        ) THEN 0 ELSE 1 END),
+                   MIN(d.confirmedAt))
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+    """)
+    fun accountingStats(@Param("associationId") associationId: UUID): AccountingOperationStats
+
+    /**
+     * Oldest confirmation instant of [associationId]'s confirmed donations, per campaign (campaigns without any are
+     * absent). Same rows as [accountingStats]; one grouped query.
+     */
+    @Query("""
+        SELECT new org.commonlink.repository.CampaignFirstOperation(c.id, MIN(d.confirmedAt))
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+        GROUP BY c.id
+    """)
+    fun accountingFirstOperationPerCampaign(@Param("associationId") associationId: UUID): List<CampaignFirstOperation>
 }

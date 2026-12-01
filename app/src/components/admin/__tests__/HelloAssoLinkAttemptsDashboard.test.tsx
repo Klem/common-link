@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import HelloAssoLinkAttemptsDashboard from '../HelloAssoLinkAttemptsDashboard';
 import { getHelloAssoLinkAttemptStats, listHelloAssoLinkAttempts } from '@/lib/api/admin';
-import { HelloAssoLinkOutcome, type HelloAssoLinkAttemptStats } from '@/types/admin';
+import { HelloAssoLinkAttemptSort, HelloAssoLinkOutcome, type HelloAssoLinkAttemptStats } from '@/types/admin';
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -91,6 +91,96 @@ describe('HelloAssoLinkAttemptsDashboard', () => {
     await waitFor(() =>
       expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: null })),
     );
+  });
+
+  it('loads the attempts with no sort (server default, newest first) until a column is chosen', async () => {
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('FOOTBALL CLUB DE MOUGINS');
+
+    const firstCall = vi.mocked(listHelloAssoLinkAttempts).mock.calls[0][0];
+    expect(firstCall).not.toHaveProperty('sort');
+    expect(firstCall).not.toHaveProperty('direction');
+  });
+
+  it('sorts the attempts server-side: header click sends sort + direction and goes back to page 0', async () => {
+    vi.mocked(listHelloAssoLinkAttempts).mockResolvedValue({
+      content: [row], page: 0, size: 20, totalElements: 41, totalPages: 3,
+    });
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('FOOTBALL CLUB DE MOUGINS');
+    fireEvent.click(screen.getByRole('button', { name: 'list.next' }));
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })),
+    );
+
+    const header = screen.getByRole('button', { name: /col\.organizationRna/ });
+    fireEvent.click(header);
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.ORGANIZATION_RNA, direction: 'asc', page: 0 }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /col\.organizationRna/ }));
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.ORGANIZATION_RNA, direction: 'desc', page: 0 }),
+      ),
+    );
+  });
+
+  it('renders the attempts in the order received from the server (no client re-sort)', async () => {
+    vi.mocked(listHelloAssoLinkAttempts).mockResolvedValue({
+      content: [
+        { ...row, id: 'z', associationName: 'ZETA' },
+        { ...row, id: 'a', associationName: 'ALPHA' },
+      ],
+      page: 0, size: 20, totalElements: 2, totalPages: 1,
+    });
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('ZETA');
+
+    fireEvent.click(screen.getByRole('button', { name: /col\.association"/ }));
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.ASSOCIATION, direction: 'asc' }),
+      ),
+    );
+    const names = screen.getAllByText(/^(ZETA|ALPHA)$/).map((el) => el.textContent);
+    expect(names).toEqual(['ZETA', 'ALPHA']);
+  });
+
+  it('first click on « Date » sorts newest first, and the header exposes aria-sort', async () => {
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByText('FOOTBALL CLUB DE MOUGINS');
+    const dateButton = screen.getByRole('button', { name: /col\.date/ });
+    expect(dateButton).toHaveAccessibleName(/^sortDescendingAria/);
+    expect(dateButton.closest('th')).toHaveAttribute('aria-sort', 'none');
+
+    fireEvent.click(dateButton);
+    await waitFor(() =>
+      expect(listHelloAssoLinkAttempts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: HelloAssoLinkAttemptSort.DATE, direction: 'desc', page: 0 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /col\.date/ }).closest('th')).toHaveAttribute('aria-sort', 'descending'),
+    );
+    // Every sortable header of both tables carries aria-sort (2 outcome-table + 6 attempts-table columns).
+    const sortable = document.querySelectorAll('th[aria-sort]');
+    expect(sortable).toHaveLength(8);
+  });
+
+  it('outcome table: first click on « count » puts the largest first', async () => {
+    render(<HelloAssoLinkAttemptsDashboard />);
+    await screen.findByTestId('kpi-total');
+    const countButton = screen.getByRole('button', { name: /col\.count/ });
+    fireEvent.click(countButton);
+
+    const th = screen.getByRole('button', { name: /col\.count/ }).closest('th')!;
+    expect(th).toHaveAttribute('aria-sort', 'descending');
+    const firstRow = th.closest('table')!.querySelectorAll('tbody tr')[0];
+    expect(firstRow).toHaveTextContent(`outcome.${HelloAssoLinkOutcome.NAME_MISMATCH}`);
   });
 
   it('reloads both endpoints over 7 days when that period is chosen', async () => {

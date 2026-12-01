@@ -3,6 +3,9 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useCampaignDonors } from '@/hooks/campaign/useCampaignDonors';
+import { downloadDonorsCsv } from '@/lib/api/donor-campaign';
+import { saveDownloadedFile } from '@/lib/api/accounting';
+import { useToastStore } from '@/stores/toastStore';
 import { DonorSort, SortDirection } from '@/types/donor-campaign';
 import type { DonationDto } from '@/types/donor-campaign';
 import type { CampaignDto } from '@/types/campaign';
@@ -233,31 +236,33 @@ export function CampaignDonorsTab({ campaign }: Props) {
   const totalElements = donorsPage?.totalElements ?? 0;
   const totalPages = donorsPage?.totalPages ?? 0;
 
+  const [isExporting, setIsExporting] = useState(false);
+  const addToast = useToastStore((s) => s.addToast);
+
   const isTopFirst = sort === DonorSort.AMOUNT && direction === SortDirection.DESC && page === 0;
   const topDonor = isTopFirst && donors.length > 0 ? donors[0].displayName : '—';
-  const avgAmount =
-    donors.length > 0 ? donors.reduce((s, d) => s + d.totalAmount, 0) / donors.length : 0;
+  /** Campaign-wide average per donor, computed by the API on every donor (null/absent: the campaign has none). */
+  const avgAmount = donorsPage?.averageAmount ?? null;
 
   function header(label: string, key: DonorSort) {
     return <SortButton label={label} active={sort === key} direction={direction} onClick={() => toggleSort(key)} />;
   }
 
-  function handleExportCsv() {
-    if (donors.length === 0) return;
-    const header = ['Nom', 'Montant (€)', 'Transactions', 'Dernier don'];
-    const rows = donors.map((d) => [
-      `"${d.displayName.replace(/"/g, '""')}"`,
-      d.totalAmount.toFixed(2),
-      String(d.txCount),
-      fmtDate(d.lastDonationAt),
-    ]);
-    const csv = [header, ...rows].map((r) => r.join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `donateurs-${campaign.id}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  /**
+   * Downloads the server-built CSV of every donor of the campaign (all pages, no name search) in the current sort.
+   * Disabled while a download runs or when the campaign has no donor. Any failed download (404, network, 409 / 429 /
+   * 5xx: the call is silent) toasts one translated error and re-enables the button.
+   */
+  async function handleExportCsv() {
+    if (isExporting || avgAmount === null) return;
+    setIsExporting(true);
+    try {
+      saveDownloadedFile(await downloadDonorsCsv(campaign.id, sort, direction));
+    } catch {
+      addToast('error', 'donorsExportError');
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   return (
@@ -272,7 +277,7 @@ export function CampaignDonorsTab({ campaign }: Props) {
         <div className="cm-stat">
           <div className="cm-stat-icon">💎</div>
           <div className="cm-stat-lbl">{t('stats.avg')}</div>
-          <div className="cm-stat-val val-dark">{donors.length > 0 ? fmtEur(avgAmount) : '—'}</div>
+          <div className="cm-stat-val val-dark">{avgAmount !== null ? fmtEur(avgAmount) : '—'}</div>
         </div>
         <div className="cm-stat">
           <div className="cm-stat-icon">🏆</div>
@@ -299,7 +304,13 @@ export function CampaignDonorsTab({ campaign }: Props) {
           <span className="filter-bar-count">
             {!isLoading && t('showing', { count: totalElements })}
           </span>
-          <button type="button" className="cm-btn cm-btn-ghost cm-btn-sm" onClick={handleExportCsv}>
+          <button
+            type="button"
+            className="cm-btn cm-btn-ghost cm-btn-sm"
+            onClick={handleExportCsv}
+            disabled={isExporting || avgAmount === null}
+            aria-busy={isExporting}
+          >
             {t('exportCsv')}
           </button>
         </div>

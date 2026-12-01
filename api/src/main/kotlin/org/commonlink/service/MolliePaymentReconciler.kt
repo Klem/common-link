@@ -28,15 +28,17 @@ import java.time.Instant
  * Only `mollie:` donations are candidates, selected by prefix in SQL — never by the association's current payment
  * provider, so a Mollie payment of an association since moved to another provider is still settled here.
  *
- * Disabled by `app.mollie.reconciler.enabled=false`, same convention as
- * [MollieTokenRefreshScheduler].
+ * Off unless `app.mollie.reconciler.enabled=true` (missing key = off), same convention as
+ * [MollieTokenRefreshScheduler]: since the switch to HelloAsso no association collects through
+ * Mollie. Turning it back on is required as soon as one does again, otherwise a Mollie donation
+ * whose webhook is lost stays pending.
  */
 @Service
 @ConditionalOnProperty(
     prefix = "app.mollie.reconciler",
     name = ["enabled"],
     havingValue = "true",
-    matchIfMissing = true,
+    matchIfMissing = false,
 )
 class MolliePaymentReconciler(
     private val donationRepository: DonationRepository,

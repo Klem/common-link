@@ -1,6 +1,7 @@
 package org.commonlink.repository
 
 import org.assertj.core.api.Assertions.assertThat
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.entity.CampaignCause
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.DonationReceipt
@@ -15,6 +16,7 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import org.springframework.data.domain.Sort
 
 /**
  * Integration coverage for the donor-dashboard queries added in Sprint 1.
@@ -60,6 +62,9 @@ class DonationRepositoryDonorDashboardTest(
      */
     private lateinit var stored2024: Instant
     private lateinit var stored2025: Instant
+
+    /** Instants of the Europe/Paris calendar [year] (winter time: UTC+1), as `DonorDashboardService` computes them. */
+    private fun year(year: Int) = Instant.parse("${year - 1}-12-31T23:00:00Z")..<Instant.parse("$year-12-31T23:00:00Z")
 
     @BeforeEach
     fun setup() {
@@ -126,7 +131,7 @@ class DonationRepositoryDonorDashboardTest(
 
         entityManager.flush()
         entityManager.clear()
-        val roundTripped = donationRepository.findByDonorIdFiltered(donorId, null, null, PageRequest.of(0, 20))
+        val roundTripped = donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
             .content.associateBy { it.amount.stripTrailingZeros() }
         stored2024 = roundTripped[BigDecimal("100.00").stripTrailingZeros()]!!.confirmedAt!!
         stored2025 = roundTripped[BigDecimal("50.00").stripTrailingZeros()]!!.confirmedAt!!
@@ -136,7 +141,7 @@ class DonationRepositoryDonorDashboardTest(
 
     @Test
     fun `findByDonorIdFiltered returns confirmed donations newest first, both filters disabled`() {
-        val page = donationRepository.findByDonorIdFiltered(donorId, null, null, PageRequest.of(0, 20))
+        val page = donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
 
         assertThat(page.totalElements).isEqualTo(3)
         assertThat(page.content.map { it.amount })
@@ -147,7 +152,7 @@ class DonationRepositoryDonorDashboardTest(
 
     @Test
     fun `findByDonorIdFiltered filters by association`() {
-        val page = donationRepository.findByDonorIdFiltered(donorId, assocAId, null, PageRequest.of(0, 20))
+        val page = donationRepository.findByDonorIdFiltered(donorId, assocAId, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
 
         assertThat(page.totalElements).isEqualTo(2)
         assertThat(page.content.map { it.campaign.id }).containsExactly(campaignA2Id, campaignA1Id)
@@ -155,7 +160,7 @@ class DonationRepositoryDonorDashboardTest(
 
     @Test
     fun `findByDonorIdFiltered filters by year`() {
-        val page = donationRepository.findByDonorIdFiltered(donorId, null, 2025, PageRequest.of(0, 20))
+        val page = donationRepository.findByDonorIdFiltered(donorId, null, year(2025), DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
 
         assertThat(page.totalElements).isEqualTo(1)
         assertThat(page.content[0].amount).isEqualByComparingTo("50.00")
@@ -163,22 +168,120 @@ class DonationRepositoryDonorDashboardTest(
 
     @Test
     fun `findByDonorIdFiltered combines association and year filters`() {
-        val match = donationRepository.findByDonorIdFiltered(donorId, assocAId, 2024, PageRequest.of(0, 20))
+        val match = donationRepository.findByDonorIdFiltered(donorId, assocAId, year(2024), DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
         assertThat(match.totalElements).isEqualTo(1)
         assertThat(match.content[0].amount).isEqualByComparingTo("100.00")
 
         // Same year, but the association has no donation that year
-        val noMatch = donationRepository.findByDonorIdFiltered(donorId, assocBId, 2024, PageRequest.of(0, 20))
+        val noMatch = donationRepository.findByDonorIdFiltered(donorId, assocBId, year(2024), DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20))
         assertThat(noMatch.totalElements).isZero()
     }
 
     @Test
     fun `findByDonorIdFiltered paginates with a correct total`() {
-        val page0 = donationRepository.findByDonorIdFiltered(donorId, null, null, PageRequest.of(0, 2))
+        val page0 = donationRepository.findByDonorIdFiltered(donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 2))
 
         assertThat(page0.content).hasSize(2)
         assertThat(page0.totalElements).isEqualTo(3)
         assertThat(page0.totalPages).isEqualTo(2)
+    }
+
+    // ── History sort (EXP-13: whole filtered set sorted before the page is cut) ──
+
+    /**
+     * A second donor with 25 confirmed donations of 1 € to 25 € on one campaign; the newest carry the largest amounts,
+     * so the default newest-first page 0 holds the 20 largest. A sort applied to that page only cannot pass.
+     */
+    private fun seedTwentyFiveDonations(amountOf: (Int) -> BigDecimal = { BigDecimal("$it.00") }): UUID {
+        val user = userRepository.save(TestFixtures.donorUser(email = "sorted@test.com"))
+        val donor = donorProfileRepository.save(TestFixtures.donorProfile(user, displayName = "Sorted"))
+        val campaign = campaignRepository.findById(campaignA1Id).orElseThrow()
+        (1..25).forEach { i ->
+            donationRepository.save(
+                TestFixtures.donation(donor, campaign, amount = amountOf(i), confirmedAt = in2024.plus(i.toLong(), ChronoUnit.DAYS))
+            )
+        }
+        entityManager.flush()
+        entityManager.clear()
+        return donor.id!!
+    }
+
+    @Test
+    fun `findByDonorIdFiltered sorts by amount over the whole history before paging`() {
+        val sortedDonorId = seedTwentyFiveDonations()
+
+        val page0 = donationRepository.findByDonorIdFiltered(
+            sortedDonorId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, PageRequest.of(0, 20),
+        )
+        val page1 = donationRepository.findByDonorIdFiltered(
+            sortedDonorId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, PageRequest.of(1, 20),
+        )
+
+        assertThat(page0.totalElements).isEqualTo(25)
+        assertThat(page0.content.map { it.amount.toInt() }).containsExactlyElementsOf(1..20)
+        assertThat(page1.content.map { it.amount.toInt() }).containsExactlyElementsOf(21..25)
+
+        val newestFirst = donationRepository.findByDonorIdFiltered(
+            sortedDonorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(0, 20),
+        )
+        assertThat(newestFirst.content.map { it.amount.toInt() }).containsExactlyElementsOf(25 downTo 6)
+        val oldestFirst = donationRepository.findByDonorIdFiltered(
+            sortedDonorId, null, null, DonorDonationSort.DATE, Sort.Direction.ASC, PageRequest.of(0, 20),
+        )
+        assertThat(oldestFirst.content.map { it.amount.toInt() }).containsExactlyElementsOf(1..20)
+    }
+
+    @Test
+    fun `findByDonorIdFiltered breaks amount ties by id so consecutive pages neither repeat nor skip a donation`() {
+        val sortedDonorId = seedTwentyFiveDonations { BigDecimal("10.00") }
+
+        val ids = (0..1).flatMap { p ->
+            donationRepository.findByDonorIdFiltered(
+                sortedDonorId, null, null, DonorDonationSort.AMOUNT, Sort.Direction.ASC, PageRequest.of(p, 20),
+            ).content.map { it.id }
+        }
+
+        assertThat(ids).hasSize(25).doesNotHaveDuplicates()
+    }
+
+    @Test
+    fun `findByDonorIdFiltered sorts by project and association name, filters still applied`() {
+        val byProject = donationRepository.findByDonorIdFiltered(
+            donorId, null, null, DonorDonationSort.PROJECT, Sort.Direction.DESC, PageRequest.of(0, 20),
+        )
+        assertThat(byProject.content.map { it.campaign.name }).containsExactly("B1", "A2", "A1")
+
+        val byAssociation = donationRepository.findByDonorIdFiltered(
+            donorId, null, null, DonorDonationSort.ASSOCIATION, Sort.Direction.DESC, PageRequest.of(0, 20),
+        )
+        assertThat(byAssociation.content.first().campaign.association.name).isEqualTo("Beta Asso")
+        assertThat(byAssociation.content.map { it.campaign.association.name })
+            .containsExactly("Beta Asso", "Alpha Asso", "Alpha Asso")
+
+        val filtered = donationRepository.findByDonorIdFiltered(
+            donorId, assocAId, null, DonorDonationSort.AMOUNT, Sort.Direction.DESC, PageRequest.of(0, 20),
+        )
+        assertThat(filtered.totalElements).isEqualTo(2)
+        assertThat(filtered.content.map { it.amount.toInt() }).containsExactly(100, 50)
+    }
+
+    @Test
+    fun `findByDonorIdFiltered compares names case-insensitively`() {
+        val assoc = associationProfileRepository.findById(assocAId).orElseThrow()
+        val user = userRepository.save(TestFixtures.donorUser(email = "case@test.com"))
+        val donor = donorProfileRepository.save(TestFixtures.donorProfile(user, displayName = "Case"))
+        listOf("beta", "Alpha", "Charlie").forEach { name ->
+            val campaign = campaignRepository.save(TestFixtures.campaign(assoc, name = name, status = CampaignStatus.LIVE))
+            donationRepository.save(TestFixtures.donation(donor, campaign, confirmedAt = in2025))
+        }
+        entityManager.flush()
+        entityManager.clear()
+
+        val page = donationRepository.findByDonorIdFiltered(
+            donor.id!!, null, null, DonorDonationSort.PROJECT, Sort.Direction.ASC, PageRequest.of(0, 20),
+        )
+
+        assertThat(page.content.map { it.campaign.name }).containsExactly("Alpha", "beta", "Charlie")
     }
 
     // ── Stats ─────────────────────────────────────────────────────────────
@@ -195,11 +298,22 @@ class DonationRepositoryDonorDashboardTest(
         assertThat(donationRepository.sumConfirmedAmountByDonorId(UUID.randomUUID())).isEqualByComparingTo("0")
     }
 
+    @Test
+    fun `findByDonorIdFiltered refuses an offset beyond Int range instead of truncating it`() {
+        // 2147483647 * 100 truncated to an Int would read an arbitrary page; the service refuses such a page first.
+        org.assertj.core.api.Assertions.assertThatThrownBy {
+            donationRepository.findByDonorIdFiltered(
+                donorId, null, null, DonorDonationSort.DATE, Sort.Direction.DESC, PageRequest.of(Int.MAX_VALUE, 100),
+            )
+        }.isInstanceOf(ArithmeticException::class.java)
+    }
+
     // ── Filter options ────────────────────────────────────────────────────
 
     @Test
-    fun `findDistinctYearsByDonorId returns the donation years, most recent first`() {
-        assertThat(donationRepository.findDistinctYearsByDonorId(donorId)).containsExactly(2026, 2025, 2024)
+    fun `findConfirmedInstantsByDonorId returns the confirmation instant of every confirmed donation`() {
+        assertThat(donationRepository.findConfirmedInstantsByDonorId(donorId).map { it.atZone(java.time.ZoneOffset.UTC).year })
+            .containsExactlyInAnyOrder(2026, 2025, 2024)
     }
 
     @Test

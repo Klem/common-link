@@ -3,12 +3,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { listDonors, getDonorDonations } from '@/lib/api/donor-campaign';
 import { DonorSort, SortDirection } from '@/types/donor-campaign';
-import type { CampaignDonorDto, DonationDto, Page } from '@/types/donor-campaign';
+import type { CampaignDonorsPage, DonationDto } from '@/types/donor-campaign';
 
 const DONATIONS_PAGE_SIZE = 100;
 
 interface UseCampaignDonorsReturn {
-  donorsPage: Page<CampaignDonorDto> | null;
+  donorsPage: CampaignDonorsPage | null;
   page: number;
   search: string;
   sort: DonorSort;
@@ -43,7 +43,7 @@ async function fetchAllDonorDonations(campaignId: string, donorId: string): Prom
  * plus a single expanded donor row whose full donation history is loaded on open.
  */
 export function useCampaignDonors(campaignId: string): UseCampaignDonorsReturn {
-  const [donorsPage, setDonorsPage] = useState<Page<CampaignDonorDto> | null>(null);
+  const [donorsPage, setDonorsPage] = useState<CampaignDonorsPage | null>(null);
   const [page, setPage] = useState(0);
   const [search, setSearchRaw] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');

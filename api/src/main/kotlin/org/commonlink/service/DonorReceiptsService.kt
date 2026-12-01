@@ -14,7 +14,8 @@ import java.math.RoundingMode
 import java.time.ZoneId
 import java.util.UUID
 
-private val PARIS_ZONE: ZoneId = ZoneId.of("Europe/Paris")
+/** Zone of the donor's calendar year: receipts grouping here, year filter of the history in [DonorDashboardService]. */
+internal val PARIS_ZONE: ZoneId = ZoneId.of("Europe/Paris")
 
 /**
  * Read-only service backing the donor's "Reçus fiscaux" tab: one summary row per year with at

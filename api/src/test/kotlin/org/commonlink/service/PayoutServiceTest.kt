@@ -7,6 +7,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
 import org.commonlink.dto.CreatePayoutRequest
+import org.commonlink.dto.PayoutProofDto
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.BridgePaymentStatus
 import org.commonlink.exception.BadGatewayException
@@ -34,7 +35,10 @@ import org.commonlink.repository.PayeeRepository
 import org.commonlink.repository.PayoutRepository
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
 import org.springframework.mock.env.MockEnvironment
+import java.time.LocalDate
 import java.math.BigDecimal
 import java.util.Optional
 import java.util.UUID
@@ -49,18 +53,19 @@ class PayoutServiceTest {
     private val donationRepository            = mockk<DonationRepository>()
     private val confirmer                     = mockk<PayoutConfirmer>()
     private val bridgeInitiation              = mockk<BridgePaymentInitiationService>()
+    private val payoutProofService            = mockk<PayoutProofService>()
 
     private val service = PayoutService(
         payoutRepository, campaignRepository, associationProfileRepository,
         payeeRepository, payeeIbanRepository, donationRepository, confirmer,
-        bridgeInitiation, FRONTEND_URL, MockEnvironment()
+        bridgeInitiation, payoutProofService, FRONTEND_URL, MockEnvironment()
     )
 
     /** Same service under the prod profile, where a simulated payout must not be offered. */
     private val prodService = PayoutService(
         payoutRepository, campaignRepository, associationProfileRepository,
         payeeRepository, payeeIbanRepository, donationRepository, confirmer,
-        bridgeInitiation, FRONTEND_URL, MockEnvironment().apply { setActiveProfiles("prod") }
+        bridgeInitiation, payoutProofService, FRONTEND_URL, MockEnvironment().apply { setActiveProfiles("prod") }
     )
 
     private val userId     = UUID.randomUUID()   // JWT subject (User.id)
@@ -84,7 +89,7 @@ class PayoutServiceTest {
         .also { it.javaClass.getDeclaredField("id").also { f -> f.isAccessible = true }.set(it, ibanId) }
 
     private val pendingPayout = Payout(campaign = campaign, payee = payee, payeeIbanId = ibanId, payeeIbanValue = payeeIban.iban,
-        amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "60-mat", label = "Achat matériel", status = PayoutStatus.PENDING)
+        amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat matériel", status = PayoutStatus.PENDING)
 
     /** Stubs the confirmed + pending payout sums used by the balance calculations. */
     private fun stubBalance(confirmed: String, pending: String = "0", raised: String) {
@@ -118,7 +123,7 @@ class PayoutServiceTest {
 
         val request = CreatePayoutRequest(
             payeeId = foreignPayee.id, payeeIbanId = foreignIban.id, amount = BigDecimal("10"),
-            kind = PayoutKind.EXPENSE, typeCode = "60-mat", label = "Achat matériel pédagogique",
+            kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat matériel pédagogique",
         )
 
         // "Not found", not "forbidden": the endpoint must disclose nothing about other associations.
@@ -148,16 +153,20 @@ class PayoutServiceTest {
         stubBalance(confirmed = "0", raised = "1000")
         every { payoutRepository.save(any()) } returnsArgument 0
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Achat matériel pédagogique")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Achat matériel pédagogique")
         val result = service.create(campaignId, request, userId)
 
         assertThat(result.amount).isEqualByComparingTo("500")
         assertThat(result.status).isEqualTo(PayoutStatus.PENDING)
+        // « N° d'opération » of the accounting exports: minted at creation, never shared.
+        val other = service.create(campaignId, request, userId)
+        assertThat(result.publicRef).isNotNull()
+        assertThat(other.publicRef).isNotNull().isNotEqualTo(result.publicRef)
     }
 
     @Test
     fun `create - derives the kind from the accounting code, ignoring the one in the body`() {
-        // Replaying the call with typeCode = "64-rem" and kind = EXPENSE filed a salary as an
+        // Replaying the call with typeCode = "641-rem" and kind = EXPENSE filed a salary as an
         // operating cost. The code is what the association picked from a closed list; the kind was
         // only ever a projection of it computed in the browser.
         every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
@@ -167,17 +176,23 @@ class PayoutServiceTest {
         stubBalance(confirmed = "0", raised = "1000")
         every { payoutRepository.save(any()) } returnsArgument 0
 
-        val forged = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "64-rem", "Salaire coordinateur projet")
+        val forged = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "641-rem", "Salaire coordinateur projet")
         assertThat(service.create(campaignId, forged, userId).kind).isEqualTo(PayoutKind.REMUNERATION)
 
         // And the converse, so the derivation is not simply pinned to one value.
-        val alsoForged = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.REMUNERATION, "60-mat", "Achat matériel pédagogique")
+        val alsoForged = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.REMUNERATION, "606-mat", "Achat matériel pédagogique")
         assertThat(service.create(campaignId, alsoForged, userId).kind).isEqualTo(PayoutKind.EXPENSE)
 
         // A code the association typed itself is an operational expense, like the frontend's own
-        // mapping — only the closed 64-* set is personnel.
+        // mapping — only the closed preset set (641-rem, 645-soc) is personnel.
         val custom = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.REMUNERATION, "Frais divers", "Achat matériel pédagogique")
         assertThat(service.create(campaignId, custom, userId).kind).isEqualTo(PayoutKind.EXPENSE)
+
+        // The pre-sprint codes are gone: no alias keeps them personnel.
+        val retired = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.REMUNERATION, "64-rem", "Salaire coordinateur projet")
+        assertThat(service.create(campaignId, retired, userId).kind).isEqualTo(PayoutKind.EXPENSE)
+        val charges = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "645-soc", "Charges sociales coordinateur")
+        assertThat(service.create(campaignId, charges, userId).kind).isEqualTo(PayoutKind.REMUNERATION)
     }
 
     @Test
@@ -187,7 +202,7 @@ class PayoutServiceTest {
         // be reported as settled without any bank ever executing a transfer.
         every { bridgeInitiation.isDemoMode } returns true
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Achat matériel pédagogique")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Achat matériel pédagogique")
         assertThrows<ConflictException> { prodService.create(campaignId, request, userId) }
 
         // Refused before anything is read or written: no repository is even touched.
@@ -205,7 +220,7 @@ class PayoutServiceTest {
         stubBalance(confirmed = "0", raised = "1000")
         every { payoutRepository.save(any()) } returnsArgument 0
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Achat matériel pédagogique")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Achat matériel pédagogique")
 
         assertThat(prodService.create(campaignId, request, userId).status).isEqualTo(PayoutStatus.PENDING)
     }
@@ -235,7 +250,7 @@ class PayoutServiceTest {
         every { payeeIbanRepository.findById(ibanId) } returns Optional.of(unverifiedIban)
         stubBalance(confirmed = "0", raised = "1000")
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Achat matériel pédagogique")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Achat matériel pédagogique")
         assertThrows<ConflictException> { service.create(campaignId, request, userId) }
     }
 
@@ -247,7 +262,7 @@ class PayoutServiceTest {
         every { payeeIbanRepository.findById(ibanId) } returns Optional.of(payeeIban)
         stubBalance(confirmed = "900", raised = "1000")
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Achat matériel pédagogique")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Achat matériel pédagogique")
         assertThrows<ConflictException> { service.create(campaignId, request, userId) }
     }
 
@@ -261,7 +276,7 @@ class PayoutServiceTest {
         every { payeeIbanRepository.findById(ibanId) } returns Optional.of(payeeIban)
         stubBalance(confirmed = "0", pending = "600", raised = "1000")
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Achat matériel pédagogique")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Achat matériel pédagogique")
         assertThrows<ConflictException> { service.create(campaignId, request, userId) }
     }
 
@@ -274,7 +289,7 @@ class PayoutServiceTest {
         every { associationProfileRepository.findByUserId(wrongUserId) } returns Optional.of(wrongAssoc)
         every { campaignRepository.findByIdForUpdate(campaignId) } returns campaign
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Motif test create wrong")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Motif test create wrong")
         assertThrows<NotFoundException> { service.create(campaignId, request, wrongUserId) }
     }
 
@@ -290,7 +305,7 @@ class PayoutServiceTest {
         every { payeeRepository.findById(payeeId) } returns Optional.of(payee)
         every { payeeIbanRepository.findById(ibanId) } returns Optional.of(ibanFromOtherPayee)
 
-        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "60-mat", "Motif test iban mismatch")
+        val request = CreatePayoutRequest(payeeId, ibanId, BigDecimal("500"), PayoutKind.EXPENSE, "606-mat", "Motif test iban mismatch")
         assertThrows<NotFoundException> { service.create(campaignId, request, userId) }
     }
 
@@ -319,7 +334,7 @@ class PayoutServiceTest {
         val link = BridgePaymentLink("pl_1", "https://pay.bridgeapi.io/link/abc")
         val awaiting = Payout(
             campaign = campaign, payee = payee, payeeIbanId = ibanId, payeeIbanValue = payeeIban.iban,
-            amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "60-mat",
+            amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "606-mat",
             label = "Achat matériel", status = PayoutStatus.PENDING,
             bridgePaymentLinkId = link.id, bridgeCheckoutUrl = link.url,
             bridgeStatus = BridgePaymentStatus.CREA,
@@ -551,7 +566,7 @@ class PayoutServiceTest {
     @Test
     fun `cancel - a never-initiated payout is cancelled without calling Bridge`() {
         val cancelled = Payout(campaign = campaign, payee = payee, payeeIbanId = ibanId, payeeIbanValue = payeeIban.iban,
-            amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "60-mat", label = "Achat matériel",
+            amount = BigDecimal("500"), kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat matériel",
             status = PayoutStatus.CANCELLED)
         every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
         every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
@@ -636,7 +651,7 @@ class PayoutServiceTest {
     }
 
     private fun createRequest(amount: String, label: String = "Achat matériel pédagogique") =
-        CreatePayoutRequest(payeeId, ibanId, BigDecimal(amount), PayoutKind.EXPENSE, "60-mat", label)
+        CreatePayoutRequest(payeeId, ibanId, BigDecimal(amount), PayoutKind.EXPENSE, "606-mat", label)
 
     @Test
     fun `create - an amount equal to the available balance is accepted`() {
@@ -703,5 +718,36 @@ class PayoutServiceTest {
     fun `computeAvailableBalance - available donations minus confirmed and pending payouts`() {
         stubBalance(confirmed = "300", pending = "200", raised = "1000")
         assertThat(service.computeAvailableBalance(campaignId)).isEqualByComparingTo("500")
+    }
+
+    // ── EXP-2: proofs attached to listed payouts ────────────────────────────
+
+    @Test
+    fun `list - attaches each payout's proof from one batch lookup`() {
+        val proven = Payout(campaign = campaign, payee = payee, payeeIbanId = ibanId, payeeIbanValue = payeeIban.iban,
+            amount = BigDecimal("80"), kind = PayoutKind.EXPENSE, typeCode = "606-mat", label = "Achat fournitures",
+            status = PayoutStatus.CONFIRMED)
+        val proof = PayoutProofDto(LocalDate.of(2026, 11, 20), "FAC-42", "facture.pdf", hasFile = true)
+        val pageable = PageRequest.of(0, 20)
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
+        every { payoutRepository.findByCampaignIdOrderByCreatedAtDesc(campaignId, pageable) } returns
+            PageImpl(listOf(proven, pendingPayout), pageable, 2)
+        every { payoutProofService.proofsByPayoutId(listOf(proven.id, pendingPayout.id)) } returns mapOf(proven.id to proof)
+
+        val result = service.list(campaignId, userId, pageable).content
+
+        assertThat(result.map { it.proof }).containsExactly(proof, null)
+        verify(exactly = 1) { payoutProofService.proofsByPayoutId(any()) }
+    }
+
+    @Test
+    fun `get - attaches the payout's proof`() {
+        val proof = PayoutProofDto(null, "FAC-42", null, hasFile = false)
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, pendingPayout.id, assocId) } returns pendingPayout
+        every { payoutProofService.proofOf(pendingPayout.id) } returns proof
+
+        assertThat(service.get(campaignId, pendingPayout.id, userId).proof).isEqualTo(proof)
     }
 }

@@ -63,7 +63,7 @@ class ReportingServiceTest {
         every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
         every { sectionRepository.findAllWithItemsByCampaignId(campaignId) } returns listOf(chargeSection, produitSection)
         every { payoutRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns
-            listOf(arrayOf("60-mat", BigDecimal("600")))
+            listOf(arrayOf("606-mat", BigDecimal("600")))
         every { donationRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns
             listOf(arrayOf("74", BigDecimal("3000")))
 
@@ -114,9 +114,9 @@ class ReportingServiceTest {
         every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
         every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
         every { sectionRepository.findAllWithItemsByCampaignId(campaignId) } returns listOf(chargeSection)
-        // payout has typeCode "64-rem" — no matching section "64"
+        // payout has typeCode "641-rem" — no matching section "64"
         every { payoutRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns
-            listOf(arrayOf("64-rem", BigDecimal("200")))
+            listOf(arrayOf("641-rem", BigDecimal("200")))
         every { donationRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns emptyList()
 
         val result = service.getVariance(campaignId, userId)
@@ -190,12 +190,43 @@ class ReportingServiceTest {
         every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
         every { sectionRepository.findAllWithItemsByCampaignId(campaignId) } returns listOf(chargeSection)
         every { payoutRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns
-            listOf(arrayOf("60-mat", BigDecimal("600")))
+            listOf(arrayOf("606-mat", BigDecimal("600")))
         every { donationRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns emptyList()
 
         val result = service.getVariance(campaignId, userId)
 
         assertThat(result.charges[0].actual).isEqualByComparingTo("600")
+    }
+
+    @Test
+    fun `getVariance - a section receives every account starting with its code, the longest code winning`() {
+        val achats = sectionWithItems(BudgetSide.EXPENSE, "60", "Achats", BigDecimal("1000"))
+        val services = sectionWithItems(BudgetSide.EXPENSE, "62", "Autres services", BigDecimal("500"))
+        val deplacements = sectionWithItems(BudgetSide.EXPENSE, "625", "Déplacements", BigDecimal("300"))
+        val dons = sectionWithItems(BudgetSide.REVENUE, "75", "Dons", BigDecimal("5000"))
+
+        every { associationProfileRepository.findByUserId(userId) } returns Optional.of(assoc)
+        every { campaignRepository.findById(campaignId) } returns Optional.of(campaign)
+        every { sectionRepository.findAllWithItemsByCampaignId(campaignId) } returns
+            listOf(achats, services, deplacements, dons)
+        every { payoutRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns listOf(
+            arrayOf("606-mat", BigDecimal("400")),
+            arrayOf("604-svc", BigDecimal("100")),
+            arrayOf("623-pub", BigDecimal("50")),
+            arrayOf("625-dep", BigDecimal("80")),
+            arrayOf("641-rem", BigDecimal("999")), // no section starts "64": left out
+        )
+        every { donationRepository.sumConfirmedAmountsByCampaignIdGroupedByTypeCode(campaignId) } returns
+            listOf(arrayOf("7541", BigDecimal("3000")))
+
+        val result = service.getVariance(campaignId, userId)
+
+        val actual = result.charges.associate { it.sectionCode to it.actual }
+        assertThat(actual["60"]).isEqualByComparingTo("500")
+        assertThat(actual["62"]).isEqualByComparingTo("50")
+        assertThat(actual["625"]).isEqualByComparingTo("80")
+        assertThat(result.produits[0].actual).isEqualByComparingTo("3000")
+        assertThat(result.totals.totalActualCharges).isEqualByComparingTo("630")
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

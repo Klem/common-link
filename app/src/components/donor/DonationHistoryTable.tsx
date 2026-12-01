@@ -1,30 +1,33 @@
 'use client';
 
+import { useId } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
 import { EmptyStateCard } from '@/components/dashboard';
 import { ROUTES } from '@/lib/routes';
-import type { DonorDonationDto } from '@/types/donor';
+import { DonorDonationSort, defaultDonorDonationSortDirection, type DonorDonationDto } from '@/types/donor';
+import { SortDirection } from '@/types/donor-campaign';
 
 interface Props {
+  /** One server page, already in the requested order — rendered as received, never re-sorted here. */
   donations: DonorDonationDto[];
+  /**
+   * True while a page loads. The full loading text shows only while there is nothing to show yet (first load); on a
+   * sort, page or filter change the current rows stay rendered with `aria-busy="true"` so the focus stays on the
+   * activated control.
+   */
   isLoading: boolean;
   error: string | null;
+  /** Column the server sorted on, or null for its default order (newest first, no header highlighted). */
+  sortKey: DonorDonationSort | null;
+  sortDirection: SortDirection;
+  /** Asks for a server-side sort on [key] (the owner flips the direction / resets the page). */
+  onSort: (key: DonorDonationSort) => void;
+  /** Asks for a server-side sort on [key] in [direction] (mobile sort select; the owner resets the page). */
+  onSortChange: (key: DonorDonationSort, direction: SortDirection) => void;
   onDownloadReceipt: (donation: DonorDonationDto) => void;
   onOpenTraceability: (donation: DonorDonationDto) => void;
 }
-
-const SortKey = {
-  DATE: 'DATE',
-  PROJECT: 'PROJECT',
-  ASSOCIATION: 'ASSOCIATION',
-  AMOUNT: 'AMOUNT',
-  USED_PERCENT: 'USED_PERCENT',
-} as const;
-type SortKey = typeof SortKey[keyof typeof SortKey];
-
-type SortDirection = 'asc' | 'desc';
 
 function fmtEur(amount: number): string {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount);
@@ -36,80 +39,93 @@ function fmtDate(iso: string): string {
   );
 }
 
+/** Sortable columns, in the order of the desktop headers. */
+const SORT_KEYS: DonorDonationSort[] = [
+  DonorDonationSort.DATE,
+  DonorDonationSort.PROJECT,
+  DonorDonationSort.ASSOCIATION,
+  DonorDonationSort.AMOUNT,
+];
+
+/** The other direction. */
+const opposite = (direction: SortDirection) =>
+  direction === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
+
+/**
+ * Options of the mobile sort select: every sortable column in both directions, its own first direction
+ * ({@link defaultDonorDonationSortDirection}) first, as a header's first click would give. Value `key:direction`.
+ */
+const SORT_OPTIONS = SORT_KEYS.flatMap((key) => {
+  const first = defaultDonorDonationSortDirection(key);
+  return [first, opposite(first)].map((direction) => ({ key, direction, value: `${key}:${direction}` }));
+});
+
 function usedPercent(donation: DonorDonationDto): number {
   return donation.amount > 0 ? Math.min(100, (donation.usedAmount / donation.amount) * 100) : 0;
-}
-
-function compareDonations(a: DonorDonationDto, b: DonorDonationDto, key: SortKey): number {
-  switch (key) {
-    case SortKey.DATE:
-      return a.donatedAt.localeCompare(b.donatedAt);
-    case SortKey.PROJECT:
-      return a.campaignName.localeCompare(b.campaignName);
-    case SortKey.ASSOCIATION:
-      return a.associationName.localeCompare(b.associationName);
-    case SortKey.AMOUNT:
-      return a.amount - b.amount;
-    case SortKey.USED_PERCENT:
-      return usedPercent(a) - usedPercent(b);
-  }
 }
 
 /**
  * Donation history — a semantic `<table>` at `md` and above, stacked cards below it.
  * Both layouts share the same data, the receipt-download action, the traceability action, and a
  * link from the campaign name to its "bilan de campagne" page.
+ *
+ * Controlled sort: the header buttons call [onSort]; the server sorts the whole filtered history before paging and
+ * both layouts render [donations] in the order received. « % utilisé » is computed per page and is not sortable.
+ * Sortable `<th>` carry `aria-sort` (`none` until a column is chosen: the server default order highlights no header);
+ * a column's first click asks for its own default direction ({@link defaultDonorDonationSortDirection}).
+ *
+ * Loading: the full loading text only replaces the table while no row was ever received; a reload (sort, page,
+ * filter) keeps the previous rows with `aria-busy="true"`, so the activated header or pager button keeps the focus.
+ *
+ * Below `md` the cards have no headers: a labelled sort select above them offers the same columns in both directions
+ * ([onSortChange]); with no column chosen it shows « date, newest first », the server default order.
  */
 export function DonationHistoryTable({
   donations,
   isLoading,
   error,
+  sortKey,
+  sortDirection,
+  onSort,
+  onSortChange,
   onDownloadReceipt,
   onOpenTraceability,
 }: Props) {
   const t = useTranslations('dashboard.donor.donations');
   const locale = useLocale();
-  const [sortKey, setSortKey] = useState<SortKey | null>(null);
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const sortSelectId = useId();
 
-  const sortedDonations = useMemo(() => {
-    if (!sortKey) return donations;
-    const sorted = [...donations].sort((a, b) => compareDonations(a, b, sortKey));
-    if (sortDirection === 'desc') sorted.reverse();
-    return sorted;
-  }, [donations, sortKey, sortDirection]);
-
-  function handleSort(key: SortKey) {
-    if (sortKey === key) {
-      setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortKey(key);
-      setSortDirection('asc');
-    }
-  }
-
-  function sortButton(key: SortKey, label: string) {
+  /**
+   * Sortable column header: `<th aria-sort>` wrapping the `th-sort` button. The button's label announces what a click
+   * does: flip the active column, or sort an inactive one in its own default direction.
+   */
+  function sortHeader(key: DonorDonationSort, label: string) {
     const active = sortKey === key;
-    const nextDirection = active && sortDirection === 'asc' ? 'desc' : 'asc';
-    const aria = nextDirection === 'asc'
+    const nextDirection = active
+      ? (sortDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC)
+      : defaultDonorDonationSortDirection(key);
+    const aria = nextDirection === SortDirection.ASC
       ? t('table.sortAscendingAria', { column: label })
       : t('table.sortDescendingAria', { column: label });
     return (
-      <button
-        type="button"
-        className={`th-sort${active ? ' active' : ''}`}
-        onClick={() => handleSort(key)}
-        aria-label={aria}
-      >
-        {label}
-        <span className={`th-sort-chev${active && sortDirection === 'desc' ? ' desc' : ''}`} aria-hidden="true">
-          ▲
-        </span>
-      </button>
+      <th scope="col" aria-sort={active ? (sortDirection === SortDirection.ASC ? 'ascending' : 'descending') : 'none'}>
+        <button
+          type="button"
+          className={`th-sort${active ? ' active' : ''}`}
+          onClick={() => onSort(key)}
+          aria-label={aria}
+        >
+          {label}
+          <span className={`th-sort-chev${active && sortDirection === SortDirection.DESC ? ' desc' : ''}`} aria-hidden="true">
+            ▲
+          </span>
+        </button>
+      </th>
     );
   }
 
-  if (isLoading) {
+  // Nothing received yet: full loading state. Later reloads keep the rows (aria-busy below).
+  if (isLoading && donations.length === 0) {
     return (
       <p className="text-sm text-text-2 py-8 text-center" aria-live="polite">
         {t('loading')}
@@ -135,21 +151,21 @@ export function DonationHistoryTable({
     <>
       {/* ── Desktop / tablet: semantic table ──────────────────────────────── */}
       <div className="hidden md:block tw">
-        <table className="cm-table" aria-label={t('tableLabel')}>
+        <table className="cm-table" aria-label={t('tableLabel')} aria-busy={isLoading}>
           <caption className="sr-only">{t('tableLabel')}</caption>
           <thead>
             <tr>
-              <th scope="col">{sortButton(SortKey.DATE, t('table.date'))}</th>
-              <th scope="col">{sortButton(SortKey.PROJECT, t('table.project'))}</th>
-              <th scope="col">{sortButton(SortKey.ASSOCIATION, t('table.association'))}</th>
-              <th scope="col">{sortButton(SortKey.AMOUNT, t('table.amount'))}</th>
-              <th scope="col">{sortButton(SortKey.USED_PERCENT, t('table.usedAmount'))}</th>
+              {sortHeader(DonorDonationSort.DATE, t('table.date'))}
+              {sortHeader(DonorDonationSort.PROJECT, t('table.project'))}
+              {sortHeader(DonorDonationSort.ASSOCIATION, t('table.association'))}
+              {sortHeader(DonorDonationSort.AMOUNT, t('table.amount'))}
+              <th scope="col">{t('table.usedAmount')}</th>
               <th scope="col">{t('table.traceability')}</th>
               <th scope="col">{t('table.receipt')}</th>
             </tr>
           </thead>
           <tbody>
-            {sortedDonations.map((donation) => {
+            {donations.map((donation) => {
               const pct = usedPercent(donation);
               return (
                 <tr key={donation.id}>
@@ -208,9 +224,27 @@ export function DonationHistoryTable({
         </table>
       </div>
 
-      {/* ── Mobile: stacked cards ──────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 md:hidden donations-cards" aria-label={t('tableLabel')}>
-        {sortedDonations.map((donation) => (
+      {/* ── Mobile: sort select + stacked cards ─────────────────────────────── */}
+      <div className="form-group md:hidden">
+        <label htmlFor={sortSelectId} className="form-label">{t('table.sortLabel')}</label>
+        <select
+          id={sortSelectId}
+          className="form-input"
+          value={`${sortKey ?? DonorDonationSort.DATE}:${sortKey ? sortDirection : SortDirection.DESC}`}
+          onChange={(e) => {
+            const option = SORT_OPTIONS.find((o) => o.value === e.target.value);
+            if (option) onSortChange(option.key, option.direction);
+          }}
+        >
+          {SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(`table.sortOptions.${option.key}.${option.direction === SortDirection.ASC ? 'asc' : 'desc'}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex flex-col gap-3 md:hidden donations-cards" aria-label={t('tableLabel')} aria-busy={isLoading}>
+        {donations.map((donation) => (
           <article key={donation.id} className="donation-card">
             <Link
               href={`/${locale}${ROUTES.DONOR_CAMPAIGN_REPORT(donation.campaignId)}`}

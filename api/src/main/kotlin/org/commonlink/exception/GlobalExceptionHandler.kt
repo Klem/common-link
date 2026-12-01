@@ -77,12 +77,14 @@ class GlobalExceptionHandler(
     /**
      * Handles [IllegalArgumentException] (malformed UUIDs, invalid enum values, etc.) (HTTP 400).
      *
-     * The raw exception message is logged server-side but never sent to the client to avoid
-     * leaking internal details such as UUID parse error messages.
+     * The exception message is logged server-side but never sent to the client to avoid
+     * leaking internal details such as UUID parse error messages. It often echoes a raw query
+     * parameter (`Invalid sort: …`), so it is logged through [loggable]: a CR/LF in the value
+     * cannot forge a log line.
      */
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleIllegalArgument(ex: IllegalArgumentException): ResponseEntity<ProblemDetail> {
-        appLogger.warn("Bad request — illegal argument: {}", ex.message)
+        appLogger.warn("Bad request — illegal argument: {}", loggable(ex.message))
         val problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Bad Request")
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem)
     }
@@ -364,9 +366,29 @@ class GlobalExceptionHandler(
      */
     @ExceptionHandler(UnprocessableEntityException::class)
     fun handleUnprocessableEntity(ex: UnprocessableEntityException, request: HttpServletRequest?): ResponseEntity<ProblemDetail> {
-        appLogger.debug("Unprocessable entity on {}: {}", path(request), ex.message)
+        appLogger.debug("Unprocessable entity on {}: {}", path(request), loggable(ex.message))
         val problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.message ?: "Unprocessable entity")
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(problem)
+    }
+
+    /**
+     * Handles every [CodedAppException] (e.g. [ExportProfileInvalidException], [AccountingExportException]) with its
+     * status and its `code` property, so the screen shows the message of the rule that failed.
+     *
+     * Never alerted. A 4xx is a user mistake, logged at DEBUG like [handleUnprocessableEntity]. Every code today is a
+     * 4xx; a 5xx code (a deliberate, known server-side refusal) would be logged at WARN so it stays visible without
+     * paging anyone.
+     */
+    @ExceptionHandler(CodedAppException::class)
+    fun handleCoded(ex: CodedAppException, request: HttpServletRequest?): ResponseEntity<ProblemDetail> {
+        if (ex.httpStatus.is5xxServerError) {
+            appLogger.warn("Refused with {} on {}: {}", ex.httpStatus.value(), path(request), ex.errorCode)
+        } else {
+            appLogger.debug("Refused with {} on {}: {}", ex.httpStatus.value(), path(request), ex.errorCode)
+        }
+        val problem = ProblemDetail.forStatusAndDetail(ex.httpStatus, ex.message ?: ex.errorCode)
+        problem.setProperty("code", ex.errorCode)
+        return ResponseEntity.status(ex.httpStatus).body(problem)
     }
 
     /**
@@ -432,4 +454,29 @@ class GlobalExceptionHandler(
      * end up in logs and in alert e-mails — neither of which is an access-controlled channel.
      */
     private fun path(request: HttpServletRequest?): String = request?.requestURI ?: "(unknown)"
+
+    companion object {
+        /**
+         * [message] made safe for a single log line: every control character (CR, LF, TAB, NEL…) and the Unicode
+         * line / paragraph separators are written as a visible escape (`\n`, `\u2028`…), so a user-supplied value
+         * embedded in an exception message can neither start a forged log line nor hide text. Null stays null.
+         */
+        internal fun loggable(message: String?): String? {
+            if (message == null || message.none(::mustEscape)) return message
+            return buildString(message.length + 8) {
+                for (c in message) {
+                    when {
+                        c == '\r' -> append("\\r")
+                        c == '\n' -> append("\\n")
+                        c == '\t' -> append("\\t")
+                        mustEscape(c) -> append("\\u").append("%04x".format(c.code))
+                        else -> append(c)
+                    }
+                }
+            }
+        }
+
+        /** Whether [c] must not reach a log line as-is: a control character or a Unicode line / paragraph separator. */
+        private fun mustEscape(c: Char): Boolean = Character.isISOControl(c) || c == '\u2028' || c == '\u2029'
+    }
 }

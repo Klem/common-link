@@ -4,6 +4,7 @@ import org.commonlink.dto.AssociationOptionDto
 import org.commonlink.dto.DonationAllocationDto
 import org.commonlink.dto.DonorDonationDto
 import org.commonlink.dto.DonorDonationFiltersDto
+import org.commonlink.dto.DonorDonationSort
 import org.commonlink.dto.DonorStatsDto
 import org.commonlink.dto.ReceiptDownloadDto
 import org.commonlink.entity.Donation
@@ -13,15 +14,17 @@ import org.commonlink.repository.DonationReceiptRepository
 import org.commonlink.repository.DonationRepository
 import org.commonlink.repository.FiscalMandateRepository
 import org.commonlink.security.DonorReadScope
+import org.commonlink.util.PageParams
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.LocalDate
 import java.util.UUID
 
 /** Upper bound of the page size accepted on the donation history. */
@@ -49,32 +52,39 @@ class DonorDashboardService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * Returns the donor's confirmed donations, newest first, with both filters optional.
+     * Returns the donor's confirmed donations with both filters optional, sorted on the whole filtered set before
+     * the page is cut (ties broken by donation id; see [DonationRepository.findByDonorIdFiltered]).
      *
      * @param userId UUID of the authenticated user.
      * @param associationId restrict to one association; null keeps them all.
-     * @param year restrict to one calendar year; null keeps them all.
-     * @param page zero-based page index; a negative value is rejected.
-     * @param size page size, clamped to 1..[MAX_PAGE_SIZE].
+     * @param year restrict to one calendar year **in Europe/Paris** (`[1 January 00:00 Paris, next 1 January 00:00
+     *   Paris)`, the receipts' year rule — see [DonorReceiptsService]); null keeps them all.
+     * @param sort column to sort on; the endpoint's default is [DonorDonationSort.DATE].
+     * @param direction sort direction; the endpoint's default is descending (newest first).
+     * @param page zero-based page index; a negative value, or one whose first row lies beyond [Int.MAX_VALUE], is
+     *   rejected.
+     * @param size page size, 1..[MAX_PAGE_SIZE].
      * @return a page of [DonorDonationDto], receipt availability resolved for each row.
      * @throws org.commonlink.exception.UserNotFoundException if the user has no donor profile.
-     * @throws IllegalArgumentException if [page], [size] or [year] is out of range.
+     * @throws IllegalArgumentException if [page], [size] or [year] is out of range (HTTP 400).
      */
     @Transactional(readOnly = true)
     fun listDonations(
         userId: UUID,
         associationId: UUID?,
         year: Int?,
+        sort: DonorDonationSort,
+        direction: Sort.Direction,
         page: Int,
         size: Int,
     ): Page<DonorDonationDto> {
         val donor = donorReadScope.resolve(userId)
-        validatePaging(page, size)
+        PageParams.requirePage(page, size, MAX_PAGE_SIZE)
         validateYear(year)
 
-        // The ordering is fixed by the query itself — the Pageable carries page and size only.
+        // Sorted in the query, before paging — the Pageable carries page and size only.
         val donations = donationRepository.findByDonorIdFiltered(
-            donor.id!!, associationId, year, PageRequest.of(page, size.coerceIn(1, MAX_PAGE_SIZE)),
+            donor.id!!, associationId, year?.let(::parisYear), sort, direction, PageRequest.of(page, size),
         )
 
         // One receipt lookup for the whole page, not one per row.
@@ -85,7 +95,12 @@ class DonorDashboardService(
 
     /**
      * Returns the values offered by the two history filters: associations funded, and years with
-     * at least one confirmed donation.
+     * at least one confirmed donation, most recent first.
+     *
+     * Years are Europe/Paris years, the rule of the year filter ([listDonations]) and of the receipts: a donation
+     * confirmed on 31 December at 23:30 UTC belongs to the next year. Derived in memory from the confirmation
+     * instants (`extract(year)` would use the database session's zone; same bounded per-donor volume as
+     * [DonorReceiptsService]).
      *
      * @param userId UUID of the authenticated user.
      * @throws org.commonlink.exception.UserNotFoundException if the user has no donor profile.
@@ -96,7 +111,10 @@ class DonorDashboardService(
         return DonorDonationFiltersDto(
             associations = donationRepository.findDistinctAssociationsByDonorId(donorId)
                 .map { AssociationOptionDto(id = it.getId(), name = it.getName()) },
-            years = donationRepository.findDistinctYearsByDonorId(donorId),
+            years = donationRepository.findConfirmedInstantsByDonorId(donorId)
+                .map { it.atZone(PARIS_ZONE).year }
+                .distinct()
+                .sortedDescending(),
         )
     }
 
@@ -209,20 +227,24 @@ class DonorDashboardService(
      * Rejects paging values the UI cannot legitimately produce.
      *
      * Mirrors the front-end bounds server-side (project rule 8): every click is replayable, and an
-     * unbounded `size` turns the history into a full-table export.
+     * unbounded `size` turns the history into a full-table export. Also refuses a page whose offset
+     * (`page * size`) exceeds [Int.MAX_VALUE], which the query could not represent.
      */
-    private fun validatePaging(page: Int, size: Int) {
-        require(page >= 0) { "page must be zero or greater" }
-        require(size in 1..MAX_PAGE_SIZE) { "size must be between 1 and $MAX_PAGE_SIZE" }
-    }
-
-    /** Rejects a year outside the plausible range, which could only come from a forged request. */
+    /**
+     * Rejects a year outside the plausible range, which could only come from a forged request. The current year is
+     * the Paris one, like the filter: on 1 January before 01:00 Paris the UTC year would still be the previous one.
+     */
     private fun validateYear(year: Int?) {
         if (year == null) return
-        val currentYear = Instant.now().atZone(ZoneOffset.UTC).year
+        val currentYear = Instant.now().atZone(PARIS_ZONE).year
         require(year in MIN_DONATION_YEAR..currentYear) {
             "year must be between $MIN_DONATION_YEAR and $currentYear"
         }
         log.debug("Donation history filtered on year {}", year)
     }
+
+    /** Instants of the Europe/Paris calendar [year]: `[1 January 00:00 Paris, next 1 January 00:00 Paris)`. */
+    private fun parisYear(year: Int): OpenEndRange<Instant> =
+        LocalDate.of(year, 1, 1).atStartOfDay(PARIS_ZONE).toInstant()..<
+            LocalDate.of(year + 1, 1, 1).atStartOfDay(PARIS_ZONE).toInstant()
 }

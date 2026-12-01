@@ -54,6 +54,7 @@ class PayoutService(
     private val donationRepository: DonationRepository,
     private val confirmer: PayoutConfirmer,
     private val bridgeInitiation: BridgePaymentInitiationService,
+    private val payoutProofService: PayoutProofService,
     @Value("\${app.frontend-url:http://localhost:3000}") private val frontendUrl: String,
     environment: Environment,
 ) {
@@ -316,25 +317,29 @@ class PayoutService(
         "${frontendUrl.trimEnd('/')}/fr/dashboard/association/campaigns/$campaignId?tab=payments&payout=$payoutId"
 
     /**
-     * Returns a paginated list of payouts for [campaignId], ordered by creation date descending.
+     * Returns a paginated list of payouts for [campaignId], ordered by creation date descending, each with its proof
+     * (one batch query for the page, file contents never loaded — [PayoutProofService.proofsByPayoutId]).
      *
      * @throws NotFoundException if campaign does not belong to [associationId].
      */
     fun list(campaignId: UUID, userId: UUID, pageable: Pageable): Page<PayoutDto> {
         val associationId = resolveAssociationId(userId)
         assertCampaignOwnership(campaignId, associationId)
-        return payoutRepository.findByCampaignIdOrderByCreatedAtDesc(campaignId, pageable).map { it.toDto() }
+        val page = payoutRepository.findByCampaignIdOrderByCreatedAtDesc(campaignId, pageable)
+        val proofs = payoutProofService.proofsByPayoutId(page.content.map { it.id })
+        return page.map { it.toDto(proof = proofs[it.id]) }
     }
 
     /**
-     * Returns a single payout.
+     * Returns a single payout with its proof (file content not loaded).
      *
      * @throws NotFoundException if payout cannot be found for [campaignId] / [associationId].
      */
     fun get(campaignId: UUID, payoutId: UUID, userId: UUID): PayoutDto {
         val associationId = resolveAssociationId(userId)
-        return (payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, payoutId, associationId)
-            ?: throw NotFoundException("Payout not found: $payoutId")).toDto()
+        val payout = payoutRepository.findByCampaignIdAndIdAndCampaignAssociationId(campaignId, payoutId, associationId)
+            ?: throw NotFoundException("Payout not found: $payoutId")
+        return payout.toDto(proof = payoutProofService.proofOf(payoutId))
     }
 
     /**

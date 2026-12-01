@@ -25,7 +25,7 @@ interface Props {
 
 /** Preset accounting codes. Each has a `typeCodes.*` label; anything else is free text. */
 const PRESET_TYPE_CODES = new Set<string>([
-  '60-mat', '60-svc', '61-loc', '61-ent', '62-tra', '62-pub', '64-rem', '64-soc', '65-ges',
+  '606-mat', '604-svc', '613-loc', '615-ent', '624-tma', '625-dep', '623-pub', '641-rem', '645-soc', '628-ges',
 ]);
 
 export function CampaignPaymentsTab({ campaign, payments }: Props) {
@@ -252,6 +252,7 @@ export function CampaignPaymentsTab({ campaign, payments }: Props) {
 
       {/* ── Journal ───────────────────────────────────────────────── */}
       <PaymentJournal
+        campaignId={campaign.id}
         payouts={payouts}
         isLoading={isLoading}
         error={error}
@@ -261,6 +262,7 @@ export function CampaignPaymentsTab({ campaign, payments }: Props) {
         onRetry={handleRetry}
         onCancel={setCancelTarget}
         onOpen={(p) => setDetailPayoutId(p.id)}
+        onProofSaved={() => void payments.refetch(true)}
       />
 
       <PayoutDetailPanel

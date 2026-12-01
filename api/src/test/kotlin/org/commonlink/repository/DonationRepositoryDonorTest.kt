@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.testcontainers.context.ImportTestcontainers
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import java.math.BigDecimal
 import java.util.UUID
@@ -168,5 +169,36 @@ class DonationRepositoryDonorTest(
         assertThat(page0.content).hasSize(2)
         assertThat(page1.content).hasSize(1)
         assertThat(page0.totalElements).isEqualTo(3)
+    }
+
+    @Test
+    fun `findDonorAggregatesByCampaignId unpaged returns every donor in the requested alias order`() {
+        // Donors CSV: one unpaged query, sorted on the aggregate aliases like the list.
+        val byAmount = donationRepository.findDonorAggregatesByCampaignId(
+            campaignId, Pageable.unpaged(Sort.by(Sort.Direction.DESC, "totalAmount").and(Sort.by("donorId"))),
+        )
+        val byName = donationRepository.findDonorAggregatesByCampaignId(
+            campaignId, Pageable.unpaged(Sort.by(Sort.Direction.ASC, "sortName").and(Sort.by("donorId"))),
+        )
+
+        assertThat(byAmount.content.map { it.getDonorId() }).containsExactly(donorId2, donorId1, anonymousDonorId)
+        assertThat(byName.content.map { it.getDonorId() }).containsExactly(anonymousDonorId, donorId1, donorId2)
+    }
+
+    @Test
+    fun `findDonorTotalsByCampaignId sums confirmed donations and counts distinct donors, anonymous included`() {
+        // (100 + 50) + 200 + 75 over 3 donors; the unconfirmed 999 is left out.
+        val totals = donationRepository.findDonorTotalsByCampaignId(campaignId)
+
+        assertThat(totals.getTotalAmount()).isEqualByComparingTo("425.00")
+        assertThat(totals.getDonorCount()).isEqualTo(3)
+    }
+
+    @Test
+    fun `findDonorTotalsByCampaignId is null sum and zero donors for a campaign without confirmed donation`() {
+        val totals = donationRepository.findDonorTotalsByCampaignId(UUID.randomUUID())
+
+        assertThat(totals.getTotalAmount()).isNull()
+        assertThat(totals.getDonorCount()).isZero()
     }
 }

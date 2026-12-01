@@ -439,7 +439,28 @@
     },
     "paymentCancelled": "Paiement annulé : son montant est de nouveau disponible.",
     "paymentCancelError": "Impossible d'annuler ce paiement. Veuillez réessayer.",
-    "cashOutConfirmed": "Virement confirmé : les fonds sont disponibles"
+    "cashOutConfirmed": "Virement confirmé : les fonds sont disponibles",
+    "proofSaved": "Justificatif enregistré",
+    "exportProfileCreated": "Format « {name} » créé : il vous attend à chaque export.",
+    "exportProfileSaved": "Format « {name} » enregistré.",
+    "exportProfileDeleted": "Format « {name} » supprimé",
+    "accountingFormatChosen": "Format choisi : {name}",
+    "accountingExportReady": "Export prêt : {count, plural, one {# opération} other {# opérations}}.",
+    "accountingExportReadyFirst": "Export prêt : {count, plural, one {# opération} other {# opérations}}. La prochaine fois, un clic suffira.",
+    "accountingExportReadyZip": "Export prêt : {parts} fichiers dans un .zip, à importer dans l’ordre.",
+    "accountingExportErrors": {
+      "EXPORT_PERIOD_DATES_REQUIRED": "Choisissez le premier et le dernier jour de la période.",
+      "EXPORT_PERIOD_DATES_INVERTED": "Le premier jour doit précéder le dernier jour de la période.",
+      "EXPORT_BASELINE_NOT_ALLOWED": "Cet export ne peut pas servir de référence. Rechargez la page puis réessayez.",
+      "EXPORT_NO_OPERATIONS": "Rien à exporter avec ces réglages.",
+      "EXPORT_PROOFS_TOO_LARGE": "Les justificatifs sont trop lourds pour un seul export : choisissez une période plus courte ou exportez sans les justificatifs.",
+      "notFound": "Format, campagne ou export introuvable. Rechargez la page.",
+      "download": "Impossible de télécharger l’export. Réessayez."
+    },
+    "exportProfileGone": "Le format « {name} » n’existe plus (supprimé depuis un autre onglet) : la liste des formats a été rechargée.",
+    "exportProfileConflict": "Le format « {name} » a été modifié ailleurs (autre onglet ou autre utilisateur) : la liste des formats a été rechargée, rouvrez-le pour repartir de sa dernière version.",
+    "paymentProofNotSaved": "Paiement émis ; justificatif non enregistré — ajoutez-le depuis le journal des paiements.",
+    "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez."
   },
   "compliance": {
     "alerts": {
@@ -1336,6 +1357,346 @@
         "conversionRate": "Taux de conversion",
         "fundsRaised": "Fonds collectés",
         "uniqueDonors": "Donateurs uniques"
+      },
+      "accounting": {
+        "page": {
+          "subtitle": "Les recettes et dépenses de toutes vos campagnes, prêtes pour votre trésorier."
+        },
+        "card": {
+          "title": "Recettes et dépenses",
+          "tabs": {
+            "chart": "Graphique",
+            "data": "Données"
+          },
+          "campaign": {
+            "label": "Campagne",
+            "all": "Toutes les campagnes"
+          },
+          "scale": {
+            "label": "Échelle",
+            "week": "Semaine",
+            "month": "Mois",
+            "year": "Année"
+          },
+          "nav": {
+            "previous": "Période précédente",
+            "next": "Période suivante",
+            "current": {
+              "week": "Cette semaine",
+              "month": "Ce mois-ci",
+              "year": "Cette année"
+            },
+            "label": {
+              "weekSameMonth": "{startDay} – {endDay} {endMonth} {year}",
+              "weekTwoMonths": "{startDay} {startMonth} – {endDay} {endMonth} {year}",
+              "month": "{month} {year}",
+              "year": "{year}"
+            }
+          },
+          "chart": {
+            "receipts": "Recettes",
+            "expenses": "Dépenses",
+            "balance": "Solde",
+            "ariaPerDay": "Recettes et dépenses, par jour",
+            "ariaPerMonth": "Recettes et dépenses, par mois",
+            "barIn": "{period} — recettes : {amount}",
+            "barOut": "{period} — dépenses : {amount}",
+            "hint": "Survolez une barre pour le montant exact · Le détail ligne par ligne est dans l’onglet <link>Données</link>"
+          },
+          "states": {
+            "loadError": "Impossible de charger vos opérations.",
+            "retry": "Réessayer",
+            "noOperationTitle": "Pas encore d’opération",
+            "noOperationText": "Dès votre premier don reçu ou paiement réglé, vous le verrez ici.",
+            "emptyPeriodTitle": "Aucune opération sur cette période",
+            "emptyPeriodWider": "Essayez une échelle plus large ou une autre période.",
+            "emptyPeriodOther": "Changez de campagne ou de période."
+          }
+        },
+        "data": {
+          "caption": "Recettes et dépenses",
+          "pills": {
+            "ALL": "Tout",
+            "IN": "Recettes",
+            "OUT": "Dépenses"
+          },
+          "pillsLabel": "Sens des opérations",
+          "searchPlaceholder": "Rechercher…",
+          "searchLabel": "Rechercher une opération",
+          "col": {
+            "date": "Date",
+            "op": "Opération",
+            "type": "Catégorie",
+            "amount": "Montant",
+            "proof": "Justificatif"
+          },
+          "sortAscending": "Trier par {column}, ordre croissant",
+          "sortDescending": "Trier par {column}, ordre décroissant",
+          "new": "Nouveau",
+          "donation": "Don",
+          "operation": "{label} · {who}",
+          "empty": "Aucune opération ne correspond.",
+          "loading": "Chargement des opérations…",
+          "more": "{count, plural, one {Afficher plus (# restante)} other {Afficher plus (# restantes)}}",
+          "loadMoreError": "Impossible de charger les opérations suivantes."
+        },
+        "proof": {
+          "title": "Justificatif",
+          "close": "Fermer",
+          "context": "{label} · {payee} · {amount} · {date}",
+          "date": "Date du justificatif",
+          "reference": "Référence",
+          "referencePlaceholder": "ex. FAC-2026-0187",
+          "file": "Fichier",
+          "optional": "(facultatif)",
+          "uploadChoose": "Choisir un fichier",
+          "uploadOrDrop": "ou glisser-déposer",
+          "uploadHint": "PDF, JPG ou PNG · 10 Mo max",
+          "view": "Voir",
+          "ready": "Prêt",
+          "removeFile": "Retirer le fichier",
+          "discardFile": "Retirer",
+          "discardFileAria": "Retirer le fichier choisi {name}",
+          "fileRemoved": "Le fichier « {name} » sera retiré à l’enregistrement.",
+          "undoRemove": "Annuler le retrait",
+          "cancel": "Annuler",
+          "save": "Enregistrer",
+          "button": {
+            "has": "Justificatif {name}",
+            "hasNoName": "Justificatif (sans référence)",
+            "add": "Ajouter un justificatif (facultatif)"
+          },
+          "errors": {
+            "fileType": "Format non accepté : choisissez un PDF, un JPG ou un PNG.",
+            "fileSize": "Fichier trop lourd : 10 Mo maximum.",
+            "rejected": "Justificatif refusé : la référence fait au plus 100 caractères, le fichier doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
+            "referenceTooLong": "Référence trop longue : 100 caractères maximum.",
+            "fileRejected": "Fichier refusé : il doit être un PDF, un JPG ou un PNG valide de 10 Mo maximum.",
+            "removeAndReplace": "Retirez le fichier ou choisissez-en un nouveau, pas les deux.",
+            "invalidDate": "Date illisible : saisissez une date valide.",
+            "notFound": "Paiement introuvable. Rechargez la page.",
+            "generic": "Impossible d’enregistrer le justificatif. Réessayez.",
+            "download": "Impossible de télécharger le fichier. Réessayez."
+          },
+          "localContext": "Le justificatif sera enregistré avec le paiement, juste après son émission.",
+          "apply": "Valider"
+        },
+        "editor": {
+          "titleCreate": "Créer mon format",
+          "titleEdit": "Modifier « {name} »",
+          "close": "Fermer",
+          "nameLabel": "Nom du format",
+          "startFrom": "Partir de",
+          "modelGroup": "Modèle",
+          "models": {
+            "compta": "Expert-comptable",
+            "simple": "Simple",
+            "full": "Complet"
+          },
+          "file": "Fichier",
+          "fileTypeGroup": "Type de fichier",
+          "fileTypes": {
+            "XLSX": "Excel",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "fileBadges": {
+            "XLSX": "XLS",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "separatorGroup": "Séparateur",
+          "separatorTitle": "Séparateur {separator}",
+          "columnCount": "{count} col.",
+          "dragTitle": "Glisser pour déplacer",
+          "moveLeft": "Déplacer « {header} » à gauche",
+          "moveRight": "Déplacer « {header} » à droite",
+          "headerInput": "Nom de la colonne {letter} ({field})",
+          "removeColumn": "Retirer la colonne {header}",
+          "addInformation": "Ajouter une information",
+          "addColumn": "Ajouter une colonne",
+          "done": "Terminé",
+          "customize": "Personnaliser les colonnes",
+          "delete": "Supprimer ce format",
+          "cancel": "Annuler",
+          "create": "Créer mon format",
+          "save": "Enregistrer",
+          "deleteConfirm": {
+            "title": "Supprimer ce format",
+            "message": "Supprimer le format « {name} » ? Les exports déjà faits restent téléchargeables.",
+            "confirm": "Supprimer"
+          },
+          "fields": {
+            "date": "Date",
+            "kind": "Recette ou dépense",
+            "amount": "Montant (+/−)",
+            "inAmt": "Montant recette",
+            "outAmt": "Montant dépense",
+            "label": "Libellé",
+            "who": "Donateur ou bénéficiaire",
+            "receipt": "N° reçu fiscal",
+            "camp": "Campagne",
+            "cat": "Catégorie",
+            "code": "Compte comptable",
+            "accountLabel": "Libellé du compte",
+            "ref": "Réf. justificatif",
+            "id": "N° d’opération"
+          },
+          "headers": {
+            "date": "Date",
+            "account": "Compte",
+            "accountLabel": "Libellé du compte",
+            "category": "Catégorie",
+            "label": "Libellé",
+            "analytics": "Analytique",
+            "debit": "Débit",
+            "credit": "Crédit",
+            "who": "Donateur ou bénéficiaire",
+            "amount": "Montant"
+          },
+          "fileValues": {
+            "IN": "Recette",
+            "OUT": "Dépense",
+            "donation": "Don"
+          },
+          "sample": {
+            "donor1": "Marie D.",
+            "donor2": "Jean-Pierre L.",
+            "campaign": "Classe verte 2026",
+            "expenseLabel": "Transport aller-retour",
+            "payee": "Autocars Martin",
+            "donationCategory": "Dons",
+            "donationAccountLabel": "Dons manuels",
+            "expenseCategory": "Déplacements",
+            "expenseAccountLabel": "Déplacements, missions et réceptions"
+          },
+          "errors": {
+            "nameRequired": "Donnez un nom à ce format.",
+            "nameTooLong": "Ce nom est trop long : {max} caractères maximum.",
+            "nameTaken": "Un format porte déjà ce nom.",
+            "columnsRequired": "Gardez au moins une colonne.",
+            "headerRequired": "Chaque colonne a besoin d’un nom.",
+            "headerTooLong": "Un nom de colonne est trop long : {max} caractères maximum.",
+            "headerDuplicate": "Deux colonnes portent le même nom.",
+            "generic": "Impossible d’enregistrer ce format. Réessayez.",
+            "deleteFailed": "Impossible de supprimer ce format. Réessayez."
+          }
+        },
+        "newOperationsTip": "Toutes les opérations jamais exportées, y compris celles enregistrées après votre dernier export avec une date antérieure (par exemple un don confirmé avec quelques jours de décalage).",
+        "basicomptaSplit": "BasiCompta accepte 900 lignes par import : vous recevrez <b>{parts} fichiers</b> dans un .zip, à importer dans l’ordre.",
+        "formats": {
+          "basicomptaName": "BasiCompta",
+          "basicomptaDescription": "Prêt à importer, rien à régler.",
+          "customDescription": "{count, plural, one {# colonne} other {# colonnes}} · {file}",
+          "fileLabel": {
+            "XLSX": "Excel",
+            "CSV": "CSV {separator}",
+            "TSV": "TSV"
+          }
+        },
+        "hero": {
+          "loadErrorTitle": "Impossible de charger vos opérations",
+          "loadErrorText": "Vérifiez votre connexion puis réessayez.",
+          "retry": "Réessayer",
+          "emptyTitle": "Rien à exporter pour l’instant",
+          "emptyText": "Vos dons et paiements apparaîtront ici dès la première opération.",
+          "upToDateTitle": "Tout est à jour",
+          "upToDateText": "Aucune nouvelle opération depuis votre export du {date}.",
+          "anotherExport": "Faire un autre export…",
+          "newTitle": "{count, plural, one {# nouvelle opération depuis votre dernier export} other {# nouvelles opérations depuis votre dernier export}}",
+          "newDetail": "{donations, plural, one {# don} other {# dons}} · {payouts, plural, one {# paiement} other {# paiements}} · toutes campagnes",
+          "exportFor": "Exporter pour {format}",
+          "changeFormat": "Changer de format d’export",
+          "menuLabel": "Formats d’export",
+          "moreSettings": "Choisir une campagne, une période ou un format…",
+          "moreSettingsHint": "Ouvre la fenêtre d’export",
+          "foot": "Dernier export le <b>{date}</b> · {count, plural, one {# opération} other {# opérations}} · {format}",
+          "redownload": "Retélécharger",
+          "allExports": "Tous les exports",
+          "first": {
+            "title": "Préparez votre premier export",
+            "subtitle": "Trois étapes, une seule fois. Ensuite, un clic suffira.",
+            "step1": "Que ferez-vous de ce fichier ?",
+            "basicomptaTitle": "J’importe dans BasiCompta",
+            "basicomptaText": "Fichier prêt à importer, rien à régler.",
+            "customTitle": "Je choisis mes colonnes",
+            "customText": "Excel, CSV… avec les colonnes de votre choix.",
+            "customPickedTitle": "Format personnalisé : {name}",
+            "customPickedText": "{description} · <u>modifier</u>",
+            "duplicatesTip": "Si vous importez aussi vos relevés bancaires dans BasiCompta, ces opérations risquent d’y apparaître deux fois. Vous pourrez n’exporter que les dépenses.",
+            "step2": "Vérifiez ce qui sera exporté",
+            "recap": "<b>{count, plural, one {# opération} other {# opérations}}</b> · recettes et dépenses · toutes les campagnes · depuis le début",
+            "modify": "Modifier",
+            "exportButton": "Exporter {count, plural, one {# opération} other {# opérations}}",
+            "pickFirst": "Choisissez d’abord une option ci-dessus"
+          }
+        },
+        "exportModal": {
+          "title": "Exporter mes opérations",
+          "close": "Fermer",
+          "cancel": "Annuler",
+          "loading": "Chargement…",
+          "rows": {
+            "type": "Opérations",
+            "campaign": "Campagne",
+            "period": "Période",
+            "format": "Format"
+          },
+          "types": {
+            "BOTH": "Les deux",
+            "IN": "Recettes",
+            "OUT": "Dépenses"
+          },
+          "allCampaigns": "Toutes les campagnes",
+          "periods": {
+            "SINCE": "Depuis votre dernier export ({date})",
+            "LAST_MONTH": "Mois dernier ({month} {year})",
+            "YEAR": "Année {year}",
+            "ALL": "Depuis le début",
+            "CUSTOM": "Dates personnalisées…"
+          },
+          "customFrom": "Premier jour",
+          "customTo": "Dernier jour",
+          "edit": "Modifier",
+          "editTitle": "Modifier le format « {name} »",
+          "createFormat": "Créer mon format",
+          "countLabel": "{count, plural, one {opération à exporter} other {opérations à exporter}}",
+          "nothingSince": "Rien à exporter avec ces réglages : tout a déjà été exporté.",
+          "nothing": "Rien à exporter avec ces réglages.",
+          "duplicates": "Si vous importez aussi vos relevés bancaires dans votre logiciel, ces opérations risquent d’y apparaître deux fois.",
+          "dismiss": "Ne plus afficher",
+          "moreOptions": "Plus d’options",
+          "withProofs": "Joindre les justificatifs",
+          "withProofsHint": "Les factures sont ajoutées dans un fichier .zip, nommées par référence.",
+          "exportButton": "Exporter {count, plural, one {# opération} other {# opérations}}",
+          "exportButtonZip": "Exporter {count, plural, one {# opération} other {# opérations}} (.zip)",
+          "exportButtonPending": "Exporter",
+          "previewError": "Impossible de compter les opérations.",
+          "retry": "Réessayer"
+        },
+        "history": {
+          "title": "Tous les exports",
+          "close": "Fermer",
+          "intro": "Chaque export reste retéléchargeable à l’identique.",
+          "caption": "Historique des exports",
+          "col": {
+            "date": "Date",
+            "format": "Format",
+            "content": "Contenu",
+            "operations": "Opérations",
+            "action": "Retéléchargement"
+          },
+          "content": {
+            "BOTH": "Recettes et dépenses",
+            "IN": "Recettes (dons)",
+            "OUT": "Dépenses (paiements)"
+          },
+          "allCampaigns": "Toutes les campagnes",
+          "redownload": "Retélécharger",
+          "redownloadLabel": "Retélécharger l’export du {date}",
+          "empty": "Aucun export pour l’instant.",
+          "loading": "Chargement des exports…"
+        }
       }
     },
     "campaigns": {
@@ -1371,7 +1732,7 @@
         },
         "showing": "{count} donateur(s)",
         "stats": {
-          "avg": "Don moyen",
+          "avg": "Moyenne par donateur",
           "raised": "Total collecté",
           "top": "Top donateur",
           "total": "Donateurs"
@@ -1418,9 +1779,9 @@
           "produits": "Produits (recettes)",
           "produitsHead": "Produits (recettes)",
           "save": "Sauvegarder le budget",
-          "sectionCode": "Code (ex: 63)",
-          "sectionName": "Nom (ex: Impôts et taxes)",
+          "sectionCode": "Code",
           "sectionNameAccounting": "Rechercher ou saisir une catégorie comptable (ex : 606 - Fournitures)",
+          "sectionNameAccountingRevenue": "Rechercher ou saisir une catégorie comptable (ex : 7541 - Dons)",
           "surplus": "Excédentaire",
           "tplSimple": "Simplifié",
           "tplSimpleDesc": "Pour les petites structures",
@@ -1668,7 +2029,10 @@
             "notPaidOut": "Les dons de cette campagne n'ont pas encore été versés sur votre compte bancaire.",
             "notPaidOutAtProvider": "Les dons de cette campagne n'ont pas encore été versés sur votre compte bancaire ({amount} chez HelloAsso).",
             "payWhenArrived": "Vous pourrez payer dès leur arrivée."
-          }
+          },
+          "proofAdd": "+ Ajouter un justificatif",
+          "proofEdit": "Modifier",
+          "proofRemove": "Retirer"
         },
         "history": {
           "authorise": "Autoriser",
@@ -1726,20 +2090,11 @@
             "date": "Date",
             "payee": "Bénéficiaire",
             "status": "Statut",
-            "type": "Poste"
+            "type": "Poste",
+            "proof": "Justificatif"
           },
           "counter": "{count, plural, one {# paiement affiché} other {# paiements affichés}} · {total}",
-          "csv": {
-            "amount": "Montant (EUR)",
-            "code": "Code",
-            "date": "Date",
-            "filename": "paiements.csv",
-            "payee": "Bénéficiaire",
-            "reference": "Référence Bridge",
-            "status": "Statut",
-            "type": "Poste"
-          },
-          "export": "Exporter (CSV)",
+          "export": "Exporter cette campagne",
           "next": "Page suivante",
           "noMatch": {
             "hint": "Élargissez la période, changez de poste comptable, ou effacez la recherche.",
@@ -1793,15 +2148,16 @@
           "PENDING": "En attente"
         },
         "typeCodes": {
-          "60-mat": "60 · Matières / fournitures",
-          "60-svc": "60 · Prestations de services",
-          "61-ent": "61 · Entretien / réparations",
-          "61-loc": "61 · Location",
-          "62-pub": "62 · Communication",
-          "62-tra": "62 · Transports",
-          "64-rem": "64 · Rémunérations",
-          "64-soc": "64 · Charges sociales",
-          "65-ges": "65 · Frais de gestion",
+          "604-svc": "604 · Prestations de services",
+          "606-mat": "606 · Matières / fournitures",
+          "613-loc": "613 · Location",
+          "615-ent": "615 · Entretien / réparations",
+          "623-pub": "623 · Communication",
+          "624-tma": "624 · Transport de matériel",
+          "625-dep": "625 · Déplacements",
+          "628-ges": "628 · Frais de gestion",
+          "641-rem": "641 · Rémunérations",
+          "645-soc": "645 · Charges sociales",
           "custom": "Autre (préciser)"
         },
         "typeGroups": {
@@ -1891,6 +2247,11 @@
               "notFound": "Ce virement n'est plus à confirmer."
             }
           }
+        },
+        "proofNotSaved": {
+          "title": "Justificatif non enregistré",
+          "message": "Paiement émis ; justificatif non enregistré — ajoutez-le depuis le journal des paiements. Il vous reste à autoriser le virement auprès de votre banque.",
+          "continue": "Continuer vers ma banque"
         }
       },
       "publish": {
@@ -2023,6 +2384,25 @@
           "receipt": "Reçu",
           "sortAscendingAria": "Trier par {column}, ordre croissant",
           "sortDescendingAria": "Trier par {column}, ordre décroissant",
+          "sortLabel": "Trier les dons",
+          "sortOptions": {
+            "date": {
+              "desc": "Date : plus récents d’abord",
+              "asc": "Date : plus anciens d’abord"
+            },
+            "project": {
+              "asc": "Projet : A → Z",
+              "desc": "Projet : Z → A"
+            },
+            "association": {
+              "asc": "Association : A → Z",
+              "desc": "Association : Z → A"
+            },
+            "amount": {
+              "desc": "Montant : du plus élevé au plus faible",
+              "asc": "Montant : du plus faible au plus élevé"
+            }
+          },
           "traceability": "Traçabilité",
           "usedAmount": "Part utilisée",
           "usedAmountBadge": "{used} sur {total} utilisés",
@@ -2356,7 +2736,8 @@
       "overview": "Tableau de bord",
       "payees": "Bénéficiaires",
       "reporting": "Mon reporting",
-      "settings": "Paramètres"
+      "settings": "Paramètres",
+      "accounting": "Comptabilité"
     },
     "payees": {
       "addPayee": "Ajouter un bénéficiaire",

@@ -439,7 +439,28 @@
     },
     "paymentCancelled": "Payout cancelled: its amount is available again.",
     "paymentCancelError": "This payout could not be cancelled. Please try again.",
-    "cashOutConfirmed": "Transfer confirmed: the funds are available"
+    "cashOutConfirmed": "Transfer confirmed: the funds are available",
+    "proofSaved": "Proof saved",
+    "exportProfileCreated": "Format “{name}” created: it is ready for every export.",
+    "exportProfileSaved": "Format “{name}” saved.",
+    "exportProfileDeleted": "Format “{name}” deleted",
+    "accountingFormatChosen": "Format chosen: {name}",
+    "accountingExportReady": "Export ready: {count, plural, one {# operation} other {# operations}}.",
+    "accountingExportReadyFirst": "Export ready: {count, plural, one {# operation} other {# operations}}. Next time, one click will do.",
+    "accountingExportReadyZip": "Export ready: {parts} files in a .zip, to import in order.",
+    "accountingExportErrors": {
+      "EXPORT_PERIOD_DATES_REQUIRED": "Choose the first and the last day of the period.",
+      "EXPORT_PERIOD_DATES_INVERTED": "The first day must come before the last day of the period.",
+      "EXPORT_BASELINE_NOT_ALLOWED": "This export cannot be used as a reference. Reload the page, then try again.",
+      "EXPORT_NO_OPERATIONS": "Nothing to export with these settings.",
+      "EXPORT_PROOFS_TOO_LARGE": "The proofs are too large for a single export: choose a shorter period or export without the proofs.",
+      "notFound": "Format, campaign or export not found. Reload the page.",
+      "download": "The export could not be downloaded. Try again."
+    },
+    "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded.",
+    "exportProfileConflict": "Format “{name}” was modified elsewhere (another tab or user): the list of formats was reloaded, reopen it to start from its latest version.",
+    "paymentProofNotSaved": "Payment issued; proof not saved — add it from the payment journal.",
+    "donorsExportError": "Could not download the donor list. Please try again."
   },
   "compliance": {
     "alerts": {
@@ -1336,6 +1357,346 @@
         "conversionRate": "Conversion rate",
         "fundsRaised": "Funds raised",
         "uniqueDonors": "Unique donors"
+      },
+      "accounting": {
+        "page": {
+          "subtitle": "Receipts and expenses of all your campaigns, ready for your treasurer."
+        },
+        "card": {
+          "title": "Receipts and expenses",
+          "tabs": {
+            "chart": "Chart",
+            "data": "Data"
+          },
+          "campaign": {
+            "label": "Campaign",
+            "all": "All campaigns"
+          },
+          "scale": {
+            "label": "Scale",
+            "week": "Week",
+            "month": "Month",
+            "year": "Year"
+          },
+          "nav": {
+            "previous": "Previous period",
+            "next": "Next period",
+            "current": {
+              "week": "This week",
+              "month": "This month",
+              "year": "This year"
+            },
+            "label": {
+              "weekSameMonth": "{startDay} – {endDay} {endMonth} {year}",
+              "weekTwoMonths": "{startDay} {startMonth} – {endDay} {endMonth} {year}",
+              "month": "{month} {year}",
+              "year": "{year}"
+            }
+          },
+          "chart": {
+            "receipts": "Receipts",
+            "expenses": "Expenses",
+            "balance": "Balance",
+            "ariaPerDay": "Receipts and expenses, per day",
+            "ariaPerMonth": "Receipts and expenses, per month",
+            "barIn": "{period} — receipts: {amount}",
+            "barOut": "{period} — expenses: {amount}",
+            "hint": "Hover over a bar for the exact amount · The line-by-line detail is in the <link>Data</link> tab"
+          },
+          "states": {
+            "loadError": "Your operations could not be loaded.",
+            "retry": "Retry",
+            "noOperationTitle": "No operation yet",
+            "noOperationText": "As soon as you receive your first donation or settle your first payment, you will see it here.",
+            "emptyPeriodTitle": "No operation in this period",
+            "emptyPeriodWider": "Try a wider scale or another period.",
+            "emptyPeriodOther": "Pick another campaign or period."
+          }
+        },
+        "data": {
+          "caption": "Receipts and expenses",
+          "pills": {
+            "ALL": "All",
+            "IN": "Receipts",
+            "OUT": "Expenses"
+          },
+          "pillsLabel": "Direction of the operations",
+          "searchPlaceholder": "Search…",
+          "searchLabel": "Search an operation",
+          "col": {
+            "date": "Date",
+            "op": "Operation",
+            "type": "Category",
+            "amount": "Amount",
+            "proof": "Proof"
+          },
+          "sortAscending": "Sort by {column}, ascending",
+          "sortDescending": "Sort by {column}, descending",
+          "new": "New",
+          "donation": "Donation",
+          "operation": "{label} · {who}",
+          "empty": "No operation matches.",
+          "loading": "Loading the operations…",
+          "more": "{count, plural, one {Show more (# left)} other {Show more (# left)}}",
+          "loadMoreError": "Could not load the next operations."
+        },
+        "proof": {
+          "title": "Proof",
+          "close": "Close",
+          "context": "{label} · {payee} · {amount} · {date}",
+          "date": "Proof date",
+          "reference": "Reference",
+          "referencePlaceholder": "e.g. INV-2026-0187",
+          "file": "File",
+          "optional": "(optional)",
+          "uploadChoose": "Choose a file",
+          "uploadOrDrop": "or drag and drop",
+          "uploadHint": "PDF, JPG or PNG · 10 MB max",
+          "view": "View",
+          "ready": "Ready",
+          "removeFile": "Remove the file",
+          "discardFile": "Remove",
+          "discardFileAria": "Remove the chosen file {name}",
+          "fileRemoved": "The file “{name}” will be removed when you save.",
+          "undoRemove": "Undo removal",
+          "cancel": "Cancel",
+          "save": "Save",
+          "button": {
+            "has": "Proof {name}",
+            "hasNoName": "Proof (no reference)",
+            "add": "Add a proof (optional)"
+          },
+          "errors": {
+            "fileType": "Format not accepted: choose a PDF, a JPG or a PNG.",
+            "fileSize": "File too large: 10 MB maximum.",
+            "rejected": "Proof refused: the reference is at most 100 characters, the file must be a valid PDF, JPG or PNG of 10 MB maximum.",
+            "referenceTooLong": "Reference too long: 100 characters maximum.",
+            "fileRejected": "File refused: it must be a valid PDF, JPG or PNG of 10 MB maximum.",
+            "removeAndReplace": "Remove the file or choose a new one, not both.",
+            "invalidDate": "Unreadable date: enter a valid date.",
+            "notFound": "Payment not found. Reload the page.",
+            "generic": "Could not save the proof. Try again.",
+            "download": "Could not download the file. Try again."
+          },
+          "localContext": "The proof will be saved with the payment, right after it is issued.",
+          "apply": "Confirm"
+        },
+        "editor": {
+          "titleCreate": "Create my format",
+          "titleEdit": "Edit “{name}”",
+          "close": "Close",
+          "nameLabel": "Format name",
+          "startFrom": "Start from",
+          "modelGroup": "Model",
+          "models": {
+            "compta": "Accountant",
+            "simple": "Simple",
+            "full": "Complete"
+          },
+          "file": "File",
+          "fileTypeGroup": "File type",
+          "fileTypes": {
+            "XLSX": "Excel",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "fileBadges": {
+            "XLSX": "XLS",
+            "CSV": "CSV",
+            "TSV": "TSV"
+          },
+          "separatorGroup": "Separator",
+          "separatorTitle": "Separator {separator}",
+          "columnCount": "{count} col.",
+          "dragTitle": "Drag to move",
+          "moveLeft": "Move “{header}” left",
+          "moveRight": "Move “{header}” right",
+          "headerInput": "Name of column {letter} ({field})",
+          "removeColumn": "Remove the column {header}",
+          "addInformation": "Add an information",
+          "addColumn": "Add a column",
+          "done": "Done",
+          "customize": "Customise the columns",
+          "delete": "Delete this format",
+          "cancel": "Cancel",
+          "create": "Create my format",
+          "save": "Save",
+          "deleteConfirm": {
+            "title": "Delete this format",
+            "message": "Delete the format “{name}”? Exports already made stay downloadable.",
+            "confirm": "Delete"
+          },
+          "fields": {
+            "date": "Date",
+            "kind": "Receipt or expense",
+            "amount": "Amount (+/−)",
+            "inAmt": "Receipt amount",
+            "outAmt": "Expense amount",
+            "label": "Label",
+            "who": "Donor or payee",
+            "receipt": "Tax receipt no.",
+            "camp": "Campaign",
+            "cat": "Category",
+            "code": "Ledger account",
+            "accountLabel": "Account label",
+            "ref": "Proof ref.",
+            "id": "Operation no."
+          },
+          "headers": {
+            "date": "Date",
+            "account": "Account",
+            "accountLabel": "Account label",
+            "category": "Category",
+            "label": "Label",
+            "analytics": "Analytical",
+            "debit": "Debit",
+            "credit": "Credit",
+            "who": "Donor or payee",
+            "amount": "Amount"
+          },
+          "fileValues": {
+            "IN": "Recette",
+            "OUT": "Dépense",
+            "donation": "Don"
+          },
+          "sample": {
+            "donor1": "Mary D.",
+            "donor2": "John L.",
+            "campaign": "Green class trip 2026",
+            "expenseLabel": "Return coach trip",
+            "payee": "Martin Coaches",
+            "donationCategory": "Donations",
+            "donationAccountLabel": "Manual donations",
+            "expenseCategory": "Travel",
+            "expenseAccountLabel": "Travel, assignments and receptions"
+          },
+          "errors": {
+            "nameRequired": "Give this format a name.",
+            "nameTooLong": "This name is too long: {max} characters maximum.",
+            "nameTaken": "A format already has this name.",
+            "columnsRequired": "Keep at least one column.",
+            "headerRequired": "Every column needs a name.",
+            "headerTooLong": "A column name is too long: {max} characters maximum.",
+            "headerDuplicate": "Two columns have the same name.",
+            "generic": "Could not save this format. Try again.",
+            "deleteFailed": "Could not delete this format. Try again."
+          }
+        },
+        "newOperationsTip": "Every operation never exported, including those recorded after your last export with an earlier date (for example a donation confirmed a few days late).",
+        "basicomptaSplit": "BasiCompta accepts 900 lines per import: you will get <b>{parts} files</b> in a .zip, to import in order.",
+        "formats": {
+          "basicomptaName": "BasiCompta",
+          "basicomptaDescription": "Ready to import, nothing to set up.",
+          "customDescription": "{count, plural, one {# column} other {# columns}} · {file}",
+          "fileLabel": {
+            "XLSX": "Excel",
+            "CSV": "CSV {separator}",
+            "TSV": "TSV"
+          }
+        },
+        "hero": {
+          "loadErrorTitle": "Your operations could not be loaded",
+          "loadErrorText": "Check your connection, then try again.",
+          "retry": "Try again",
+          "emptyTitle": "Nothing to export yet",
+          "emptyText": "Your donations and payments will show up here from the first operation.",
+          "upToDateTitle": "Everything is up to date",
+          "upToDateText": "No new operation since your export of {date}.",
+          "anotherExport": "Make another export…",
+          "newTitle": "{count, plural, one {# new operation since your last export} other {# new operations since your last export}}",
+          "newDetail": "{donations, plural, one {# donation} other {# donations}} · {payouts, plural, one {# payment} other {# payments}} · all campaigns",
+          "exportFor": "Export for {format}",
+          "changeFormat": "Change the export format",
+          "menuLabel": "Export formats",
+          "moreSettings": "Choose a campaign, a period or a format…",
+          "moreSettingsHint": "Opens the export window",
+          "foot": "Last export on <b>{date}</b> · {count, plural, one {# operation} other {# operations}} · {format}",
+          "redownload": "Download again",
+          "allExports": "All exports",
+          "first": {
+            "title": "Prepare your first export",
+            "subtitle": "Three steps, only once. Then one click will do.",
+            "step1": "What will you do with this file?",
+            "basicomptaTitle": "I import into BasiCompta",
+            "basicomptaText": "File ready to import, nothing to set up.",
+            "customTitle": "I choose my columns",
+            "customText": "Excel, CSV… with the columns of your choice.",
+            "customPickedTitle": "Custom format: {name}",
+            "customPickedText": "{description} · <u>edit</u>",
+            "duplicatesTip": "If you also import your bank statements into BasiCompta, these operations may show up twice. You can export the expenses only.",
+            "step2": "Check what will be exported",
+            "recap": "<b>{count, plural, one {# operation} other {# operations}}</b> · receipts and expenses · all campaigns · since the beginning",
+            "modify": "Change",
+            "exportButton": "Export {count, plural, one {# operation} other {# operations}}",
+            "pickFirst": "First choose an option above"
+          }
+        },
+        "exportModal": {
+          "title": "Export my operations",
+          "close": "Close",
+          "cancel": "Cancel",
+          "loading": "Loading…",
+          "rows": {
+            "type": "Operations",
+            "campaign": "Campaign",
+            "period": "Period",
+            "format": "Format"
+          },
+          "types": {
+            "BOTH": "Both",
+            "IN": "Receipts",
+            "OUT": "Expenses"
+          },
+          "allCampaigns": "All campaigns",
+          "periods": {
+            "SINCE": "Since your last export ({date})",
+            "LAST_MONTH": "Last month ({month} {year})",
+            "YEAR": "Year {year}",
+            "ALL": "Since the beginning",
+            "CUSTOM": "Custom dates…"
+          },
+          "customFrom": "First day",
+          "customTo": "Last day",
+          "edit": "Edit",
+          "editTitle": "Edit the format “{name}”",
+          "createFormat": "Create my format",
+          "countLabel": "{count, plural, one {operation to export} other {operations to export}}",
+          "nothingSince": "Nothing to export with these settings: everything was already exported.",
+          "nothing": "Nothing to export with these settings.",
+          "duplicates": "If you also import your bank statements into your software, these operations may show up twice.",
+          "dismiss": "Don’t show again",
+          "moreOptions": "More options",
+          "withProofs": "Attach the proofs",
+          "withProofsHint": "The invoices are added to a .zip file, named after their reference.",
+          "exportButton": "Export {count, plural, one {# operation} other {# operations}}",
+          "exportButtonZip": "Export {count, plural, one {# operation} other {# operations}} (.zip)",
+          "exportButtonPending": "Export",
+          "previewError": "The operations could not be counted.",
+          "retry": "Try again"
+        },
+        "history": {
+          "title": "All exports",
+          "close": "Close",
+          "intro": "Every export can be downloaded again, identical.",
+          "caption": "Export history",
+          "col": {
+            "date": "Date",
+            "format": "Format",
+            "content": "Content",
+            "operations": "Operations",
+            "action": "Download again"
+          },
+          "content": {
+            "BOTH": "Receipts and expenses",
+            "IN": "Receipts (donations)",
+            "OUT": "Expenses (payments)"
+          },
+          "allCampaigns": "All campaigns",
+          "redownload": "Download again",
+          "redownloadLabel": "Download the export of {date} again",
+          "empty": "No export yet.",
+          "loading": "Loading the exports…"
+        }
       }
     },
     "campaigns": {
@@ -1371,7 +1732,7 @@
         },
         "showing": "{count} donor(s)",
         "stats": {
-          "avg": "Avg donation",
+          "avg": "Avg per donor",
           "raised": "Total raised",
           "top": "Top donor",
           "total": "Donors"
@@ -1418,9 +1779,9 @@
           "produits": "Revenue",
           "produitsHead": "Revenue (receipts)",
           "save": "Save budget",
-          "sectionCode": "Code (e.g. 63)",
-          "sectionName": "Name (e.g. Taxes)",
+          "sectionCode": "Code",
           "sectionNameAccounting": "Search or type an accounting category (e.g. 606 - Supplies)",
+          "sectionNameAccountingRevenue": "Search or type an accounting category (e.g. 7541 - Donations)",
           "surplus": "Surplus",
           "tplSimple": "Simplified",
           "tplSimpleDesc": "For small structures",
@@ -1668,7 +2029,10 @@
             "notPaidOut": "This campaign's donations have not been paid out to your bank account yet.",
             "notPaidOutAtProvider": "This campaign's donations have not been paid out to your bank account yet ({amount} at HelloAsso).",
             "payWhenArrived": "You will be able to pay as soon as they arrive."
-          }
+          },
+          "proofAdd": "+ Add a proof",
+          "proofEdit": "Edit",
+          "proofRemove": "Remove"
         },
         "history": {
           "authorise": "Authorise",
@@ -1726,20 +2090,11 @@
             "date": "Date",
             "payee": "Beneficiary",
             "status": "Status",
-            "type": "Account line"
+            "type": "Account line",
+            "proof": "Proof"
           },
           "counter": "{count, plural, one {# payment shown} other {# payments shown}} · {total}",
-          "csv": {
-            "amount": "Amount (EUR)",
-            "code": "Code",
-            "date": "Date",
-            "filename": "payments.csv",
-            "payee": "Beneficiary",
-            "reference": "Bridge reference",
-            "status": "Status",
-            "type": "Account line"
-          },
-          "export": "Export (CSV)",
+          "export": "Export this campaign",
           "next": "Next page",
           "noMatch": {
             "hint": "Widen the period, pick another account line, or clear the search.",
@@ -1793,15 +2148,16 @@
           "PENDING": "Pending"
         },
         "typeCodes": {
-          "60-mat": "60 · Materials / supplies",
-          "60-svc": "60 · Services",
-          "61-ent": "61 · Maintenance",
-          "61-loc": "61 · Rental",
-          "62-pub": "62 · Communication",
-          "62-tra": "62 · Transport",
-          "64-rem": "64 · Remuneration",
-          "64-soc": "64 · Social charges",
-          "65-ges": "65 · Management fees",
+          "604-svc": "604 · Services",
+          "606-mat": "606 · Materials / supplies",
+          "613-loc": "613 · Rental",
+          "615-ent": "615 · Maintenance",
+          "623-pub": "623 · Communication",
+          "624-tma": "624 · Equipment transport",
+          "625-dep": "625 · Travel",
+          "628-ges": "628 · Management fees",
+          "641-rem": "641 · Remuneration",
+          "645-soc": "645 · Social charges",
           "custom": "Other (specify)"
         },
         "typeGroups": {
@@ -1891,6 +2247,11 @@
               "notFound": "This transfer no longer needs confirming."
             }
           }
+        },
+        "proofNotSaved": {
+          "title": "Proof not saved",
+          "message": "Payment issued; proof not saved — add it from the payment journal. You still need to authorise the transfer with your bank.",
+          "continue": "Continue to my bank"
         }
       },
       "publish": {
@@ -2023,6 +2384,25 @@
           "receipt": "Receipt",
           "sortAscendingAria": "Sort by {column}, ascending",
           "sortDescendingAria": "Sort by {column}, descending",
+          "sortLabel": "Sort donations",
+          "sortOptions": {
+            "date": {
+              "desc": "Date: newest first",
+              "asc": "Date: oldest first"
+            },
+            "project": {
+              "asc": "Project: A → Z",
+              "desc": "Project: Z → A"
+            },
+            "association": {
+              "asc": "Association: A → Z",
+              "desc": "Association: Z → A"
+            },
+            "amount": {
+              "desc": "Amount: highest first",
+              "asc": "Amount: lowest first"
+            }
+          },
           "traceability": "Traceability",
           "usedAmount": "Used share",
           "usedAmountBadge": "{used} of {total} used",
@@ -2356,7 +2736,8 @@
       "overview": "Dashboard",
       "payees": "Beneficiaries",
       "reporting": "Reporting",
-      "settings": "Settings"
+      "settings": "Settings",
+      "accounting": "Accounting"
     },
     "payees": {
       "addPayee": "Add a beneficiary",

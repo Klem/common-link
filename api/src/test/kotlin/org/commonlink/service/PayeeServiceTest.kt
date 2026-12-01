@@ -4,6 +4,7 @@ import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.IbanVerificationStatus
 import org.commonlink.entity.Payout
+import org.commonlink.entity.PayoutProof
 import org.commonlink.entity.PayoutKind
 import org.commonlink.entity.PayoutStatus
 import org.commonlink.exception.ConflictException
@@ -12,6 +13,7 @@ import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.CampaignRepository
 import org.commonlink.repository.PayeeRepository
 import org.commonlink.repository.PayeeIbanRepository
+import org.commonlink.repository.PayoutProofRepository
 import org.commonlink.repository.PayoutRepository
 import org.commonlink.repository.TestFixtures
 import org.commonlink.repository.TestcontainersConfig
@@ -27,6 +29,8 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.TestPropertySource
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -64,6 +68,9 @@ class PayeeServiceTest {
     @Autowired
     private lateinit var payoutRepository: PayoutRepository
 
+    @Autowired
+    private lateinit var payoutProofRepository: PayoutProofRepository
+
     private lateinit var userId: UUID
     private lateinit var association: AssociationProfile
 
@@ -78,6 +85,32 @@ class PayeeServiceTest {
         val user = userRepository.save(TestFixtures.associationUser())
         association = associationProfileRepository.save(TestFixtures.associationProfile(user))
         userId = user.id!!
+    }
+
+    // ── listPayoutsByPayee ─────────────────────────────────────────────────────
+
+    @Test
+    fun `listPayoutsByPayee - attaches each payout's proof, null when it has none`() {
+        val payeeEntity = payeeRepository.save(TestFixtures.payee(association))
+        val ibanEntity = payeeIbanRepository.save(TestFixtures.payeeIban(payeeEntity))
+        val campaign = campaignRepository.save(TestFixtures.campaign(association, status = CampaignStatus.LIVE))
+        val proven = payoutRepository.save(
+            TestFixtures.payout(campaign, payeeEntity, ibanEntity, status = PayoutStatus.CONFIRMED),
+        )
+        val unproven = payoutRepository.save(TestFixtures.payout(campaign, payeeEntity, ibanEntity))
+        val now = Instant.now()
+        payoutProofRepository.save(
+            PayoutProof(payoutId = proven.id, proofDate = LocalDate.of(2026, 11, 20), reference = "FAC-7",
+                createdAt = now, updatedAt = now, updatedBy = userId)
+                .also { it.attachFile("facture.pdf", "application/pdf", byteArrayOf(0x25, 0x50, 0x44, 0x46)) },
+        )
+
+        val byId = payeeService.listPayoutsByPayee(userId, payeeEntity.id!!).associateBy { it.id }
+
+        assertEquals("FAC-7", byId[proven.id]!!.proof!!.reference)
+        assertEquals("facture.pdf", byId[proven.id]!!.proof!!.fileName)
+        assertTrue(byId[proven.id]!!.proof!!.hasFile)
+        assertNull(byId[unproven.id]!!.proof)
     }
 
     // ── listPayees ─────────────────────────────────────────────────────────────
@@ -320,7 +353,7 @@ class PayeeServiceTest {
                 payeeIbanValue = ibanEntity.iban,
                 amount = java.math.BigDecimal("100.00"),
                 kind = PayoutKind.EXPENSE,
-                typeCode = "60-mat",
+                typeCode = "606-mat",
                 label = "Achat matériel pédagogique — facture FAC-001",
                 status = PayoutStatus.CONFIRMED,
             )
