@@ -20,7 +20,8 @@
     },
     "nav": {
       "verifications": "Associations / Vérifications",
-      "helloassoLinkAttempts": "Liaisons HelloAsso"
+      "helloassoLinkAttempts": "Liaisons HelloAsso",
+      "qonto": "Qonto"
     },
     "registryCheck": {
       "bodacc": {
@@ -163,6 +164,60 @@
         "ORGANIZATION_UNRESOLVED": "Clés sans organisation unique",
         "HELLOASSO_UNAVAILABLE": "HelloAsso indisponible",
         "HELLOASSO_RATE_LIMITED": "Limite HelloAsso atteinte"
+      }
+    },
+    "qonto": {
+      "title": "Qonto",
+      "subtitle": "Connexion de l'organisation Qonto de CommonLink : mandats de prélèvement SEPA, puis facturation.",
+      "loading": "Chargement…",
+      "loadError": "Impossible de lire l'état de la connexion Qonto.",
+      "demoMode": "Mode démo",
+      "connection": {
+        "title": "Connexion",
+        "status": "État",
+        "connectedAt": "Connectée le",
+        "connectedBy": "Par",
+        "lastRefreshAt": "Dernier renouvellement",
+        "brokenAt": "Refusée par Qonto le"
+      },
+      "status": {
+        "NOT_CONNECTED": "Non connectée",
+        "ACTIVE": "Connectée",
+        "BROKEN": "À reconnecter"
+      },
+      "webhook": {
+        "label": "Webhooks",
+        "NOT_CONFIGURED": "Non configurés sur ce serveur",
+        "ABSENT": "Abonnement absent",
+        "ACTIVE": "Abonnement actif",
+        "since": "depuis le {date}"
+      },
+      "scopes": {
+        "granted": "Autorisations accordées",
+        "missing": "Autorisations manquantes"
+      },
+      "brokenHint": "Qonto a refusé le renouvellement de la connexion. Reconnectez Qonto pour la rétablir.",
+      "hint": "Le bouton ouvre la page de Qonto : connectez-vous avec un compte qui a accès à l'organisation de CommonLink, puis cliquez sur « Autoriser ».",
+      "connect": "Connecter Qonto",
+      "reconnect": "Reconnecter Qonto",
+      "connectError": {
+        "notConfigured": "L'application Qonto n'est pas configurée sur ce serveur.",
+        "failed": "La connexion à Qonto n'a pas pu démarrer. Réessayez."
+      },
+      "callback": {
+        "connected": "Qonto est connecté.",
+        "webhook": {
+          "subscribed": "L'abonnement aux webhooks est actif.",
+          "not-configured": "Aucun abonnement aux webhooks : leur URL n'est pas configurée sur ce serveur.",
+          "failed": "L'abonnement aux webhooks a échoué : reconnectez Qonto pour réessayer."
+        },
+        "error": {
+          "denied": "La connexion a été refusée sur la page de Qonto.",
+          "missing-params": "Qonto a renvoyé une réponse incomplète. Réessayez.",
+          "state-invalid": "Cette demande de connexion a expiré ou a déjà servi. Relancez « Connecter Qonto ».",
+          "exchange-failed": "Qonto a refusé la connexion. Réessayez dans quelques minutes.",
+          "unknown": "La connexion à Qonto a échoué. Réessayez."
+        }
       }
     }
   },

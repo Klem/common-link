@@ -145,11 +145,11 @@ app:
     webhook-secret-previous: ${BRIDGE_WEBHOOK_SECRET_PREVIOUS:}
     # Shorten to a few minutes (e.g. 5m) to observe the expiry path without a 24-hour wait.
     link-validity: ${BRIDGE_LINK_VALIDITY:5m}
-    # Voir application.yml. Abaissé ici : avec un lien de 5 min, un sursis de 3 min couvre
-    # presque toute la fenêtre et rend le scénario C.2 inobservable.
+    # See application.yml. Lowered here: with a 5-minute link, a 3-minute grace covers
+    # almost the whole window and makes scenario C.2 unobservable.
     release-grace: ${BRIDGE_RELEASE_GRACE:1m}
-    # Voir application.yml pour le rôle de chaque clé. Les seuils sont abaissés ici pour que le
-    # balayage soit observable dans une session de test plutôt qu'en plusieurs jours.
+    # See application.yml for the role of each key. The thresholds are lowered here so that the
+    # sweep is observable within a test session rather than over several days.
     reconciler:
       enabled: ${BRIDGE_RECONCILER_ENABLED:true}
       fixed-delay: ${BRIDGE_RECONCILER_FIXED_DELAY:5m}
@@ -172,13 +172,27 @@ app:
     webhook-url: ${HELLOASSO_WEBHOOK_URL}
     webhook-allowed-ips: ${HELLOASSO_WEBHOOK_ALLOWED_IPS}
     mock: ${HELLOASSO_MOCK:false}
+  qonto:
+    # Qonto sandbox. See application.yml for the role of each key. No default for URLs and secrets.
+    api-base-url: ${QONTO_API_BASE_URL}
+    authorize-url: ${QONTO_AUTHORIZE_URL}
+    oauth-token-url: ${QONTO_OAUTH_TOKEN_URL}
+    client-id: ${QONTO_CLIENT_ID}
+    client-secret: ${QONTO_CLIENT_SECRET}
+    staging-token: ${QONTO_X_STAGING_TOKEN}
+    redirect-uri: ${QONTO_REDIRECT_URI}
+    redirect-base-url: ${QONTO_REDIRECT_BASE_URL}
+    webhook-url: ${QONTO_WEBHOOK_URL}
+    webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
+    scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
+    mock: ${QONTO_MOCK:false}
   mollie:
     api-key: ${MOLLIE_API_KEY}
     api-base-url: ${MOLLIE_API_BASE_URL:https://api.mollie.com}
     redirect-base-url: ${MOLLIE_REDIRECT_BASE_URL}
     webhook-url: ${MOLLIE_WEBHOOK_URL}
     test-mode: true
-    # api-key ci-dessus = clé de PAIEMENT, ne sert PAS au Connect (incapable d'appeler /v2/client-links)
+    # The api-key above is the PAYMENT key; it does NOT serve Connect (it cannot call /v2/client-links).
     # Backstop re-checking Mollie donations whose webhook never arrived (MolliePaymentReconciler).
     reconciler:
       # Disabled since the HelloAsso switch (no association collects through Mollie any more); set true to re-enable.

@@ -278,6 +278,21 @@ app:
     webhook-url: ${HELLOASSO_WEBHOOK_URL}
     webhook-allowed-ips: ${HELLOASSO_WEBHOOK_ALLOWED_IPS}
     mock: false
+  qonto:
+    # Qonto production (https://thirdparty.qonto.com, https://oauth.qonto.com/oauth2/{auth,token}). No staging token:
+    # production refuses X-Qonto-Staging-Token (QontoMockGuard). Mock pinned false (ProdConfigSecurityTest).
+    api-base-url: ${QONTO_API_BASE_URL}
+    authorize-url: ${QONTO_AUTHORIZE_URL}
+    oauth-token-url: ${QONTO_OAUTH_TOKEN_URL}
+    client-id: ${QONTO_CLIENT_ID}
+    client-secret: ${QONTO_CLIENT_SECRET}
+    staging-token: ""
+    redirect-uri: ${QONTO_REDIRECT_URI}
+    redirect-base-url: ${QONTO_REDIRECT_BASE_URL}
+    webhook-url: ${QONTO_WEBHOOK_URL}
+    webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
+    scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
+    mock: false
 
 
 commonlink:

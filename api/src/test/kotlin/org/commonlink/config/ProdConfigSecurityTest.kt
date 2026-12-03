@@ -140,6 +140,39 @@ class ProdConfigSecurityTest {
     }
 
     @Test
+    fun `qonto mock is false and the sandbox staging token is blank in prod`() {
+        assertEquals(false, prop("app.qonto.mock"))
+        assertEquals("", prop("app.qonto.staging-token"))
+    }
+
+    @Test
+    fun `qonto URLs and secrets are required with no default in prod`() {
+        assertEquals("\${QONTO_API_BASE_URL}", prop("app.qonto.api-base-url"))
+        assertEquals("\${QONTO_AUTHORIZE_URL}", prop("app.qonto.authorize-url"))
+        assertEquals("\${QONTO_OAUTH_TOKEN_URL}", prop("app.qonto.oauth-token-url"))
+        assertEquals("\${QONTO_CLIENT_ID}", prop("app.qonto.client-id"))
+        assertEquals("\${QONTO_CLIENT_SECRET}", prop("app.qonto.client-secret"))
+        assertEquals("\${QONTO_REDIRECT_URI}", prop("app.qonto.redirect-uri"))
+        assertEquals("\${QONTO_REDIRECT_BASE_URL}", prop("app.qonto.redirect-base-url"))
+        assertEquals("\${QONTO_WEBHOOK_URL}", prop("app.qonto.webhook-url"))
+    }
+
+    @Test
+    fun `qonto URLs and secrets are required with no default in staging`() {
+        listOf(
+            "api-base-url" to "QONTO_API_BASE_URL",
+            "authorize-url" to "QONTO_AUTHORIZE_URL",
+            "oauth-token-url" to "QONTO_OAUTH_TOKEN_URL",
+            "client-id" to "QONTO_CLIENT_ID",
+            "client-secret" to "QONTO_CLIENT_SECRET",
+            "staging-token" to "QONTO_X_STAGING_TOKEN",
+            "redirect-uri" to "QONTO_REDIRECT_URI",
+            "redirect-base-url" to "QONTO_REDIRECT_BASE_URL",
+            "webhook-url" to "QONTO_WEBHOOK_URL",
+        ).forEach { (key, env) -> assertEquals("\${$env}", effectiveStagingProps["app.qonto.$key"], key) }
+    }
+
+    @Test
     fun `new associations default to HELLOASSO in prod`() {
         assertEquals("\${PAYMENTS_DEFAULT_PROVIDER:HELLOASSO}", prop("app.payments.default-provider"))
     }

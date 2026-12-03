@@ -20,7 +20,8 @@
     },
     "nav": {
       "verifications": "Associations / Verifications",
-      "helloassoLinkAttempts": "HelloAsso links"
+      "helloassoLinkAttempts": "HelloAsso links",
+      "qonto": "Qonto"
     },
     "registryCheck": {
       "bodacc": {
@@ -163,6 +164,60 @@
         "ORGANIZATION_UNRESOLVED": "Keys without a single organization",
         "HELLOASSO_UNAVAILABLE": "HelloAsso unavailable",
         "HELLOASSO_RATE_LIMITED": "HelloAsso rate limit reached"
+      }
+    },
+    "qonto": {
+      "title": "Qonto",
+      "subtitle": "Connection of CommonLink's Qonto organization: SEPA direct debit mandates, then invoicing.",
+      "loading": "Loading…",
+      "loadError": "Unable to read the Qonto connection state.",
+      "demoMode": "Demo mode",
+      "connection": {
+        "title": "Connection",
+        "status": "State",
+        "connectedAt": "Connected on",
+        "connectedBy": "By",
+        "lastRefreshAt": "Last renewal",
+        "brokenAt": "Refused by Qonto on"
+      },
+      "status": {
+        "NOT_CONNECTED": "Not connected",
+        "ACTIVE": "Connected",
+        "BROKEN": "To reconnect"
+      },
+      "webhook": {
+        "label": "Webhooks",
+        "NOT_CONFIGURED": "Not configured on this server",
+        "ABSENT": "No subscription",
+        "ACTIVE": "Subscription active",
+        "since": "since {date}"
+      },
+      "scopes": {
+        "granted": "Granted permissions",
+        "missing": "Missing permissions"
+      },
+      "brokenHint": "Qonto refused to renew the connection. Reconnect Qonto to restore it.",
+      "hint": "The button opens Qonto's page: log in with an account that has access to CommonLink's organization, then click \"Authorize\".",
+      "connect": "Connect Qonto",
+      "reconnect": "Reconnect Qonto",
+      "connectError": {
+        "notConfigured": "The Qonto application is not configured on this server.",
+        "failed": "The Qonto connection could not start. Please try again."
+      },
+      "callback": {
+        "connected": "Qonto is connected.",
+        "webhook": {
+          "subscribed": "The webhook subscription is active.",
+          "not-configured": "No webhook subscription: their URL is not configured on this server.",
+          "failed": "The webhook subscription failed: reconnect Qonto to try again."
+        },
+        "error": {
+          "denied": "The connection was refused on Qonto's page.",
+          "missing-params": "Qonto sent back an incomplete answer. Please try again.",
+          "state-invalid": "This connection request expired or was already used. Click \"Connect Qonto\" again.",
+          "exchange-failed": "Qonto refused the connection. Please try again in a few minutes.",
+          "unknown": "The Qonto connection failed. Please try again."
+        }
       }
     }
   },

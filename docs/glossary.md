@@ -653,6 +653,26 @@ Optional supporting document attached by the association to a campaign payment: 
 
 ---
 
+## Q
+
+### Qonto OAuth connection
+The single OAuth 2.0 connection of CommonLink's own Qonto organization (Qonto is the bank that presents CommonLink's SEPA direct debits). A curator creates it once from the curator space ("Connecter Qonto", page `/admin/qonto`, role CURATOR only): the browser opens Qonto's authorization page, Qonto comes back to the public callback `/api/public/webhooks/qonto`, which exchanges the code for a token pair. The access token lasts 1 hour; the refresh token lasts 90 days and is single use (replaced on every refresh), so it is renewed at least weekly by a scheduled job. Tokens are stored encrypted (`qonto_connections`, one row at most). If Qonto rejects the refresh token, the connection becomes BROKEN and a curator must connect again. Required because Qonto exposes SEPA mandates and webhooks to OAuth only, not to an API key.
+`technical` `security`
+
+### Qonto webhook subscription
+The subscription that tells Qonto where to post its events (`callback_url` = `QONTO_WEBHOOK_URL`), created through the API right after a successful [[Qonto OAuth connection]]. Run 1 subscribes to `v1/sepa-direct-debit-mandates` only. CommonLink generates the signing secret itself and stores it encrypted before the creation call, because Qonto returns the secret only once. A subscription for the same URL whose secret CommonLink does not hold is deleted and replaced.
+`technical` `security`
+
+### Qonto webhook signature
+The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto webhook: an HMAC-SHA256, in lowercase hex, of `<timestamp>.<raw body>` keyed with the [[Qonto webhook subscription]] secret. The verifier refuses a missing or wrong signature, and any webhook received while no secret is stored. The webhook receiver comes in a later step of the SEPA mandate sprint (S3): it will drop a rejected webhook, and a valid one will only trigger a re-read of the object at Qonto, never change CommonLink's state from its body.
+`technical` `security`
+
+### Qonto demo mode
+`QONTO_MOCK=true` (`app.qonto.mock`): the application never calls Qonto and simulates its answers (authorization, tokens, webhook subscription), so the Qonto journeys run locally and in tests without the sandbox. Forbidden under the `prod` profile (startup refused) and pinned to false in the production configuration.
+`technical`
+
+---
+
 ## R
 
 ### Registre national des gels d'avoirs (DG Trésor register)

@@ -281,6 +281,36 @@ app:
     reconciler-stale-after: ${HELLOASSO_RECONCILER_STALE_AFTER:PT15M}
     checkout-abandon-after: ${HELLOASSO_CHECKOUT_ABANDON_AFTER:PT45M}
     eligibility-refresh-rate-limit: ${HELLOASSO_ELIGIBILITY_REFRESH_RATE_LIMIT:PT1M}
+  qonto:
+    # CommonLink's own Qonto organization, OAuth connection (QontoProperties; SEPA mandate sprint S1). Defaults = the
+    # sandbox, so a missing variable never reaches production. Sandbox: API https://thirdparty-sandbox.staging.qonto.co,
+    # OAuth https://oauth-sandbox.staging.qonto.co/oauth2/{auth,token}.
+    api-base-url: ${QONTO_API_BASE_URL:https://thirdparty-sandbox.staging.qonto.co}
+    # Authorization page, opened by the curator's browser (never called by the back).
+    authorize-url: ${QONTO_AUTHORIZE_URL:https://oauth-sandbox.staging.qonto.co/oauth2/auth}
+    # Token endpoint: code exchange and refresh, client_id / client_secret in the form body.
+    oauth-token-url: ${QONTO_OAUTH_TOKEN_URL:https://oauth-sandbox.staging.qonto.co/oauth2/token}
+    # OAuth application credentials (Qonto Developer Portal; sandbox and production differ).
+    client-id: ${QONTO_CLIENT_ID:}
+    client-secret: ${QONTO_CLIENT_SECRET:}
+    # X-Qonto-Staging-Token, sent on every sandbox call (token endpoint included). Sandbox only: never set in prod.
+    staging-token: ${QONTO_X_STAGING_TOKEN:}
+    # OAuth redirect_uri, byte for byte the one declared on the Qonto application:
+    # https://<api>/api/public/webhooks/qonto (public callback of this API).
+    redirect-uri: ${QONTO_REDIRECT_URI:}
+    # Frontend base URL the callback sends the curator back to ({redirect-base-url}/admin/qonto).
+    redirect-base-url: ${QONTO_REDIRECT_BASE_URL:https://localhost:3000}
+    # Public URL of this API's Qonto webhook receiver, path included (https://<api>/api/public/webhooks/qonto/events);
+    # callback_url of the subscription created after "Connecter Qonto". Blank = no subscription.
+    webhook-url: ${QONTO_WEBHOOK_URL:}
+    # Qonto publishes no webhook source IP: empty = no IP filter, the X-Qonto-Signature HMAC authenticates.
+    webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
+    # Scopes requested at authorization: the 10 ticked on the Qonto application (offline_access = refresh token).
+    scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
+    # Demo mode: no call to Qonto, simulated answers (FakeQontoGateway). Never in prod (QontoMockGuard).
+    mock: ${QONTO_MOCK:false}
+    # The refresh token lives 90 days and is replaced on every refresh: renewed at least this often.
+    token-refresh-interval: ${QONTO_TOKEN_REFRESH_INTERVAL:P7D}
 
 commonlink:
   compliance:

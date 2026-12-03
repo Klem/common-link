@@ -625,6 +625,19 @@ enum class HelloAssoConnectionState {
 }
 
 /**
+ * Lifecycle of the [QontoConnection] (OAuth connection of CommonLink's own Qonto organization). No row means "never
+ * connected".
+ *
+ * Stored as a string column with a CHECK constraint (V107) whose values must stay identical to these entries.
+ */
+enum class QontoConnectionState {
+    /** Tokens obtained and the refresh token works. */
+    ACTIVE,
+    /** Qonto rejected the refresh token (`invalid_grant`): a curator must connect Qonto again. */
+    BROKEN,
+}
+
+/**
  * Where the money of a confirmed HelloAsso donation stands between HelloAsso and the association's bank account
  * ([HelloAssoDonationFunds]). Only [AVAILABLE] money can fund a payout ([Donation.fundsAvailableAt]).
  *

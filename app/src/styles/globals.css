@@ -3563,6 +3563,10 @@ textarea.cm-fi { resize: vertical; min-height: 80px; line-height: 1.6; }
 .hla-mono{font-family:monospace;font-size:13px}
 .hla-list-head{display:flex;align-items:center;gap:12px;margin:24px 0 12px}
 .hla-pager{display:flex;align-items:center;gap:12px;margin-top:20px}
+/* Curator "Qonto" page (QontoConnectionPanel): label / value pairs of the connection. No mockup (validated layout, S1). */
+.qonto-facts{display:grid;grid-template-columns:max-content 1fr;gap:10px 20px;margin:0 0 18px;font-size:14px;color:var(--ink-navy)}
+.qonto-facts dt{color:var(--slate-lavender);font-weight:600}
+.qonto-facts dd{margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 /* Accounting export — ported from minisite/maquette-export-comptable.html */
 .acx-hero{background:var(--white);border:1px solid var(--mist-lavender);border-radius:var(--radius-xl);box-shadow:var(--shadow-sm);padding:24px 28px;margin-bottom:24px}
 .acx-hero-row{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
