@@ -736,3 +736,42 @@ enum class HelloAssoLinkAttemptOutcome {
     /** HelloAsso rate limit reached. */
     HELLOASSO_RATE_LIMITED,
 }
+
+/**
+ * Lifecycle of a [DirectDebitMandate]: a SEPA direct debit mandate signed on Qonto's page (not the fiscal mandate).
+ *
+ * Stored as a string column with a CHECK constraint (V108) whose values must stay identical to these entries. At most
+ * one [APPROVED] and at most one in-flight ([REQUESTED] or [PENDING_SIGNATURE]) row per association (partial unique
+ * indexes): both may exist side by side while an account change awaits its signature.
+ */
+enum class DirectDebitMandateStatus {
+    /** Signature request recorded (trace written) before Qonto is called: claims the association's in-flight slot. */
+    REQUESTED,
+
+    /** Qonto refused or did not answer the creation. Final: frees the in-flight slot and keeps the trace. */
+    CREATION_FAILED,
+
+    /** Created at Qonto (`pending_signature`): its signing page awaits the association. */
+    PENDING_SIGNATURE,
+
+    /** Signed (`approved` at Qonto, as re-read after the webhook). */
+    APPROVED,
+
+    /** Canceled at Qonto (revocation, or replaced after an account change). Final. */
+    CANCELED,
+}
+
+/** What a stored [QontoMandateResponse] answered. CHECK constraint in V108, identical to these entries. */
+enum class QontoMandateResponseKind {
+    /** Response to the creation of the mandate (`POST /v2/sepa/direct_debit_mandates`). */
+    CREATE,
+
+    /** Response to a re-read of the mandate (`GET /v2/sepa/direct_debit_mandates/{id}`). */
+    READ,
+
+    /** Body of a `v1/sepa-direct-debit-mandates` webhook whose signature was verified. */
+    WEBHOOK,
+
+    /** Response to a cancellation (`POST /v2/sepa/direct_debit_mandates/{id}/cancel`). */
+    CANCEL,
+}

@@ -264,6 +264,10 @@ The provider-neutral input and output of a donation payment. The **Checkout Requ
 
 ## D
 
+### Direct debit mandate signature request
+The trace CommonLink writes when an association asks to sign its SEPA direct debit mandate (the mandate under which CommonLink's invoices are debited from the association's account through Qonto; not the fiscal mandate). It is written before Qonto is called, so it exists before Qonto's signing page opens: the requesting user and their e-mail at that time, the signer's full name and role as declared, the "Je suis habilité(e)…" box (always ticked, the request is refused otherwise), the time and the client IP (`direct_debit_mandates`, status REQUESTED). The row also claims the association's single in-flight slot: a second request while one is requested or awaiting signature is refused (409 `SIGNATURE_ALREADY_IN_PROGRESS`). The trace is never modified nor deleted; what Qonto returns (mandate id, RUM, IBAN, signature date) is filled in afterwards. The signer's name and role are also kept on the association profile to pre-fill the next request.
+`functional` `compliance`
+
 ### Disbursement (Paiement sortant)
 A payment made by an association to a third-party provider (e.g., a supplier, contractor) from the funds raised. Each disbursement is tracked, documented, and certified on-chain to ensure full financial transparency. Visible in the "Paiements" tab of a live campaign.
 `functional` `business`
@@ -670,6 +674,10 @@ The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto w
 ### Qonto demo mode
 `QONTO_MOCK=true` (`app.qonto.mock`): the application never calls Qonto and simulates its answers (authorization, tokens, webhook subscription), so the Qonto journeys run locally and in tests without the sandbox. Forbidden under the `prod` profile (startup refused) and pinned to false in the production configuration.
 `technical`
+
+### Qonto mandate responses
+Every raw Qonto response about a direct debit mandate (creation, re-read, cancellation, webhook), kept byte for byte with its HTTP status and reception time (`qonto_mandate_responses`), as the link to the original data for recovery and verification. Stored in its own transaction, so the evidence survives when the processing that follows fails. Never modified nor deleted. The bodies contain the association's IBAN in clear, like the mandate itself (encryption is reviewed at the end-of-sprint audit), and are never logged.
+`technical` `compliance`
 
 ---
 
