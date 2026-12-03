@@ -31,8 +31,9 @@ import org.springframework.web.client.RestClient
  * `scope`, `token_type`; errors `{"error", "error_description"}`), webhook subscriptions
  * (create-a-webhook-subscription.md: subscription fields at the JSON root plus `secret`; list-webhook-subscriptions.md:
  * `{"subscriptions": […], "meta": {…}}`), API errors `{"errors": [{"code", "detail"}]}`. They are built from those
- * documented fields, not captured: no sandbox call yet. Replace them with the responses captured at the first real
- * "Connecter Qonto" in the sandbox.
+ * documented fields, not captured (a captured token response would hold live tokens). The field names were proven
+ * against the sandbox on 2026-12-03 by a real "Connecter Qonto": code exchange (10 scopes granted), webhook
+ * subscription list and creation. Refresh and deletion are not exercised there yet.
  */
 class QontoClientTest {
 
