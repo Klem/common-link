@@ -15,6 +15,7 @@ import org.commonlink.entity.DirectDebitMandateStatus.EXPIRED
 import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
 import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.DirectDebitMandateStatus.UNRECOGNISED
+import org.commonlink.event.DirectDebitMandateApprovedEvent
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.context.ApplicationEventPublisher
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -39,7 +41,8 @@ class DirectDebitMandateStateApplierTest {
 
     private val repository = mockk<DirectDebitMandateRepository>()
     private val entityManager = mockk<EntityManager>(relaxed = true)
-    private val applier = DirectDebitMandateStateApplier(repository, entityManager)
+    private val events = mockk<ApplicationEventPublisher>(relaxed = true)
+    private val applier = DirectDebitMandateStateApplier(repository, entityManager, events)
     private val now = Instant.parse("2026-12-03T15:00:00.123456789Z")
     private val mandateId = UUID.randomUUID()
 
@@ -222,5 +225,30 @@ class DirectDebitMandateStateApplierTest {
             assertEquals(status, row.status)
         }
         verify(exactly = 1) { repository.save(any()) }
+    }
+
+    // ── approval event (S4) ──────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `apply - a move to APPROVED publishes the approval event once`() {
+        every { repository.lockById(mandateId) } returns mandate(PENDING_SIGNATURE, qontoMandateId = "q-1")
+
+        applier.apply(mandateId, qonto("approved", signatureDate = "2026-12-04"))
+
+        verify(exactly = 1) { events.publishEvent(DirectDebitMandateApprovedEvent(mandateId)) }
+    }
+
+    @Test
+    fun `apply - no event without a move, nor for a move to another status`() {
+        every { repository.lockById(mandateId) } returns mandate(APPROVED, qontoMandateId = "q-1")
+        applier.apply(mandateId, qonto("approved"))
+
+        every { repository.lockById(mandateId) } returns mandate(PENDING_SIGNATURE, qontoMandateId = "q-1")
+        applier.apply(mandateId, qonto("canceled"))
+
+        every { repository.lockById(mandateId) } returns mandate(REQUESTED)
+        applier.apply(mandateId, qonto("pending_signature"))
+
+        verify(exactly = 0) { events.publishEvent(any<Any>()) }
     }
 }

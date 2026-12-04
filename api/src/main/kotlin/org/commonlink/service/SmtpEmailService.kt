@@ -411,6 +411,35 @@ class SmtpEmailService(
     }
 
     /**
+     * Sends the copy of a signed SEPA direct debit mandate, multipart with its PDF attached (like the donation
+     * receipt). Every value from the mandate or the association is HTML-escaped.
+     */
+    override fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, true, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(copy.recipients.toTypedArray())
+        helper.setSubject("Votre mandat de prélèvement SEPA — ${copy.associationName}")
+        setSignedHtml(
+            helper,
+            """
+            <p>Bonjour,</p>
+            <p>Le mandat de prélèvement SEPA de <strong>${escapeHtml(copy.associationName)}</strong> au profit de CommonLink est signé.
+            Vous en trouverez le récapitulatif en pièce jointe.</p>
+            <ul>
+            <li>Référence unique de mandat (RUM) : ${escapeHtml(copy.uniqueMandateReference)}</li>
+            <li>Compte débité : ${escapeHtml(copy.maskedIban)}</li>
+            <li>Signé le ${escapeHtml(copy.signedOn)}, par ${escapeHtml(copy.signerName)} (${escapeHtml(copy.signerRole)})</li>
+            <li>Créancier : ${escapeHtml(copy.creditorName)}, identifiant créancier SEPA (ICS) ${escapeHtml(copy.creditorIcs)}</li>
+            </ul>
+            <p>Vous retrouverez ce mandat de prélèvement dans vos Paramètres, onglet « Mandat de prélèvement ».</p>
+            """.trimIndent(),
+        )
+        helper.addAttachment(copy.fileName, ByteArrayDataSource(copy.pdfBytes, "application/pdf"))
+        mailSender.send(message)
+    }
+
+    /**
      * Sets [body] as the HTML content of the mail, followed by [SIGNATURE_HTML]. Every mail sent by this service goes
      * through here, so the signature (company identity and ORIAS registration) is present exactly once in each of them,
      * association, donor, curator, compliance and technical alerts alike.

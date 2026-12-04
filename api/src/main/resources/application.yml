@@ -281,6 +281,13 @@ app:
     reconciler-stale-after: ${HELLOASSO_RECONCILER_STALE_AFTER:PT15M}
     checkout-abandon-after: ${HELLOASSO_CHECKOUT_ABANDON_AFTER:PT45M}
     eligibility-refresh-rate-limit: ${HELLOASSO_ELIGIBILITY_REFRESH_RATE_LIMIT:PT1M}
+  # CommonLink as SEPA creditor (SepaCreditorProperties), for every profile: printed on the PDF of a signed direct
+  # debit mandate and in its copy e-mail. Values from the site's legal notice; ICS obtained through Qonto.
+  sepa-creditor:
+    name: CommonLink SAS
+    address: 1047 Chemin des Impiniers, 06220 Vallauris
+    ics: FR77ZZZ8B4614
+    registration: RCS Antibes 105 153 928
   qonto:
     # CommonLink's own Qonto organization, OAuth connection (QontoProperties; SEPA mandate sprint S1). Defaults = the
     # sandbox, so a missing variable never reaches production. Sandbox: API https://thirdparty-sandbox.staging.qonto.co,

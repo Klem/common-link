@@ -220,4 +220,13 @@ interface EmailService {
         context: Map<String, String>,
         stackTrace: String?,
     )
+
+    /**
+     * Sends the copy of a signed SEPA direct debit mandate (decision 15): the mandate's information as text (RUM,
+     * masked account, signature date, signer, creditor and ICS) and its PDF attached, to [copy]'s recipients.
+     * Throws when the send fails: the caller records nothing and reports it.
+     *
+     * @param copy The recipients, the mandate's information (IBAN already masked) and the stored PDF.
+     */
+    fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail)
 }

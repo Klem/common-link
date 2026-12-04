@@ -687,6 +687,10 @@ The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto w
 `QONTO_MOCK=true` (`app.qonto.mock`): the application never calls Qonto and simulates its answers (authorization, tokens, webhook subscription), so the Qonto journeys run locally and in tests without the sandbox. Clients and SEPA direct debit mandates are kept in memory for the run: a demo mandate's signing link opens a demo endpoint (`/api/public/dev/qonto/mandates/{id}/sign`) that signs it and delivers the `accepted` webhook through the same path as a real one; after a restart the demo mandates are unknown (404): a pending one is closed, with an alert, at the association's next request (the [[Mandate reconciler]] does not run in demo mode). Forbidden under the `prod` profile (startup refused) and pinned to false in the production configuration.
 `technical`
 
+### Direct debit mandate document
+The PDF CommonLink produces for a signed SEPA direct debit mandate (`direct_debit_mandate_documents`), and the copy e-mail that carries it. It is CommonLink's own document, not the text signed on Qonto's page: built from the signature request trace (signer, role, place, "Je suis habilité(e)…" box, request time) and from what Qonto returns (RUM, signature date, `client_id`, IBAN shown masked: first and last 4 characters), with the creditor's name, address and ICS (`app.sepa-creditor`) and the trade register in the footer. Produced once, in the same transaction that records the signature, never regenerated nor deleted; the download serves the stored bytes of the active mandate. The copy e-mail goes once, after that transaction, to the signer's account e-mail and to the association's contact e-mail if different; a failed send is not retried (technical alert), the PDF stays downloadable.
+`technical` `compliance`
+
 ### Qonto mandate responses
 Every raw Qonto response about a direct debit mandate (creation, re-read, cancellation, webhook), kept byte for byte with its HTTP status and reception time (`qonto_mandate_responses`), as the link to the original data for recovery and verification. Stored in its own transaction, so the evidence survives when the processing that follows fails. Never modified nor deleted. The bodies contain the association's IBAN in clear, like the mandate itself (encryption is reviewed at the end-of-sprint audit), and are never logged.
 `technical` `compliance`
@@ -751,6 +755,10 @@ A user's type on the platform. Set at registration and determines the dashboard 
 ---
 
 ## S
+
+### SEPA Creditor Identifier (ICS)
+The identifier of a creditor in the SEPA direct debit scheme (Identifiant Créancier SEPA). CommonLink's is `FR77ZZZ8B4614`, obtained through Qonto, which presents CommonLink's direct debits. With the RUM it identifies a mandate uniquely; it stays with the creditor even when the bank changes. Configured in `app.sepa-creditor.ics` and printed on every [[Direct debit mandate document]].
+`compliance`
 
 ### SEPA Transfer
 A bank transfer payment method available in the donation modal. Uses the SEPA (Single Euro Payments Area) instant transfer protocol, typically processed within 1–2 business days.

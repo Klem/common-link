@@ -137,6 +137,7 @@ class SmtpEmailServiceTest {
             "sendCampaignReportAlertOpened" to { smtp.sendCampaignReportAlertOpened(to, UUID.randomUUID(), url) },
             "sendDonorFreezeAlertOpened" to { smtp.sendDonorFreezeAlertOpened(to, UUID.randomUUID(), "HIGH", url) },
             "sendTechnicalAlert" to { smtp.sendTechnicalAlert(to, "ERROR", "Titre", mapOf("k" to "v"), null) },
+            "sendDirectDebitMandateCopy" to { smtp.sendDirectDebitMandateCopy(mandateCopy(listOf(to))) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -196,6 +197,43 @@ class SmtpEmailServiceTest {
         )
         assertFalse(html.contains("238 bis"), html)
         assertFalse(html.contains("978"), html)
+    }
+
+    private fun mandateCopy(recipients: List<String>, signerName: String = "Marie Dupont") = DirectDebitMandateCopyEmail(
+        recipients = recipients, associationName = "Les Restos", uniqueMandateReference = "01M908RXWQY8Z6F7X5V9H5W0SC",
+        maskedIban = "FR92 •••• •••• •••• •••• 6L29", signedOn = "04/12/2026", signerName = signerName,
+        signerRole = "Trésorière", creditorName = "CommonLink SAS", creditorIcs = "FR77ZZZ8B4614",
+        fileName = "mandat-prelevement-01M908RXWQY8Z6F7X5V9H5W0SC.pdf", pdfBytes = byteArrayOf(1, 2, 3),
+    )
+
+    /** The direct debit mandate copy: every recipient, the subject, the agreed text, values escaped, the PDF attached. */
+    @Test
+    fun `mandate copy mail goes to every recipient with its text and the PDF attached`() {
+        every { env.activeProfiles } returns arrayOf("prod")
+        val sent = mutableListOf<MimeMessage>()
+        val realSender: JavaMailSender = mockk()
+        every { realSender.createMimeMessage() } answers { MimeMessage(Session.getInstance(Properties())).also { sent += it } }
+        every { realSender.send(any<MimeMessage>()) } returns Unit
+
+        SmtpEmailService(realSender, from, env)
+            .sendDirectDebitMandateCopy(mandateCopy(listOf("signer@asso.example", "contact@asso.example"), signerName = "Marie <b>Dupont</b>"))
+
+        val message = sent.single().apply { saveChanges() }
+        assertEquals(listOf("signer@asso.example", "contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Votre mandat de prélèvement SEPA — Les Restos", message.subject)
+        val html = htmlOf(message)
+        listOf(
+            "Le mandat de prélèvement SEPA de <strong>Les Restos</strong> au profit de CommonLink est signé.",
+            "Référence unique de mandat (RUM) : 01M908RXWQY8Z6F7X5V9H5W0SC",
+            "Compte débité : FR92 •••• •••• •••• •••• 6L29",
+            "Signé le 04/12/2026, par Marie &lt;b&gt;Dupont&lt;/b&gt; (Trésorière)",
+            "Créancier : CommonLink SAS, identifiant créancier SEPA (ICS) FR77ZZZ8B4614",
+            "Vous retrouverez ce mandat de prélèvement dans vos Paramètres, onglet « Mandat de prélèvement ».",
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        val multipart = message.content as Multipart
+        val attachment = (0 until multipart.count).map { multipart.getBodyPart(it) }.single { Part.ATTACHMENT.equals(it.disposition, true) }
+        assertEquals("mandat-prelevement-01M908RXWQY8Z6F7X5V9H5W0SC.pdf", attachment.fileName)
+        assertTrue(attachment.isMimeType("application/pdf"))
     }
 
     /** The HTML body of [part], descending into multipart containers (the receipt mail carries an attachment). */

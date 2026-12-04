@@ -11,9 +11,11 @@ import org.commonlink.entity.DirectDebitMandateStatus.EXPIRED
 import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
 import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.DirectDebitMandateStatus.UNRECOGNISED
+import org.commonlink.event.DirectDebitMandateApprovedEvent
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -52,11 +54,15 @@ class DirectDebitMandateTransition(
  * concurrent re-reads (webhook, signature request, reconciliation) apply one after the other on fresh data. States move
  * forward only ([allowed]): a final state never moves, [APPROVED] never goes back to awaiting a signature, and a stale
  * re-read changes nothing. The returned [DirectDebitMandateTransition] tells the one caller that saw the move.
+ *
+ * A move to [APPROVED] publishes [DirectDebitMandateApprovedEvent] inside the same transaction (PDF and copy e-mail of
+ * the signed mandate, SEPA mandate sprint S4): it is seen once, whichever path re-read the mandate.
  */
 @Service
 class DirectDebitMandateStateApplier(
     private val mandateRepository: DirectDebitMandateRepository,
     private val entityManager: EntityManager,
+    private val events: ApplicationEventPublisher,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -108,6 +114,7 @@ class DirectDebitMandateStateApplier(
      *
      * On an [allowed] move, writes the status and what Qonto returns (mandate and client ids, RUM, signature date,
      * IBAN), and `revoked_at` when a signed mandate becomes [CANCELED]. Without a move, only fills fields still empty.
+     * A move to [APPROVED] publishes [DirectDebitMandateApprovedEvent], in this transaction.
      *
      * @throws IllegalStateException when [qonto] is another Qonto mandate than the one already recorded on the row.
      * @throws NotFoundException when the mandate does not exist.
@@ -138,6 +145,7 @@ class DirectDebitMandateStateApplier(
         mandate.updatedAt = now
         mandateRepository.save(mandate)
         if (transition.changed) log.info("Direct debit mandate {}: {} → {}", mandateId, from, transition.to)
+        if (transition.changed && transition.to == APPROVED) events.publishEvent(DirectDebitMandateApprovedEvent(mandateId))
         return transition
     }
 

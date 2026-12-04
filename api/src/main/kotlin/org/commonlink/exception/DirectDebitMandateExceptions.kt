@@ -45,6 +45,12 @@ enum class DirectDebitMandateErrorCode {
      * mandate is already in a final state. The front shows Qonto's message (decision 28).
      */
     MANDATE_NOT_CANCELABLE,
+
+    /**
+     * No mandate PDF to serve (404): the association has no signed (`APPROVED`) mandate, or its signed mandate has no
+     * stored PDF (not expected: the PDF is written with the signature).
+     */
+    NO_ACTIVE_MANDATE,
 }
 
 /**
@@ -62,6 +68,13 @@ class DirectDebitMandateInvalidException(val code: DirectDebitMandateErrorCode, 
  */
 class DirectDebitMandateConflictException(val code: DirectDebitMandateErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.CONFLICT)
+
+/**
+ * No mandate PDF to download (HTTP 404, `code: NO_ACTIVE_MANDATE`): the association has no signed mandate, or its
+ * signed mandate has no stored PDF. Its message names no association.
+ */
+class DirectDebitMandateNotFoundException(message: String) :
+    CodedAppException(DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE.name, message, HttpStatus.NOT_FOUND)
 
 /**
  * A mandate call to Qonto failed (HTTP 502, `code: QONTO_UNAVAILABLE`): Qonto refused it or did not answer. The

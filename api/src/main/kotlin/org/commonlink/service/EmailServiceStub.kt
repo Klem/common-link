@@ -137,4 +137,12 @@ class EmailServiceStub : EmailService {
             severity, title, recipientEmail, context,
         )
     }
+
+    /** Logs the copy of a signed direct debit mandate instead of sending it: counts only, no address. */
+    override fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail) {
+        logger.info(
+            "Direct debit mandate copy for '{}' — would send {} ({} bytes) to {} recipient(s)",
+            copy.associationName, copy.fileName, copy.pdfBytes.size, copy.recipients.size,
+        )
+    }
 }

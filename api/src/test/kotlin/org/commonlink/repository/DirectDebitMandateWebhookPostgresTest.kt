@@ -1,5 +1,7 @@
 package org.commonlink.repository
 
+import com.ninjasquad.springmockk.SpykBean
+import io.mockk.every
 import org.commonlink.controller.QontoMockController
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
@@ -7,6 +9,8 @@ import org.commonlink.entity.QontoConnection
 import org.commonlink.entity.QontoConnectionState
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateVanishedException
+import org.commonlink.service.DirectDebitMandateDocumentService
+import org.commonlink.service.DirectDebitMandatePdfService
 import org.commonlink.service.DirectDebitMandateQontoSync
 import org.commonlink.service.DirectDebitMandateReconciler
 import org.commonlink.service.DirectDebitMandateService
@@ -16,6 +20,7 @@ import org.commonlink.service.FakeQontoGateway
 import org.commonlink.service.QontoClientDraft
 import org.commonlink.service.QontoWebhookOutcome
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -25,6 +30,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationContext
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.TestPropertySource
 import java.time.Instant
@@ -39,7 +45,8 @@ import javax.crypto.spec.SecretKeySpec
  * `accepted` webhook, asynchronous re-read), a signed webhook received twice, an unsigned one refused with nothing kept,
  * a webhook about another mandate ignored, the 404 rule of 04/12 (pending closed, signed kept, 404 body kept as `READ`),
  * a webhook body that is never believed, the cancellation, the reconciler (absent in demo mode: built by hand on the
- * real beans), and the two new repository queries executed
+ * real beans), the two new repository queries executed, and S4: the signed mandate's PDF committed with the approval
+ * (V111), its copy e-mail sent once, the active PDF served
  * on real SQL.
  */
 @TestPropertySource(properties = ["app.qonto.mock=true"])
@@ -55,6 +62,9 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var mandateService: DirectDebitMandateService
     @Autowired private lateinit var applier: DirectDebitMandateStateApplier
     @Autowired private lateinit var context: ApplicationContext
+    @Autowired private lateinit var documentRepository: DirectDebitMandateDocumentRepository
+    @Autowired private lateinit var documentService: DirectDebitMandateDocumentService
+    @SpykBean private lateinit var pdfService: DirectDebitMandatePdfService
     @Autowired private lateinit var mockController: QontoMockController
     @Autowired private lateinit var jdbc: JdbcTemplate
 
@@ -69,6 +79,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
     @AfterEach
     fun cleanUp() {
         jdbc.update("DELETE FROM qonto_mandate_responses")
+        jdbc.update("DELETE FROM direct_debit_mandate_documents")
         jdbc.update("DELETE FROM direct_debit_mandates")
         jdbc.update("DELETE FROM qonto_connections")
         jdbc.update("DELETE FROM association_profiles WHERE identifier = 'S3B-TEST'")
@@ -293,5 +304,63 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
     @Test
     fun `reconciler - no bean in demo mode, so nothing is scheduled`() {
         assertTrue(context.getBeanNamesForType(DirectDebitMandateReconciler::class.java).isEmpty())
+    }
+
+    // ── S4: PDF and copy e-mail of the signed mandate ────────────────────────────────────────────────────────────
+
+    @Test
+    fun `signed in demo mode - PDF committed with the approval, copy sent once, active PDF served, one document per mandate`() {
+        connect()
+        val (mandateId, qontoId) = pendingDemoMandate()
+
+        mockController.sign(qontoId)
+
+        awaitUntil("the re-read") { status(mandateId) == DirectDebitMandateStatus.APPROVED }
+        val document = documentRepository.findByMandateId(mandateId)
+        assertNotNull(document, "the PDF is committed with the approval")
+        assertEquals("%PDF", String(document!!.pdfBytes.copyOfRange(0, 4)))
+        assertEquals(0, document.generatedAt.nano % 1_000, "generated_at read back at the microsecond")
+        assertTrue(document.generatedAt.isAfter(now.minusSeconds(1)))
+        awaitUntil("the copy e-mail") { documentRepository.findByMandateId(mandateId)?.emailedAt != null }
+        val emailedAt = documentRepository.findByMandateId(mandateId)!!.emailedAt
+
+        val body = webhookBody(qontoId).toByteArray()
+        assertEquals(QontoWebhookOutcome.MANDATE, webhookService.receive(body, signatureOf(body)))
+        awaitUntil("the second re-read") { count(mandateId, "READ") == 2 }
+        // Leaves time to the asynchronous copy listener, which must not fire again: no move, no event.
+        Thread.sleep(300)
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM direct_debit_mandate_documents WHERE mandate_id = ?", Int::class.java, mandateId))
+        assertEquals(emailedAt, documentRepository.findByMandateId(mandateId)!!.emailedAt, "the copy is sent once")
+
+        val userId = jdbc.queryForObject(
+            "SELECT p.user_id FROM association_profiles p JOIN direct_debit_mandates m ON m.association_id = p.id WHERE m.id = ?",
+            UUID::class.java, mandateId,
+        )!!
+        assertArrayEquals(document.pdfBytes, documentService.activePdf(userId).pdfBytes)
+
+        assertThrows(DataIntegrityViolationException::class.java) {
+            jdbc.update(
+                "INSERT INTO direct_debit_mandate_documents (id, mandate_id, pdf_bytes, generated_at) VALUES (?, ?, ?, now())",
+                UUID.randomUUID(), mandateId, byteArrayOf(1),
+            )
+        }
+    }
+
+    @Test
+    fun `a PDF that cannot be produced cancels the approval, the Qonto answer stays, the next re-read applies both`() {
+        connect()
+        val (mandateId, qontoId) = pendingDemoMandate()
+        assertTrue(fake.sign(qontoId))
+        every { pdfService.generate(any(), any()) } throws IllegalStateException("PDF failure")
+
+        assertThrows(IllegalStateException::class.java) { mandateService.reRead(mandateId) }
+
+        assertEquals(DirectDebitMandateStatus.PENDING_SIGNATURE, status(mandateId), "the approval is rolled back")
+        assertNull(documentRepository.findByMandateId(mandateId))
+        assertEquals(1, count(mandateId, "READ"), "the Qonto answer is kept in its own transaction")
+
+        every { pdfService.generate(any(), any()) } answers { callOriginal() }
+        assertEquals(DirectDebitMandateStatus.APPROVED, mandateService.reRead(mandateId).to)
+        assertNotNull(documentRepository.findByMandateId(mandateId))
     }
 }

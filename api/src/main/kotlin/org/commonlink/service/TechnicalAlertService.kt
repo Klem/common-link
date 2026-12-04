@@ -91,6 +91,12 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
     QONTO_MANDATE_STATUS_UNRECOGNISED("Mandat de prélèvement : statut Qonto inconnu", "WARN"),
 
     /**
+     * The copy e-mail of a signed SEPA direct debit mandate (text and PDF) could not be sent. Not retried (decided
+     * 04/12): the PDF stays downloadable from the association's settings; a human may forward it.
+     */
+    DIRECT_DEBIT_MANDATE_COPY_NOT_SENT("Mandat de prélèvement : copie par e-mail non envoyée", "WARN"),
+
+    /**
      * A HelloAsso donation was confirmed (its payment carries the donation's amount), but its order does not match
      * that payment: another total, several lines, or a line that is not the donation. Observed never to happen with a
      * voluntary HelloAsso contribution (sandbox, 2026-11-10); raised so that a change on HelloAsso's side is seen.

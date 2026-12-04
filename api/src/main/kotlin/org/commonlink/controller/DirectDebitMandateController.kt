@@ -9,10 +9,14 @@ import jakarta.servlet.http.HttpServletRequest
 import org.commonlink.dto.DirectDebitMandateSignatureRequest
 import org.commonlink.dto.DirectDebitMandateSignatureResponse
 import org.commonlink.security.ClientIpResolver
+import org.commonlink.service.DirectDebitMandateDocumentService
 import org.commonlink.service.DirectDebitMandateSignatureService
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.userdetails.UserDetails
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -32,6 +36,9 @@ import java.util.UUID
  *   `SIGNATURE_ALREADY_IN_PROGRESS`;
  * - 404 when the user has no association profile;
  * - 502 `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
+ *
+ * `GET /pdf` answers 200 with the stored PDF of the signed mandate, 404 `NO_ACTIVE_MANDATE` without one, 404 without
+ * association profile.
  */
 @RestController
 @RequestMapping("/api/association/direct-debit-mandate")
@@ -39,6 +46,7 @@ import java.util.UUID
 class DirectDebitMandateController(
     private val signatureService: DirectDebitMandateSignatureService,
     private val clientIpResolver: ClientIpResolver,
+    private val documentService: DirectDebitMandateDocumentService,
 ) {
 
     /**
@@ -87,5 +95,30 @@ class DirectDebitMandateController(
             ip = clientIpResolver.resolve(request),
         )
         return ResponseEntity.ok(DirectDebitMandateSignatureResponse(link.signUrl))
+    }
+
+    /** The PDF of the association's signed mandate, as stored when it was signed: read from the database only. */
+    @GetMapping("/pdf", produces = [MediaType.APPLICATION_PDF_VALUE])
+    @Operation(
+        summary = "Download the PDF of the signed SEPA direct debit mandate",
+        description = "The PDF produced by CommonLink when the active mandate was signed (RUM, masked account, creditor " +
+            "and ICS, signer, date and place). Never regenerated. Not the text signed on Qonto's page.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "The PDF, as an attachment"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(
+            responseCode = "404",
+            description = "NO_ACTIVE_MANDATE: no signed mandate, or no PDF for it; or no association profile for this user",
+            content = [Content()],
+        ),
+    )
+    fun downloadPdf(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<ByteArray> {
+        val pdf = documentService.activePdf(UUID.fromString(principal.username))
+        return ResponseEntity.ok()
+            .contentType(MediaType.APPLICATION_PDF)
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"${pdf.fileName}\"")
+            .body(pdf.pdfBytes)
     }
 }

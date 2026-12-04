@@ -77,7 +77,7 @@ class MandatePdfService {
         document.add(legalParagraph(
             boldFont, normalFont,
             "Objet du mandat. ",
-            "Par la signature électronique ci-dessous, l'association mandate CommonLink (SAS, RCS Bordeaux) " +
+            "Par la signature électronique ci-dessous, l'association mandate CommonLink (SAS, RCS Antibes 105 153 928) " +
                 "pour émettre, en son nom et pour son compte, les reçus fiscaux relatifs aux dons reçus via la plateforme.",
         ))
         document.add(legalParagraph(

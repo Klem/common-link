@@ -47,6 +47,7 @@ class DirectDebitMandateSyncPostgresTest : RealPostgresTest() {
     @AfterEach
     fun cleanUp() {
         jdbc.update("DELETE FROM qonto_mandate_responses")
+        jdbc.update("DELETE FROM direct_debit_mandate_documents")
         jdbc.update("DELETE FROM direct_debit_mandates")
         jdbc.update("DELETE FROM association_profiles WHERE identifier = 'V109-TEST'")
         jdbc.update("DELETE FROM users WHERE email LIKE 'v109-%@example.com'")
