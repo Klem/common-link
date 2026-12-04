@@ -22,6 +22,12 @@ enum class DirectDebitMandateErrorCode {
     /** The trimmed signer role is longer than the maximum (422). */
     SIGNER_ROLE_TOO_LONG,
 
+    /** The trimmed place of signature is empty (422). */
+    SIGNATURE_PLACE_REQUIRED,
+
+    /** The trimmed place of signature is longer than the maximum (422). */
+    SIGNATURE_PLACE_TOO_LONG,
+
     /** The "Je suis habilité(e)…" box is not ticked (422). */
     AUTHORISATION_REQUIRED,
 
@@ -43,7 +49,7 @@ enum class DirectDebitMandateErrorCode {
 
 /**
  * A signature request broke one of the signer rules (HTTP 422 with the [code] property). Its message never echoes the
- * submitted name or role.
+ * submitted name, role or place.
  */
 class DirectDebitMandateInvalidException(val code: DirectDebitMandateErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.UNPROCESSABLE_CONTENT)

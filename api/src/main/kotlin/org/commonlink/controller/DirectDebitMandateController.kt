@@ -27,7 +27,7 @@ import java.util.UUID
  * `POST /signature` answers:
  * - 200 with Qonto's signing link;
  * - 422 with a `code` for each signer rule (`SIGNER_NAME_REQUIRED`, `SIGNER_NAME_TOO_LONG`, `SIGNER_ROLE_REQUIRED`,
- *   `SIGNER_ROLE_TOO_LONG`, `AUTHORISATION_REQUIRED`);
+ *   `SIGNER_ROLE_TOO_LONG`, `SIGNATURE_PLACE_REQUIRED`, `SIGNATURE_PLACE_TOO_LONG`, `AUTHORISATION_REQUIRED`);
  * - 409 without code while "Encaissement des dons" is not done, 409 `MANDATE_ALREADY_ACTIVE`, 409
  *   `SIGNATURE_ALREADY_IN_PROGRESS`;
  * - 404 when the user has no association profile;
@@ -42,16 +42,17 @@ class DirectDebitMandateController(
 ) {
 
     /**
-     * Records the signature request (signer, box, time, IP) and returns the link of Qonto's signing page. A pending
-     * link is reused when the same person asks again under the same name and role.
+     * Records the signature request (signer, place, box, time, IP) and returns the link of Qonto's signing page. A
+     * pending link is reused when the same person asks again under the same name, role and place.
      */
     @PostMapping("/signature")
     @Operation(
         summary = "Request the signature of the SEPA direct debit mandate",
         description = "Checks the signer declaration, records it with the connected user, time and IP, makes sure the " +
             "association is a Qonto client, creates the mandate at Qonto and returns its signing link. The signature " +
-            "happens on Qonto's page only. A link still awaiting its signature is reused for the same person under " +
-            "the same name and role; for anyone else it is canceled and a new mandate is created.",
+            "happens on Qonto's page only, which does not ask for the place of signature: it is declared here. A " +
+            "link still awaiting its signature is reused for the same person under the same name, role and place; " +
+            "otherwise it is canceled and a new mandate is created.",
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "Signing link"),
@@ -65,8 +66,8 @@ class DirectDebitMandateController(
         ),
         ApiResponse(
             responseCode = "422",
-            description = "SIGNER_NAME_REQUIRED, SIGNER_NAME_TOO_LONG, SIGNER_ROLE_REQUIRED, SIGNER_ROLE_TOO_LONG or " +
-                "AUTHORISATION_REQUIRED",
+            description = "SIGNER_NAME_REQUIRED, SIGNER_NAME_TOO_LONG, SIGNER_ROLE_REQUIRED, SIGNER_ROLE_TOO_LONG, " +
+                "SIGNATURE_PLACE_REQUIRED, SIGNATURE_PLACE_TOO_LONG or AUTHORISATION_REQUIRED",
             content = [Content()],
         ),
         ApiResponse(responseCode = "502", description = "QONTO_UNAVAILABLE: Qonto refused or did not answer", content = [Content()]),
@@ -81,6 +82,7 @@ class DirectDebitMandateController(
             userId = UUID.fromString(principal.username),
             signerName = body.signerName,
             signerRole = body.signerRole,
+            signaturePlace = body.signaturePlace,
             authorised = body.authorised == true,
             ip = clientIpResolver.resolve(request),
         )

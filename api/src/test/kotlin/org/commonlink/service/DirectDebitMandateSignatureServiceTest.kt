@@ -78,7 +78,7 @@ class DirectDebitMandateSignatureServiceTest {
         ReflectionTestUtils.setField(it, "id", associationId)
         it.siren = "775671356"
     }
-    private val signer = SignerDeclaration("Marie Dupont", "Trésorière")
+    private val signer = SignerDeclaration("Marie Dupont", "Trésorière", "Poitiers")
     private val pendingUrl = "https://pay.qonto.com/mandates/q-new"
 
     private fun mandate(
@@ -87,10 +87,11 @@ class DirectDebitMandateSignatureServiceTest {
         requestedBy: UUID = userId,
         qontoMandateId: String? = null,
         requestedAt: Instant = now,
+        signaturePlace: String? = "Poitiers",
     ) = DirectDebitMandate(
         id = id, associationId = associationId, status = status, qontoMandateId = qontoMandateId,
         requestedBy = requestedBy, requestedByEmail = "compte@asso.example", signerName = "Marie Dupont",
-        signerRole = "Trésorière", authorised = true, requestedAt = requestedAt, requestedIp = "203.0.113.7",
+        signerRole = "Trésorière", signaturePlace = signaturePlace, authorised = true, requestedAt = requestedAt, requestedIp = "203.0.113.7",
         createdAt = requestedAt, updatedAt = requestedAt,
     )
 
@@ -103,7 +104,7 @@ class DirectDebitMandateSignatureServiceTest {
     @BeforeEach
     fun setUp() {
         service.clock = Clock.fixed(now, ZoneOffset.UTC)
-        every { traceService.normaliseSigner(any(), any(), any()) } returns signer
+        every { traceService.normaliseSigner(any(), any(), any(), any()) } returns signer
         every { profileRepository.findByUserId(userId) } returns Optional.of(profile)
         every { profileRepository.findByUserId(otherUserId) } returns Optional.of(profile)
         every { connectionRepository.findSingle() } returns mockk<QontoConnection> { every { state } returns QontoConnectionState.ACTIVE }
@@ -111,7 +112,7 @@ class DirectDebitMandateSignatureServiceTest {
         every { mandateRepository.existsByAssociationIdAndStatus(associationId, APPROVED) } returns false
         every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns null
         every { mandateRepository.existsByQontoMandateId(any()) } returns false
-        every { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) } returns mandate(REQUESTED, id = newMandateId)
+        every { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) } returns mandate(REQUESTED, id = newMandateId)
         every { gateway.createClient("at", any()) } returns QontoCreatedClient(QontoRawResponse(200, "{}"), "cl-1")
         every { profileRepository.setQontoClientIdIfAbsent(associationId, "cl-1") } returns 1
         every { sync.listForClient(newMandateId, "cl-1", "at") } returns emptyList()
@@ -120,7 +121,7 @@ class DirectDebitMandateSignatureServiceTest {
     }
 
     private fun request(userId: UUID = this.userId) =
-        service.requestSignature(userId, " Marie Dupont ", "Trésorière", true, "203.0.113.7")
+        service.requestSignature(userId, " Marie Dupont ", "Trésorière", " Poitiers ", true, "203.0.113.7")
 
     private fun conflictCode(block: () -> Unit) = assertThrows<DirectDebitMandateConflictException> { block() }.code
 
@@ -134,7 +135,8 @@ class DirectDebitMandateSignatureServiceTest {
         assertEquals("Les Restos", draft.captured.name)
         assertEquals("contact@asso.example", draft.captured.email)
         assertEquals("775671356", draft.captured.taxIdentificationNumber)
-        verify { traceService.recordSignatureRequest(userId, "Marie Dupont", "Trésorière", true, "203.0.113.7") }
+        verify { traceService.normaliseSigner(" Marie Dupont ", "Trésorière", " Poitiers ", true) }
+        verify { traceService.recordSignatureRequest(userId, "Marie Dupont", "Trésorière", "Poitiers", true, "203.0.113.7") }
         verify { profileRepository.setQontoClientIdIfAbsent(associationId, "cl-1") }
         verify { sync.create(newMandateId, "cl-1", "at") }
         verify(exactly = 0) { applier.markCreationFailed(any()) }
@@ -190,14 +192,14 @@ class DirectDebitMandateSignatureServiceTest {
 
     @Test
     fun `a signer rule fails before anything else`() {
-        every { traceService.normaliseSigner(any(), any(), any()) } throws
+        every { traceService.normaliseSigner(any(), any(), any(), any()) } throws
             DirectDebitMandateInvalidException(DirectDebitMandateErrorCode.SIGNER_NAME_REQUIRED, "x")
 
         assertThrows<DirectDebitMandateInvalidException> { request() }
 
         verify(exactly = 0) { onboardingGate.requireBankReady(any()) }
         verify(exactly = 0) { tokenManager.getValidAccessToken() }
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -206,7 +208,7 @@ class DirectDebitMandateSignatureServiceTest {
 
         assertThrows<ConflictException> { request() }
 
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { tokenManager.getValidAccessToken() }
     }
 
@@ -217,7 +219,7 @@ class DirectDebitMandateSignatureServiceTest {
         every { connectionRepository.findSingle() } returns mockk<QontoConnection> { every { state } returns QontoConnectionState.BROKEN }
         assertThrows<QontoNotConfiguredException> { request() }
 
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -225,7 +227,7 @@ class DirectDebitMandateSignatureServiceTest {
         every { mandateRepository.existsByAssociationIdAndStatus(associationId, APPROVED) } returns true
 
         assertEquals(DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE, conflictCode { request() })
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -237,7 +239,7 @@ class DirectDebitMandateSignatureServiceTest {
 
         assertEquals(DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS, conflictCode { request() })
         assertEquals(now.minus(Duration.ofMinutes(5)), cutoff.captured)
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -258,7 +260,7 @@ class DirectDebitMandateSignatureServiceTest {
 
         assertEquals("https://pay.qonto.com/mandates/q-old", request().signUrl)
 
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { sync.cancel(any(), any(), any()) }
         verify(exactly = 0) { sync.create(any(), any(), any()) }
     }
@@ -274,13 +276,38 @@ class DirectDebitMandateSignatureServiceTest {
         assertEquals(pendingUrl, request().signUrl)
 
         verify { sync.cancel(pending.id!!, "q-old", "at") }
-        verify { traceService.recordSignatureRequest(userId, "Marie Dupont", "Trésorière", true, "203.0.113.7") }
+        verify { traceService.recordSignatureRequest(userId, "Marie Dupont", "Trésorière", "Poitiers", true, "203.0.113.7") }
     }
 
     @Test
     fun `pending mandate, same person and role under another name - canceled and replaced`() {
         val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
-        every { traceService.normaliseSigner(any(), any(), any()) } returns SignerDeclaration("Marie Martin", "Trésorière")
+        every { traceService.normaliseSigner(any(), any(), any(), any()) } returns SignerDeclaration("Marie Martin", "Trésorière", "Poitiers")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } returns
+            (qonto("q-old", "pending_signature", "https://pay.qonto.com/mandates/q-old") to transition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE))
+        every { sync.cancel(pending.id!!, "q-old", "at") } returns transition(pending.id!!, PENDING_SIGNATURE, CANCELED)
+
+        assertEquals(pendingUrl, request().signUrl)
+        verify { sync.cancel(pending.id!!, "q-old", "at") }
+    }
+
+    @Test
+    fun `pending mandate, same person, name and role at another place - canceled and replaced`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old", signaturePlace = "Paris")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } returns
+            (qonto("q-old", "pending_signature", "https://pay.qonto.com/mandates/q-old") to transition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE))
+        every { sync.cancel(pending.id!!, "q-old", "at") } returns transition(pending.id!!, PENDING_SIGNATURE, CANCELED)
+
+        assertEquals(pendingUrl, request().signUrl)
+        verify { sync.cancel(pending.id!!, "q-old", "at") }
+        verify { traceService.recordSignatureRequest(userId, "Marie Dupont", "Trésorière", "Poitiers", true, "203.0.113.7") }
+    }
+
+    @Test
+    fun `pending mandate requested before the place existed - canceled and replaced`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old", signaturePlace = null)
         every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
         every { sync.reRead(pending.id!!, "q-old", "at") } returns
             (qonto("q-old", "pending_signature", "https://pay.qonto.com/mandates/q-old") to transition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE))
@@ -300,14 +327,14 @@ class DirectDebitMandateSignatureServiceTest {
         assertThrows<DirectDebitMandateUpstreamException> { request() }
 
         verify { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "association $associationId", any()) }
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { sync.cancel(any(), any(), any()) }
     }
 
     @Test
     fun `pending mandate, same person under another role - canceled and replaced`() {
         val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
-        every { traceService.normaliseSigner(any(), any(), any()) } returns SignerDeclaration("Marie Dupont", "Présidente")
+        every { traceService.normaliseSigner(any(), any(), any(), any()) } returns SignerDeclaration("Marie Dupont", "Présidente", "Poitiers")
         every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
         every { sync.reRead(pending.id!!, "q-old", "at") } returns
             (qonto("q-old", "pending_signature", "https://pay.qonto.com/mandates/q-old") to transition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE))
@@ -326,7 +353,7 @@ class DirectDebitMandateSignatureServiceTest {
         every { sync.cancel(pending.id!!, "q-old", "at") } returns transition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE)
 
         assertThrows<DirectDebitMandateUpstreamException> { request() }
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -349,7 +376,7 @@ class DirectDebitMandateSignatureServiceTest {
             (qonto("q-old", "approved") to transition(pending.id!!, PENDING_SIGNATURE, APPROVED))
 
         assertEquals(DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE, conflictCode { request() })
-        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

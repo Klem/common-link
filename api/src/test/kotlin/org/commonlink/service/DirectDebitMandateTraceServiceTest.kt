@@ -60,8 +60,9 @@ class DirectDebitMandateTraceServiceTest {
     private fun request(
         name: String? = "Marie Dupont",
         role: String? = "Trésorière",
+        place: String? = "Poitiers",
         authorised: Boolean = true,
-    ) = service.recordSignatureRequest(userId, name, role, authorised, "203.0.113.7")
+    ) = service.recordSignatureRequest(userId, name, role, place, authorised, "203.0.113.7")
 
     private fun codeOf(block: () -> Unit): DirectDebitMandateErrorCode =
         assertThrows<DirectDebitMandateInvalidException> { block() }.also {
@@ -74,7 +75,7 @@ class DirectDebitMandateTraceServiceTest {
         val saved = slot<DirectDebitMandate>()
         every { mandateRepository.saveAndFlush(capture(saved)) } answers { firstArg() }
 
-        request(name = "  Marie Dupont ", role = " Trésorière  ")
+        request(name = "  Marie Dupont ", role = " Trésorière  ", place = "  Poitiers ")
 
         assertEquals(associationId, saved.captured.associationId)
         with(saved.captured) {
@@ -83,6 +84,7 @@ class DirectDebitMandateTraceServiceTest {
             assertEquals("tresorier@asso.example", requestedByEmail)
             assertEquals("Marie Dupont", signerName)
             assertEquals("Trésorière", signerRole)
+            assertEquals("Poitiers", signaturePlace)
             assertTrue(authorised)
             assertEquals("203.0.113.7", requestedIp)
             assertEquals(Instant.parse("2026-12-03T10:15:30.123456Z"), requestedAt)
@@ -103,6 +105,9 @@ class DirectDebitMandateTraceServiceTest {
         assertEquals(DirectDebitMandateErrorCode.SIGNER_ROLE_REQUIRED, codeOf { request(role = null) })
         assertEquals(DirectDebitMandateErrorCode.SIGNER_ROLE_REQUIRED, codeOf { request(role = " ") })
         assertEquals(DirectDebitMandateErrorCode.SIGNER_ROLE_TOO_LONG, codeOf { request(role = "r".repeat(101)) })
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_PLACE_REQUIRED, codeOf { request(place = null) })
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_PLACE_REQUIRED, codeOf { request(place = "  ") })
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_PLACE_TOO_LONG, codeOf { request(place = "p".repeat(101)) })
         assertEquals(DirectDebitMandateErrorCode.AUTHORISATION_REQUIRED, codeOf { request(authorised = false) })
         verify(exactly = 0) { mandateRepository.saveAndFlush(any()) }
         verify(exactly = 0) { profileRepository.findByUserId(any()) }
@@ -111,10 +116,14 @@ class DirectDebitMandateTraceServiceTest {
 
     @Test
     fun `the maximum lengths are accepted once trimmed`() {
-        request(name = " " + "a".repeat(255) + " ", role = "r".repeat(100) + "  ")
+        val saved = slot<DirectDebitMandate>()
+        every { mandateRepository.saveAndFlush(capture(saved)) } answers { firstArg() }
+
+        request(name = " " + "a".repeat(255) + " ", role = "r".repeat(100) + "  ", place = "  " + "p".repeat(100))
 
         assertEquals(255, profile.debitMandateSignerName!!.length)
         assertEquals(100, profile.debitMandateSignerRole!!.length)
+        assertEquals(100, saved.captured.signaturePlace!!.length)
     }
 
     @Test
@@ -125,8 +134,21 @@ class DirectDebitMandateTraceServiceTest {
         )
         assertEquals(
             DirectDebitMandateErrorCode.SIGNER_ROLE_REQUIRED,
-            codeOf { request(role = "", authorised = false) },
+            codeOf { request(role = "", place = "", authorised = false) },
         )
+        assertEquals(
+            DirectDebitMandateErrorCode.SIGNATURE_PLACE_REQUIRED,
+            codeOf { request(place = "", authorised = false) },
+        )
+    }
+
+    @Test
+    fun `normaliseSigner trims the place and makes no database access`() {
+        val signer = service.normaliseSigner(" Marie Dupont ", "Trésorière", "  Poitiers  ", true)
+
+        assertEquals("Poitiers", signer.place)
+        assertFalse(signer.toString().contains("Poitiers"))
+        verify(exactly = 0) { profileRepository.findByUserId(any()) }
     }
 
     @Test

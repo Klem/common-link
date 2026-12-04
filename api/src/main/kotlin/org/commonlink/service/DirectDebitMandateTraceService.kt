@@ -22,16 +22,18 @@ import java.util.UUID
  *
  * @param name Full name of the signer.
  * @param role Role of the signer in the association.
+ * @param place Place of signature (decision 19: Qonto's signing page does not ask for it).
  */
-class SignerDeclaration(val name: String, val role: String) {
+class SignerDeclaration(val name: String, val role: String, val place: String) {
     /** Never prints the name (personal data). */
-    override fun toString(): String = "SignerDeclaration(nameLength=${name.length}, roleLength=${role.length})"
+    override fun toString(): String =
+        "SignerDeclaration(nameLength=${name.length}, roleLength=${role.length}, placeLength=${place.length})"
 }
 
 /**
  * Writes the trace of a SEPA direct debit mandate signature request (S2 of the SEPA mandate sprint), before Qonto is
- * called: who asked, under which signer name and role, with the "Je suis habilité(e)…" box ticked, when and from which
- * IP. The row it writes ([DirectDebitMandateStatus.REQUESTED]) claims the association's single in-flight slot (partial
+ * called: who asked, under which signer name and role, at which declared place, with the "Je suis habilité(e)…" box
+ * ticked, when and from which IP. The row it writes ([DirectDebitMandateStatus.REQUESTED]) claims the association's single in-flight slot (partial
  * unique index `uq_direct_debit_mandates_in_flight`, V108), so two concurrent requests cannot both reach Qonto.
  *
  * The Qonto call itself, and what it fills in, belong to S3; this service makes no HTTP call.
@@ -53,6 +55,9 @@ class DirectDebitMandateTraceService(
         /** Maximum length of the trimmed signer role (`signer_role VARCHAR(100)`). */
         const val SIGNER_ROLE_MAX_LENGTH = 100
 
+        /** Maximum length of the trimmed place of signature (`signature_place VARCHAR(100)`, V110). */
+        const val SIGNATURE_PLACE_MAX_LENGTH = 100
+
         /** Partial unique index allowing one requested or pending-signature mandate per association (V108). */
         const val IN_FLIGHT_INDEX = "uq_direct_debit_mandates_in_flight"
 
@@ -71,13 +76,14 @@ class DirectDebitMandateTraceService(
     /**
      * Records a signature request of the association of [userId] and claims its in-flight slot.
      *
-     * The name and role are trimmed, then checked in the order of the form (name, role, box); the first failing rule
-     * answers 422 with its code. On success the association profile remembers the signer (pre-filled next time) and a
+     * The name, role and place are trimmed, then checked in the order of the form (name, role, place, box); the first
+     * failing rule answers 422 with its code. On success the association profile remembers the signer (pre-filled next time) and a
      * [DirectDebitMandateStatus.REQUESTED] mandate is written with the trace and the requesting user's current e-mail.
      *
      * @param userId The association user (`principal.username`).
      * @param signerName Full name of the signer, as typed.
      * @param signerRole Role of the signer in the association, as typed.
+     * @param signaturePlace Place of signature, as typed (the front, S6.2, is to prefill it with the head office's city).
      * @param authorised Whether the "Je suis habilité(e)…" box is ticked.
      * @param ip Client IP of the request, as resolved by `ClientIpResolver`.
      * @return The saved mandate, with its id.
@@ -91,10 +97,11 @@ class DirectDebitMandateTraceService(
         userId: UUID,
         signerName: String?,
         signerRole: String?,
+        signaturePlace: String?,
         authorised: Boolean,
         ip: String,
     ): DirectDebitMandate {
-        val signer = normaliseSigner(signerName, signerRole, authorised)
+        val signer = normaliseSigner(signerName, signerRole, signaturePlace, authorised)
         val name = signer.name
         val role = signer.role
 
@@ -111,6 +118,7 @@ class DirectDebitMandateTraceService(
             requestedByEmail = profile.user.email,
             signerName = name,
             signerRole = role,
+            signaturePlace = signer.place,
             authorised = true,
             requestedAt = now,
             requestedIp = ip,
@@ -132,21 +140,27 @@ class DirectDebitMandateTraceService(
     }
 
     /**
-     * The signer's name and role trimmed, once the signer rules pass in the order of the form (name, role, box); the
-     * first failing rule answers 422 with its code. Called before any call to Qonto (S3), and again by
+     * The signer's name, role and place of signature trimmed, once the signer rules pass in the order of the form
+     * (name, role, place, box); the first failing rule answers 422 with its code. Called before any call to Qonto (S3), and again by
      * [recordSignatureRequest]. Makes no database access.
      *
      * @throws DirectDebitMandateInvalidException on a signer rule (422, `code` = the rule).
      */
-    fun normaliseSigner(signerName: String?, signerRole: String?, authorised: Boolean): SignerDeclaration {
+    fun normaliseSigner(
+        signerName: String?,
+        signerRole: String?,
+        signaturePlace: String?,
+        authorised: Boolean,
+    ): SignerDeclaration {
         val name = signerName?.trim().orEmpty()
         val role = signerRole?.trim().orEmpty()
-        validate(name, role, authorised)
-        return SignerDeclaration(name, role)
+        val place = signaturePlace?.trim().orEmpty()
+        validate(name, role, place, authorised)
+        return SignerDeclaration(name, role, place)
     }
 
     /** Applies the signer rules in the order of the form; the first failing one is thrown (422). */
-    private fun validate(name: String, role: String, authorised: Boolean) {
+    private fun validate(name: String, role: String, place: String, authorised: Boolean) {
         when {
             name.isEmpty() -> invalid(DirectDebitMandateErrorCode.SIGNER_NAME_REQUIRED, "Signer name is required")
             name.length > SIGNER_NAME_MAX_LENGTH ->
@@ -154,6 +168,10 @@ class DirectDebitMandateTraceService(
             role.isEmpty() -> invalid(DirectDebitMandateErrorCode.SIGNER_ROLE_REQUIRED, "Signer role is required")
             role.length > SIGNER_ROLE_MAX_LENGTH ->
                 invalid(DirectDebitMandateErrorCode.SIGNER_ROLE_TOO_LONG, "Signer role is too long")
+            place.isEmpty() ->
+                invalid(DirectDebitMandateErrorCode.SIGNATURE_PLACE_REQUIRED, "Place of signature is required")
+            place.length > SIGNATURE_PLACE_MAX_LENGTH ->
+                invalid(DirectDebitMandateErrorCode.SIGNATURE_PLACE_TOO_LONG, "Place of signature is too long")
             !authorised ->
                 invalid(DirectDebitMandateErrorCode.AUTHORISATION_REQUIRED, "The signer must confirm their authority")
         }

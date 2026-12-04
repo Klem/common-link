@@ -17,8 +17,8 @@ import java.util.UUID
  *
  * One row per signature request, written before Qonto is called ([DirectDebitMandateStatus.REQUESTED]): the trace of
  * the request exists before Qonto's signing page opens, and the row claims the association's single in-flight slot.
- * The trace (who asked, under which name and role, the "Je suis habilité(e)…" box, when, from which IP) is never
- * updated; what Qonto returns is filled in afterwards. Rows are never deleted (kept for the whole contract, then 5
+ * The trace (who asked, under which name and role, at which declared place of signature (V110), the "Je suis
+ * habilité(e)…" box, when, from which IP) is never updated; what Qonto returns is filled in afterwards. Rows are never deleted (kept for the whole contract, then 5
  * years); the raw Qonto responses are in [QontoMandateResponse].
  *
  * [iban] holds the IBAN as Qonto returns it, in clear (encryption: end-of-sprint audit), shown masked only. Never a
@@ -77,6 +77,13 @@ class DirectDebitMandate(
     /** Trace: the signer's role in the association as declared at request time. */
     @Column(name = "signer_role", nullable = false, updatable = false, length = 100)
     val signerRole: String,
+
+    /**
+     * Trace: the place of signature as declared at request time (decision 19: Qonto's page does not ask for it). Null
+     * only on mandates requested before V110.
+     */
+    @Column(name = "signature_place", updatable = false, length = 100)
+    val signaturePlace: String? = null,
 
     /** Trace: the "Je suis habilité(e)…" box was ticked (always true: the request is refused otherwise; CHECK in V108). */
     @Column(name = "authorised", nullable = false, updatable = false)

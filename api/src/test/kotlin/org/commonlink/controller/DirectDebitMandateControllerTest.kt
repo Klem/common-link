@@ -55,14 +55,14 @@ class DirectDebitMandateControllerTest {
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-00000000a550")
     private val path = "/api/association/direct-debit-mandate/signature"
-    private val body = """{"signerName":"  Marie Dupont ","signerRole":"Trésorière","authorised":true}"""
+    private val body = """{"signerName":"  Marie Dupont ","signerRole":"Trésorière","signaturePlace":" Poitiers","authorised":true}"""
 
     private fun asAssociation(json: String = body) =
         post(path).with(user(userId.toString()).roles("ASSOCIATION"))
             .contentType(MediaType.APPLICATION_JSON).content(json)
 
     private fun fails(ex: Exception, expectedStatus: ResultMatcher, code: String?) {
-        every { signatureService.requestSignature(any(), any(), any(), any(), any()) } throws ex
+        every { signatureService.requestSignature(any(), any(), any(), any(), any(), any()) } throws ex
         val result = mockMvc.perform(asAssociation()).andExpect(expectedStatus)
         if (code != null) result.andExpect(jsonPath("$.code").value(code))
     }
@@ -75,14 +75,14 @@ class DirectDebitMandateControllerTest {
                 post(path).with(user(userId.toString()).roles(role)).contentType(MediaType.APPLICATION_JSON).content(body),
             ).andExpect(status().isForbidden)
         }
-        verify(exactly = 0) { signatureService.requestSignature(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { signatureService.requestSignature(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `200 with the signing link - user id, body as typed and client IP passed to the service`() {
         val ip = slot<String>()
         every {
-            signatureService.requestSignature(userId, "  Marie Dupont ", "Trésorière", true, capture(ip))
+            signatureService.requestSignature(userId, "  Marie Dupont ", "Trésorière", " Poitiers", true, capture(ip))
         } returns DirectDebitMandateSignatureLink("https://pay.qonto.com/mandates/m-1")
 
         mockMvc.perform(asAssociation().with { it.remoteAddr = "203.0.113.7"; it })
@@ -94,10 +94,10 @@ class DirectDebitMandateControllerTest {
 
     @Test
     fun `a missing box is passed as not ticked`() {
-        every { signatureService.requestSignature(userId, "Marie", "Trésorière", false, any()) } throws
+        every { signatureService.requestSignature(userId, "Marie", "Trésorière", "Poitiers", false, any()) } throws
             DirectDebitMandateInvalidException(DirectDebitMandateErrorCode.AUTHORISATION_REQUIRED, "box")
 
-        mockMvc.perform(asAssociation("""{"signerName":"Marie","signerRole":"Trésorière"}"""))
+        mockMvc.perform(asAssociation("""{"signerName":"Marie","signerRole":"Trésorière","signaturePlace":"Poitiers"}"""))
             .andExpect(status().isUnprocessableContent)
             .andExpect(jsonPath("$.code").value("AUTHORISATION_REQUIRED"))
     }
@@ -105,6 +105,8 @@ class DirectDebitMandateControllerTest {
     @Test
     fun `each refusal answers its status and code`() {
         fails(DirectDebitMandateInvalidException(DirectDebitMandateErrorCode.SIGNER_NAME_REQUIRED, "x"), status().isUnprocessableContent, "SIGNER_NAME_REQUIRED")
+        fails(DirectDebitMandateInvalidException(DirectDebitMandateErrorCode.SIGNATURE_PLACE_REQUIRED, "x"), status().isUnprocessableContent, "SIGNATURE_PLACE_REQUIRED")
+        fails(DirectDebitMandateInvalidException(DirectDebitMandateErrorCode.SIGNATURE_PLACE_TOO_LONG, "x"), status().isUnprocessableContent, "SIGNATURE_PLACE_TOO_LONG")
         fails(ConflictException("collection not set up"), status().isConflict, null)
         fails(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE, "x"), status().isConflict, "MANDATE_ALREADY_ACTIVE")
         fails(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS, "x"), status().isConflict, "SIGNATURE_ALREADY_IN_PROGRESS")
@@ -116,6 +118,6 @@ class DirectDebitMandateControllerTest {
     @Test
     fun `an unreadable body is a 400`() {
         mockMvc.perform(asAssociation("""{"authorised":"maybe"}""")).andExpect(status().isBadRequest)
-        verify(exactly = 0) { signatureService.requestSignature(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { signatureService.requestSignature(any(), any(), any(), any(), any(), any()) }
     }
 }

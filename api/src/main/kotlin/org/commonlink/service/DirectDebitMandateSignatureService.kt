@@ -40,8 +40,8 @@ class DirectDebitMandateSignatureLink(val signUrl: String) {
  * stored answers, state changes).
  *
  * A mandate still awaiting its signature is re-read at Qonto first (decision 27, arbitrage 1 of 03/12): its link is
- * reused when the same person asks again under the same name and role, so that the trace stays true; for anyone else
- * it is canceled at Qonto and a new mandate is created with the new trace. Any other status leads to a new mandate.
+ * reused when the same person asks again under the same name, role and place, so that the trace stays true; for
+ * anyone else, or another place, it is canceled at Qonto and a new mandate is created with the new trace. Any other status leads to a new mandate.
  */
 @Service
 class DirectDebitMandateSignatureService(
@@ -88,6 +88,10 @@ class DirectDebitMandateSignatureService(
      *    is created.
      *
      * @param userId The association user (`principal.username`).
+     * @param signerName Full name of the signer, as typed.
+     * @param signerRole Role of the signer in the association, as typed.
+     * @param signaturePlace Place of signature, as typed (Qonto's signing page does not ask for it, decision 19).
+     * @param authorised Whether the "Je suis habilité(e)…" box is ticked.
      * @param ip Client IP of the request, as resolved by `ClientIpResolver`.
      * @throws org.commonlink.exception.DirectDebitMandateInvalidException on a signer rule (422).
      * @throws org.commonlink.exception.ConflictException when donation collection is not set up (409).
@@ -100,10 +104,11 @@ class DirectDebitMandateSignatureService(
         userId: UUID,
         signerName: String?,
         signerRole: String?,
+        signaturePlace: String?,
         authorised: Boolean,
         ip: String,
     ): DirectDebitMandateSignatureLink {
-        val signer = traceService.normaliseSigner(signerName, signerRole, authorised)
+        val signer = traceService.normaliseSigner(signerName, signerRole, signaturePlace, authorised)
         onboardingGate.requireBankReady(userId)
         val profile = associationProfileRepository.findByUserId(userId)
             .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }
@@ -119,7 +124,7 @@ class DirectDebitMandateSignatureService(
             reuseOrClose(inFlight, associationId, userId, signer)?.let { return it }
         }
 
-        val mandate = traceService.recordSignatureRequest(userId, signer.name, signer.role, true, ip)
+        val mandate = traceService.recordSignatureRequest(userId, signer.name, signer.role, signer.place, true, ip)
         val mandateId = mandate.id!!
         try {
             val accessToken = accessToken()
@@ -185,7 +190,8 @@ class DirectDebitMandateSignatureService(
         }
         val qontoMandateId = checkNotNull(inFlight.qontoMandateId) { "Pending mandate $mandateId has no Qonto id" }
         val sameSigner = inFlight.requestedBy == userId &&
-            inFlight.signerName == signer.name && inFlight.signerRole == signer.role
+            inFlight.signerName == signer.name && inFlight.signerRole == signer.role &&
+            inFlight.signaturePlace == signer.place
         try {
             val accessToken = accessToken()
             val (qonto, transition) = sync.reRead(mandateId, qontoMandateId, accessToken)

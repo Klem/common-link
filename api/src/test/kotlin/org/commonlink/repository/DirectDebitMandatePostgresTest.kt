@@ -25,7 +25,7 @@ import java.util.UUID
 
 /**
  * V108 on a real PostgreSQL (real Flyway, `ddl-auto: validate`): the trace round trip through
- * [DirectDebitMandateTraceService], the in-flight index translated into a coded 409, the APPROVED index, the CHECK
+ * [DirectDebitMandateTraceService] (place of signature of V110 included, null on a row without one), the in-flight index translated into a coded 409, the APPROVED index, the CHECK
  * constraints on status, authorisation and response kind, what Qonto returns read back, the unique Qonto mandate id
  * and RUM, the newest-first listing, the raw responses read back byte for byte, and a response kept when the caller
  * rolls back ([QontoMandateResponseStore] in `REQUIRES_NEW`).
@@ -57,7 +57,7 @@ class DirectDebitMandatePostgresTest : RealPostgresTest() {
     }
 
     private fun request(profile: AssociationProfile) =
-        traceService.recordSignatureRequest(profile.user.id!!, "Marie Dupont", "Trésorière", true, "203.0.113.7")
+        traceService.recordSignatureRequest(profile.user.id!!, "Marie Dupont", "Trésorière", " Poitiers ", true, "203.0.113.7")
 
     private fun mandate(
         associationId: UUID,
@@ -98,6 +98,7 @@ class DirectDebitMandatePostgresTest : RealPostgresTest() {
         assertEquals(profile.user.email, reloaded.requestedByEmail)
         assertEquals("Marie Dupont", reloaded.signerName)
         assertEquals("Trésorière", reloaded.signerRole)
+        assertEquals("Poitiers", reloaded.signaturePlace)
         assertTrue(reloaded.authorised)
         assertEquals("203.0.113.7", reloaded.requestedIp)
         assertEquals(reloaded.requestedAt, reloaded.createdAt)
@@ -185,6 +186,8 @@ class DirectDebitMandatePostgresTest : RealPostgresTest() {
         assertEquals("FR7630006000011234567890189", reloaded.iban)
         assertEquals(now.plusSeconds(60), reloaded.revokedAt)
         assertEquals(now.plusSeconds(120), reloaded.lastDebitPresentedAt)
+        // A row without a place (requested before V110) reads back as null.
+        assertNull(reloaded.signaturePlace)
     }
 
     @Test
