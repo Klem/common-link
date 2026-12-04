@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
@@ -242,25 +243,32 @@ class QontoClientTest {
     }
 
     // ── SEPA direct debit mandates and clients (S3) ──────────────────────────────────────────────────────────
-    // Fixtures built from Qonto's documentation read on 2026-12-03, NOT captured: the creation example of
-    // payments-transfers/sepa-direct-debit/mandates/create.md (id, status, is_cancelable, sign_url) completed with the
-    // fields of its schema; show.md, index.md and cancel.md give a schema only; invoicing/clients/create-a-client.md
-    // gives the `{"client": {…}}` wrapper. The sandbox cannot run mandate calls until Qonto enables incoming direct
-    // debits (open point 1): to replace by captured answers then.
+    // Mandate bodies captured from the Qonto sandbox on 2026-12-04 (qonto_mandate_responses): creation (201), re-read
+    // once signed (its IBAN is a generated test IBAN, not an account), list of a client without mandates. Not captured (no stored answer): the `{"client": {…}}` wrapper of
+    // client creation, from invoicing/clients/create-a-client.md, and the cancel answer, whose body is not documented.
+    // Built from Qonto's schemas (read on 2026-12-03), not captured: the two-page list (index.md, `Pagination`) and the
+    // UTF-8 re-read (show.md, plus a "note" field outside the schema). Synthetic on purpose: the list whose next_page is
+    // not after the current page (seen neither in the sandbox nor in the doc), a guard against a reading loop.
 
-    private val mandateJson = """{"direct_debit_mandate":{"id":"7c9e6679-7425-40de-944b-e07fc1f90ae7",""" +
-        """"unique_mandate_reference":"RUM-QONTO-0001","client_id":"cl-1","status":"pending_signature",""" +
-        """"is_cancelable":true,"created_at":"2026-12-03T10:00:00.000Z",""" +
-        """"sign_url":"https://pay.qonto.com/mandates/7c9e6679-7425-40de-944b-e07fc1f90ae7"}}"""
+    private val mandateJson = """{"direct_debit_mandate":{"id":"01a2408c-7797-7b66-bcdc-a1a18a59f251",""" +
+        """"unique_mandate_reference":"01M908RXWQY8Z6F7X5V9H5W0SC","client_id":"01a2408c-766e-7eed-9b87-93805455224c",""" +
+        """"status":"pending_signature",""" +
+        """"sign_url":"https://pay-sandbox.staging.qonto.co/mandates/01a2408c-7797-7b66-bcdc-a1a18a59f251",""" +
+        """"created_at":"2026-12-04T10:14:37Z","is_cancelable":true}}"""
+
+    private val signedMandateJson = """{"direct_debit_mandate":{"id":"01a2408c-7797-7b66-bcdc-a1a18a59f251",""" +
+        """"unique_mandate_reference":"01M908RXWQY8Z6F7X5V9H5W0SC","client_id":"01a2408c-766e-7eed-9b87-93805455224c",""" +
+        """"status":"approved","mandate_signature_date":"2026-12-04T00:00:00Z","created_at":"2026-12-04T10:14:37Z",""" +
+        """"iban":"FR9230003000402432986236L29","is_cancelable":true}}"""
 
     @Test
-    fun `create client - bare body with kind company, name, e-mail and SIREN, id read from the client wrapper`() {
+    fun `create client - bare body with kind company, name, locale fr, e-mail and SIREN, id read from the client wrapper`() {
         val (client, server) = client()
         server.expect(requestTo("$apiBase/v2/clients"))
             .andExpect(method(HttpMethod.POST))
             .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
             .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
-            .andExpect(content().json("""{"kind":"company","name":"Les Restos","email":"contact@asso.example","tax_identification_number":"775671356"}""", true))
+            .andExpect(content().json("""{"kind":"company","name":"Les Restos","locale":"fr","email":"contact@asso.example","tax_identification_number":"775671356"}""", true))
             .andRespond(withSuccess("""{"client":{"id":"cl-1","kind":"company","name":"Les Restos"}}""", MediaType.APPLICATION_JSON))
 
         val created = client.createClient("at-1", QontoClientDraft("Les Restos", "contact@asso.example", "775671356"))
@@ -271,10 +279,10 @@ class QontoClientTest {
     }
 
     @Test
-    fun `create client - no e-mail nor SIREN, those keys are not sent`() {
+    fun `create client - no e-mail nor SIREN, those keys are not sent, the locale still is`() {
         val (client, server) = client()
         server.expect(requestTo("$apiBase/v2/clients"))
-            .andExpect(content().json("""{"kind":"company","name":"Les Restos"}""", true))
+            .andExpect(content().json("""{"kind":"company","name":"Les Restos","locale":"fr"}""", true))
             .andRespond(withSuccess("""{"client":{"id":"cl-2"}}""", MediaType.APPLICATION_JSON))
 
         assertEquals("cl-2", client.createClient("at-1", QontoClientDraft("Les Restos", null, null)).id)
@@ -294,15 +302,34 @@ class QontoClientTest {
         assertEquals(201, result.response.httpStatus)
         assertEquals(mandateJson, result.response.body)
         with(result.mandate) {
-            assertEquals("7c9e6679-7425-40de-944b-e07fc1f90ae7", id)
-            assertEquals("cl-1", clientId)
-            assertEquals("RUM-QONTO-0001", uniqueMandateReference)
+            assertEquals("01a2408c-7797-7b66-bcdc-a1a18a59f251", id)
+            assertEquals("01a2408c-766e-7eed-9b87-93805455224c", clientId)
+            assertEquals("01M908RXWQY8Z6F7X5V9H5W0SC", uniqueMandateReference)
             assertEquals("pending_signature", status)
-            assertEquals("https://pay.qonto.com/mandates/7c9e6679-7425-40de-944b-e07fc1f90ae7", signUrl)
+            assertEquals("https://pay-sandbox.staging.qonto.co/mandates/01a2408c-7797-7b66-bcdc-a1a18a59f251", signUrl)
             assertNull(iban)
             assertNull(signatureDate)
         }
-        assertFalse(result.mandate.toString().contains("pay.qonto.com"))
+        assertFalse(result.mandate.toString().contains("pay-sandbox.staging.qonto.co"))
+    }
+
+    @Test
+    fun `get mandate - captured signed mandate, full IBAN and a signature date at midnight UTC`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates/01a2408c-7797-7b66-bcdc-a1a18a59f251"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess(signedMandateJson, MediaType.APPLICATION_JSON))
+
+        val result = client.getMandate("at-1", "01a2408c-7797-7b66-bcdc-a1a18a59f251")
+
+        assertEquals(signedMandateJson, result.response.body)
+        with(result.mandate) {
+            assertEquals("approved", status)
+            assertEquals("FR9230003000402432986236L29", iban)
+            assertEquals("2026-12-04T00:00:00Z", signatureDate)
+            assertNull(signUrl)
+        }
+        assertFalse(result.mandate.toString().contains("FR9230003000402432986236L29"))
     }
 
     @Test
@@ -345,6 +372,33 @@ class QontoClientTest {
         assertEquals(page1, first.response.body)
         assertEquals(listOf("m-3"), second.mandates.map { it.id })
         assertNull(second.nextPage)
+    }
+
+    @Test
+    fun `list mandates - sandbox last page with next_page 0 ends the list`() {
+        val (client, server) = client()
+        // Body captured from the Qonto sandbox on 2026-12-04 (client without mandates).
+        val captured = """{"direct_debit_mandates":[],"meta":{"current_page":1,"next_page":0,"prev_page":1,"total_pages":0,"total_count":0,"per_page":100}}"""
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates?client_id=cl-1&page=1&per_page=100"))
+            .andRespond(withSuccess(captured, MediaType.APPLICATION_JSON))
+
+        val page = client.listMandates("at-1", "cl-1", 1)
+
+        assertTrue(page.mandates.isEmpty())
+        assertNull(page.nextPage)
+        assertEquals(captured, page.response.body)
+        server.verify()
+    }
+
+    @Test
+    fun `list mandates - next_page not after the current page ends the list`() {
+        val (client, server) = client()
+        val body = """{"direct_debit_mandates":[{"id":"m-3","status":"approved"}],""" +
+            """"meta":{"current_page":2,"next_page":2,"prev_page":1,"total_pages":2,"total_count":3,"per_page":100}}"""
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates?client_id=cl-1&page=2&per_page=100"))
+            .andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+
+        assertNull(client.listMandates("at-1", "cl-1", 2).nextPage)
     }
 
     @Test

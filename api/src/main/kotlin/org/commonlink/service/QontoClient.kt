@@ -100,6 +100,12 @@ class QontoClient(
 
         /** Largest page Qonto serves (`per_page` 1 to 100). */
         const val MANDATES_PER_PAGE = 100
+
+        /**
+         * Language of every client CommonLink creates (associations are French). Qonto refuses a mandate for a client
+         * without one (422 `invalid_client` "client locale is required", sandbox 2026-12-04).
+         */
+        const val CLIENT_LOCALE = "fr"
     }
 
     /**
@@ -191,12 +197,12 @@ class QontoClient(
     }
 
     /**
-     * `POST /v2/clients`: a bare body (no wrapper) with `kind: company`, the name, and the e-mail and SIREN when known;
-     * Qonto answers `{"client": {…}}`.
+     * `POST /v2/clients`: a bare body (no wrapper) with `kind: company`, the name, the [CLIENT_LOCALE] locale, and the
+     * e-mail and SIREN when known; Qonto answers `{"client": {…}}`.
      */
     override fun createClient(accessToken: String, client: QontoClientDraft): QontoCreatedClient {
         val operation = "POST /v2/clients"
-        val payload = linkedMapOf<String, Any>("kind" to "company", "name" to client.name)
+        val payload = linkedMapOf<String, Any>("kind" to "company", "name" to client.name, "locale" to CLIENT_LOCALE)
         client.email?.let { payload["email"] = it }
         client.taxIdentificationNumber?.let { payload["tax_identification_number"] = it }
         val response = raw(operation) {
@@ -213,7 +219,11 @@ class QontoClient(
         return QontoCreatedClient(response, id)
     }
 
-    /** `GET /v2/sepa/direct_debit_mandates?client_id=…`: `{"direct_debit_mandates": […], "meta": {"next_page": …}}`. */
+    /**
+     * `GET /v2/sepa/direct_debit_mandates?client_id=…`: `{"direct_debit_mandates": […], "meta": {"next_page": …}}`.
+     * The doc gives `next_page: null` on the last page, the sandbox answers `next_page: 0` (2026-12-04): any value that
+     * is not a page after [page] ends the list.
+     */
     override fun listMandates(accessToken: String, clientId: String, page: Int): QontoMandatePage {
         val operation = "GET /v2/sepa/direct_debit_mandates"
         val response = raw(operation) {
@@ -230,7 +240,7 @@ class QontoClient(
         val items = root.path("direct_debit_mandates")
         if (!items.isArray) unreadable(operation, response)
         val mandates = items.map { mandateOf(it) ?: unreadable(operation, response) }
-        val nextPage = root.path("meta").path("next_page").takeIf { it.isInt }?.intValue()
+        val nextPage = root.path("meta").path("next_page").takeIf { it.isInt }?.intValue()?.takeIf { it > page }
         return QontoMandatePage(response, mandates, nextPage)
     }
 

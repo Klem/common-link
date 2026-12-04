@@ -61,7 +61,8 @@ class QontoMandateResult(val response: QontoRawResponse, val mandate: QontoManda
 /**
  * One page of a client's mandates at Qonto.
  *
- * @param nextPage Number of the next page (`meta.next_page`); null on the last page.
+ * @param nextPage Number of the next page (`meta.next_page`) when it is after the page read; null on the last page
+ *   (Qonto's sandbox answers `next_page: 0` there).
  */
 class QontoMandatePage(val response: QontoRawResponse, val mandates: List<QontoMandate>, val nextPage: Int?)
 
