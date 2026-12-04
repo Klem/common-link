@@ -31,6 +31,8 @@ import java.time.Duration
  * @param mock Demo mode: no call to Qonto, simulated answers. MUST stay false in production.
  * @param tokenRefreshInterval A refresh token lives 90 days and is replaced on every refresh: renewing it at this
  *   interval keeps the connection alive even when nothing else calls Qonto.
+ * @param connectTimeout Connection timeout of every call to Qonto ([QontoRestClientConfig]).
+ * @param readTimeout Read timeout of every call to Qonto: a hung call fails instead of holding a request open.
  */
 @ConfigurationProperties(prefix = "app.qonto")
 data class QontoProperties(
@@ -47,6 +49,8 @@ data class QontoProperties(
     val scopes: String = DEFAULT_SCOPES,
     val mock: Boolean = false,
     val tokenRefreshInterval: Duration = Duration.ofDays(7),
+    val connectTimeout: Duration = Duration.ofSeconds(5),
+    val readTimeout: Duration = Duration.ofSeconds(15),
 ) {
     /** [scopes] as a list, blanks removed. */
     val scopeList: List<String> get() = scopes.split(' ').map { it.trim() }.filter { it.isNotEmpty() }

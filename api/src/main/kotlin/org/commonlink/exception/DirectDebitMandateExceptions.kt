@@ -27,6 +27,18 @@ enum class DirectDebitMandateErrorCode {
 
     /** Another signature request of the association is already in flight (409). */
     SIGNATURE_ALREADY_IN_PROGRESS,
+
+    /** The association already has a signed mandate (409); replacing it (account change) comes with S6.1. */
+    MANDATE_ALREADY_ACTIVE,
+
+    /** Qonto refused or did not answer a mandate call (502); a technical alert is raised. */
+    QONTO_UNAVAILABLE,
+
+    /**
+     * Qonto refuses to cancel the mandate (`mandate_not_cancelable`, 422): a collection is being processed, or the
+     * mandate is already in a final state. The front shows Qonto's message (decision 28).
+     */
+    MANDATE_NOT_CANCELABLE,
 }
 
 /**
@@ -37,8 +49,21 @@ class DirectDebitMandateInvalidException(val code: DirectDebitMandateErrorCode, 
     CodedAppException(code.name, message, HttpStatus.UNPROCESSABLE_CONTENT)
 
 /**
- * A signature request was refused because another one of the association is in flight (HTTP 409, `code:
- * SIGNATURE_ALREADY_IN_PROGRESS`): requested and not yet created at Qonto, or created and awaiting its signature.
+ * A signature request was refused (HTTP 409) with `code`:
+ * - `SIGNATURE_ALREADY_IN_PROGRESS`: another request of the association is in flight, requested and not yet created
+ *   at Qonto;
+ * - `MANDATE_ALREADY_ACTIVE`: the association already has a signed mandate (an account change comes with S6.1).
  */
 class DirectDebitMandateConflictException(val code: DirectDebitMandateErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.CONFLICT)
+
+/**
+ * A mandate call to Qonto failed (HTTP 502, `code: QONTO_UNAVAILABLE`): Qonto refused it or did not answer. The
+ * request is closed on our side (`CREATION_FAILED` for a creation) and can be made again.
+ */
+class DirectDebitMandateUpstreamException(message: String) :
+    CodedAppException(DirectDebitMandateErrorCode.QONTO_UNAVAILABLE.name, message, HttpStatus.BAD_GATEWAY)
+
+/** Qonto refused to cancel the mandate (HTTP 422, `code: MANDATE_NOT_CANCELABLE`, decision 28). */
+class DirectDebitMandateNotCancelableException(message: String) :
+    CodedAppException(DirectDebitMandateErrorCode.MANDATE_NOT_CANCELABLE.name, message, HttpStatus.UNPROCESSABLE_CONTENT)

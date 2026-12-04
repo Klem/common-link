@@ -147,6 +147,14 @@ class AssociationProfile(
     @Column(name = "debit_mandate_signer_role", length = 100)
     var debitMandateSignerRole: String? = null,
 
+    /**
+     * Id of the association as a client of CommonLink at Qonto (`client_id`), needed to create a SEPA direct debit
+     * mandate. Set once, at the first signature request; Qonto enforces no uniqueness of clients, so CommonLink never
+     * creates a second one. Null until then. Unique (V109).
+     */
+    @Column(name = "qonto_client_id", length = 64)
+    var qontoClientId: String? = null,
+
     /** Visual palette of the donation landing page. [LandingTheme.DEFAULT] reproduces the original design. */
     @Enumerated(EnumType.STRING)
     @Column(name = "landing_theme", nullable = false, length = 20)

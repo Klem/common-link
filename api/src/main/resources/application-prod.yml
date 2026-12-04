@@ -293,6 +293,8 @@ app:
     webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
     scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
     mock: false
+    connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
+    read-timeout: ${QONTO_READ_TIMEOUT:15s}
 
 
 commonlink:

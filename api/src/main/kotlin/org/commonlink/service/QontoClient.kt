@@ -2,14 +2,18 @@ package org.commonlink.service
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.commonlink.config.QontoProperties
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.exception.QontoUnavailableException
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Service
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
@@ -74,7 +78,9 @@ private data class QontoCreateWebhookSubscriptionJson(
  * - Token calls: `application/x-www-form-urlencoded`, `client_id` and `client_secret` **in the form body** (Qonto
  *   answers `invalid_client` to a Basic header).
  * - `X-Qonto-Staging-Token` on **every** call, token endpoint included, when [QontoProperties.stagingToken] is set
- *   (sandbox): without it the sandbox token endpoint can answer a 302 to the Developer Portal instead of JSON.
+ *   (sandbox), and the timeouts: both set on [restClient] by [org.commonlink.config.QontoRestClientConfig].
+ * - Mandate and client calls read the body as raw bytes, decoded as UTF-8, so that it can be stored as is (decision 7
+ *   of the SEPA mandate sprint), then parse it. An error answer keeps its raw body in the exception.
  * - Never logs a token, a secret, a body nor an exception message: operation, HTTP status and Qonto's error code only.
  *
  * Replaced by [FakeQontoGateway] in demo mode (`app.qonto.mock=true`).
@@ -83,26 +89,17 @@ private data class QontoCreateWebhookSubscriptionJson(
 @ConditionalOnProperty(prefix = "app.qonto", name = ["mock"], havingValue = "false", matchIfMissing = true)
 class QontoClient(
     private val properties: QontoProperties,
-    restClientBuilder: RestClient.Builder,
+    @Qualifier("qontoRestClient") private val restClient: RestClient,
+    private val objectMapper: ObjectMapper,
 ) : QontoGateway {
     private val log = LoggerFactory.getLogger(QontoClient::class.java)
 
-    private val restClient: RestClient = restClientBuilder
-        .defaultHeaders { headers ->
-            headers.set(HttpHeaders.USER_AGENT, USER_AGENT)
-            if (properties.stagingToken.isNotBlank()) headers.set(STAGING_TOKEN_HEADER, properties.stagingToken)
-        }
-        .build()
-
     companion object {
-        /** Identifies CommonLink to Qonto on every request. */
-        const val USER_AGENT = "CommonLink/1.0 (+https://www.common-link.org)"
-
-        /** Sandbox-only header carrying [QontoProperties.stagingToken]; case-sensitive as written by Qonto. */
-        const val STAGING_TOKEN_HEADER = "X-Qonto-Staging-Token"
-
         /** Description of the subscriptions CommonLink creates. */
         const val WEBHOOK_DESCRIPTION = "CommonLink"
+
+        /** Largest page Qonto serves (`per_page` 1 to 100). */
+        const val MANDATES_PER_PAGE = 100
     }
 
     /**
@@ -194,6 +191,96 @@ class QontoClient(
     }
 
     /**
+     * `POST /v2/clients`: a bare body (no wrapper) with `kind: company`, the name, and the e-mail and SIREN when known;
+     * Qonto answers `{"client": {…}}`.
+     */
+    override fun createClient(accessToken: String, client: QontoClientDraft): QontoCreatedClient {
+        val operation = "POST /v2/clients"
+        val payload = linkedMapOf<String, Any>("kind" to "company", "name" to client.name)
+        client.email?.let { payload["email"] = it }
+        client.taxIdentificationNumber?.let { payload["tax_identification_number"] = it }
+        val response = raw(operation) {
+            restClient.post()
+                .uri("${properties.apiBaseUrl}/v2/clients")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(objectMapper.writeValueAsString(payload))
+                .retrieve()
+                .toEntity(ByteArray::class.java)
+        }
+        val id = parse(operation, response).path("client").path("id").textValue()
+            ?: unreadable(operation, response)
+        return QontoCreatedClient(response, id)
+    }
+
+    /** `GET /v2/sepa/direct_debit_mandates?client_id=…`: `{"direct_debit_mandates": […], "meta": {"next_page": …}}`. */
+    override fun listMandates(accessToken: String, clientId: String, page: Int): QontoMandatePage {
+        val operation = "GET /v2/sepa/direct_debit_mandates"
+        val response = raw(operation) {
+            restClient.get()
+                .uri(
+                    "${properties.apiBaseUrl}/v2/sepa/direct_debit_mandates?client_id={clientId}&page={page}&per_page={perPage}",
+                    clientId, page, MANDATES_PER_PAGE,
+                )
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .toEntity(ByteArray::class.java)
+        }
+        val root = parse(operation, response)
+        val items = root.path("direct_debit_mandates")
+        if (!items.isArray) unreadable(operation, response)
+        val mandates = items.map { mandateOf(it) ?: unreadable(operation, response) }
+        val nextPage = root.path("meta").path("next_page").takeIf { it.isInt }?.intValue()
+        return QontoMandatePage(response, mandates, nextPage)
+    }
+
+    /** `GET /v2/sepa/direct_debit_mandates/{id}`: `{"direct_debit_mandate": {…}}`. */
+    override fun getMandate(accessToken: String, mandateId: String): QontoMandateResult {
+        val operation = "GET /v2/sepa/direct_debit_mandates/{id}"
+        val response = raw(operation) {
+            restClient.get()
+                .uri("${properties.apiBaseUrl}/v2/sepa/direct_debit_mandates/{id}", mandateId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .toEntity(ByteArray::class.java)
+        }
+        return mandateResult(operation, response)
+    }
+
+    /**
+     * `POST /v2/sepa/direct_debit_mandates` with `{"direct_debit_mandate": {"client_id", "send_mandate_signature_email":
+     * false}}`; Qonto answers 201 `{"direct_debit_mandate": {…}}` with the `sign_url`.
+     */
+    override fun createMandate(accessToken: String, clientId: String): QontoMandateResult {
+        val operation = "POST /v2/sepa/direct_debit_mandates"
+        val payload = mapOf(
+            "direct_debit_mandate" to linkedMapOf("client_id" to clientId, "send_mandate_signature_email" to false),
+        )
+        val response = raw(operation) {
+            restClient.post()
+                .uri("${properties.apiBaseUrl}/v2/sepa/direct_debit_mandates")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(objectMapper.writeValueAsString(payload))
+                .retrieve()
+                .toEntity(ByteArray::class.java)
+        }
+        return mandateResult(operation, response)
+    }
+
+    /** `POST /v2/sepa/direct_debit_mandates/{id}/cancel`, no body; the 200 body is returned as is (undocumented). */
+    override fun cancelMandate(accessToken: String, mandateId: String): QontoRawResponse {
+        val operation = "POST /v2/sepa/direct_debit_mandates/{id}/cancel"
+        return raw(operation) {
+            restClient.post()
+                .uri("${properties.apiBaseUrl}/v2/sepa/direct_debit_mandates/{id}/cancel", mandateId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .toEntity(ByteArray::class.java)
+        }
+    }
+
+    /**
      * Posts [form] to the token endpoint and returns the new pair. 400/401 → [QontoUnauthorizedException] (with Qonto's
      * `error` code), any other failure or a response without a refresh token → [QontoUnavailableException].
      */
@@ -241,19 +328,76 @@ class QontoClient(
                 throw QontoUnavailableException(operation)
             }
         } catch (ex: RestClientResponseException) {
-            val status = ex.statusCode.value()
-            val code = runCatching {
-                ex.getResponseBodyAs(QontoApiErrorResponse::class.java)?.errors?.firstOrNull()?.code
-            }.getOrNull()
-            log.warn("Qonto {} failed with HTTP {} ({})", operation, status, code ?: "no error code")
-            throw when (status) {
-                401 -> QontoUnauthorizedException(operation, status)
-                400, 403, 404, 422 -> QontoRequestRefusedException(operation, status, code)
-                else -> QontoUnavailableException(operation, status)
-            }
+            throw refused(operation, ex)
         } catch (ex: RestClientException) {
             log.warn("Qonto {} failed: {}", operation, ex.javaClass.simpleName)
             throw QontoUnavailableException(operation)
         }
+    }
+
+    /**
+     * Runs one API [call] that reads the body as bytes and returns the status with the body decoded as UTF-8. Failures
+     * map as in [api], each exception carrying Qonto's raw error body.
+     */
+    private fun raw(operation: String, call: () -> ResponseEntity<ByteArray>): QontoRawResponse {
+        val entity = try {
+            call()
+        } catch (ex: RestClientResponseException) {
+            throw refused(operation, ex)
+        } catch (ex: RestClientException) {
+            log.warn("Qonto {} failed: {}", operation, ex.javaClass.simpleName)
+            throw QontoUnavailableException(operation)
+        }
+        return QontoRawResponse(entity.statusCode.value(), entity.body?.let { String(it, Charsets.UTF_8) }.orEmpty())
+    }
+
+    /** The exception for an error answer [ex] of [operation], with Qonto's error code and raw body. */
+    private fun refused(operation: String, ex: RestClientResponseException): RuntimeException {
+        val status = ex.statusCode.value()
+        val body = String(ex.responseBodyAsByteArray, Charsets.UTF_8).ifEmpty { null }
+        val code = runCatching {
+            ex.getResponseBodyAs(QontoApiErrorResponse::class.java)?.errors?.firstOrNull()?.code
+        }.getOrNull()
+        log.warn("Qonto {} failed with HTTP {} ({})", operation, status, code ?: "no error code")
+        return when (status) {
+            401 -> QontoUnauthorizedException(operation, status)
+            400, 403, 404, 422 -> QontoRequestRefusedException(operation, status, code, body)
+            else -> QontoUnavailableException(operation, status, body)
+        }
+    }
+
+    /** The mandate of a `{"direct_debit_mandate": {…}}` [response]. */
+    private fun mandateResult(operation: String, response: QontoRawResponse): QontoMandateResult {
+        val mandate = mandateOf(parse(operation, response).path("direct_debit_mandate"))
+            ?: unreadable(operation, response)
+        return QontoMandateResult(response, mandate)
+    }
+
+    /** Reads a `direct_debit_mandate` object; null when it has no `id`. */
+    private fun mandateOf(node: JsonNode): QontoMandate? {
+        val id = node.path("id").textValue() ?: return null
+        return QontoMandate(
+            id = id,
+            clientId = node.path("client_id").textValue(),
+            uniqueMandateReference = node.path("unique_mandate_reference").textValue(),
+            status = node.path("status").textValue(),
+            signatureDate = node.path("mandate_signature_date").textValue(),
+            signUrl = node.path("sign_url").textValue(),
+            iban = node.path("iban").textValue(),
+        )
+    }
+
+    /** Parses [response]'s body; an unreadable body → [QontoUnavailableException] carrying it. */
+    private fun parse(operation: String, response: QontoRawResponse): JsonNode =
+        try {
+            objectMapper.readTree(response.body)
+        } catch (ex: Exception) {
+            unreadable(operation, response)
+        }
+
+    /** A 2xx answer CommonLink cannot read: [QontoUnavailableException] carrying the body, so that it is kept. */
+    private fun unreadable(operation: String, response: QontoRawResponse): Nothing {
+        log.warn("Qonto {} answered HTTP {} with an unreadable body", operation, response.httpStatus)
+        throw QontoUnavailableException(operation, response.httpStatus, response.body)
     }
 }

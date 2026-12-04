@@ -740,9 +740,9 @@ enum class HelloAssoLinkAttemptOutcome {
 /**
  * Lifecycle of a [DirectDebitMandate]: a SEPA direct debit mandate signed on Qonto's page (not the fiscal mandate).
  *
- * Stored as a string column with a CHECK constraint (V108) whose values must stay identical to these entries. At most
- * one [APPROVED] and at most one in-flight ([REQUESTED] or [PENDING_SIGNATURE]) row per association (partial unique
- * indexes): both may exist side by side while an account change awaits its signature.
+ * Stored as a string column with a CHECK constraint (V108, replaced in V109) whose values must stay identical to these
+ * entries. At most one [APPROVED] and at most one in-flight ([REQUESTED] or [PENDING_SIGNATURE]) row per association
+ * (partial unique indexes): both may exist side by side while an account change awaits its signature.
  */
 enum class DirectDebitMandateStatus {
     /** Signature request recorded (trace written) before Qonto is called: claims the association's in-flight slot. */
@@ -759,6 +759,18 @@ enum class DirectDebitMandateStatus {
 
     /** Canceled at Qonto (revocation, or replaced after an account change). Final. */
     CANCELED,
+
+    /** `expired` at Qonto: the signing link lapsed (6 months per Qonto's help centre) before any signature. Final. */
+    EXPIRED,
+
+    /** `declined` at Qonto: the signature was refused. Final. */
+    DECLINED,
+
+    /**
+     * Re-read with a status Qonto does not document (decision 27: a new mandate is then created). Final; a technical
+     * alert is raised so that a human looks at the stored response. CHECK constraint in V109.
+     */
+    UNRECOGNISED,
 }
 
 /** What a stored [QontoMandateResponse] answered. CHECK constraint in V108, identical to these entries. */
@@ -766,7 +778,10 @@ enum class QontoMandateResponseKind {
     /** Response to the creation of the mandate (`POST /v2/sepa/direct_debit_mandates`). */
     CREATE,
 
-    /** Response to a re-read of the mandate (`GET /v2/sepa/direct_debit_mandates/{id}`). */
+    /**
+     * Response to a re-read of the mandate (`GET /v2/sepa/direct_debit_mandates/{id}`), or a page of the client's
+     * mandates read before creating one (`GET /v2/sepa/direct_debit_mandates?client_id=…`).
+     */
     READ,
 
     /** Body of a `v1/sepa-direct-debit-mandates` webhook whose signature was verified. */

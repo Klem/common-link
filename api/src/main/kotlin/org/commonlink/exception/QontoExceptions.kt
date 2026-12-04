@@ -5,8 +5,11 @@ import org.springframework.http.HttpStatus
 /**
  * A call to Qonto failed ([org.commonlink.service.QontoClient]). Messages carry the operation and the HTTP status
  * only, never a token, a secret, an IBAN nor a response body.
+ *
+ * @param responseBody Raw body Qonto answered, when there was one, kept so that a mandate call's answer can be stored
+ *   as is (decision 7 of the SEPA mandate sprint). May hold an IBAN: never logged nor put in a message.
  */
-sealed class QontoException(message: String) : RuntimeException(message)
+sealed class QontoException(message: String, val responseBody: String? = null) : RuntimeException(message)
 
 /**
  * Qonto refused our credentials: HTTP 401, or 400 / 401 on a token call (`invalid_grant`: expired or reused code,
@@ -23,12 +26,20 @@ class QontoUnauthorizedException(operation: String, status: Int, val oauthError:
  * @param status HTTP status Qonto answered.
  * @param errorCode First `errors[].code` of Qonto's answer, when present (e.g. `mandate_not_cancelable`).
  */
-class QontoRequestRefusedException(operation: String, val status: Int, val errorCode: String? = null) :
-    QontoException("Qonto refused $operation (HTTP $status${errorCode?.let { ", $it" } ?: ""})")
+class QontoRequestRefusedException(
+    operation: String,
+    val status: Int,
+    val errorCode: String? = null,
+    responseBody: String? = null,
+) : QontoException("Qonto refused $operation (HTTP $status${errorCode?.let { ", $it" } ?: ""})", responseBody)
 
-/** Qonto unreachable, answering 5xx / 429, or with an unreadable or incomplete body. */
-class QontoUnavailableException(operation: String, status: Int? = null) :
-    QontoException("Qonto unavailable for $operation${status?.let { " (HTTP $it)" } ?: ""}")
+/**
+ * Qonto unreachable, answering 5xx / 429, or with an unreadable or incomplete body.
+ *
+ * @param status HTTP status Qonto answered; null when no answer came back.
+ */
+class QontoUnavailableException(operation: String, val status: Int? = null, responseBody: String? = null) :
+    QontoException("Qonto unavailable for $operation${status?.let { " (HTTP $it)" } ?: ""}", responseBody)
 
 /**
  * The callback of "Connecter Qonto" carries a `state` that is unknown, expired or already used. Never reaches an HTTP

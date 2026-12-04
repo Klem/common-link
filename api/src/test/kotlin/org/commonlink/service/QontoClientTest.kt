@@ -1,10 +1,14 @@
 package org.commonlink.service
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.commonlink.config.QontoProperties
+import org.commonlink.config.QontoRestClientConfig
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.exception.QontoUnavailableException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
@@ -51,7 +55,8 @@ class QontoClientTest {
             stagingToken = stagingToken,
             redirectUri = "https://api.example.org/api/public/webhooks/qonto",
         )
-        return QontoClient(props, builder) to server
+        val restClient = QontoRestClientConfig.withQontoHeaders(builder, props).build()
+        return QontoClient(props, restClient, ObjectMapper().findAndRegisterModules()) to server
     }
 
     private val tokenBody = """
@@ -234,5 +239,160 @@ class QontoClientTest {
             .andRespond(withStatus(HttpStatus.UNAUTHORIZED))
 
         assertThrows(QontoUnauthorizedException::class.java) { client.listWebhookSubscriptions("at-1") }
+    }
+
+    // ── SEPA direct debit mandates and clients (S3) ──────────────────────────────────────────────────────────
+    // Fixtures built from Qonto's documentation read on 2026-12-03, NOT captured: the creation example of
+    // payments-transfers/sepa-direct-debit/mandates/create.md (id, status, is_cancelable, sign_url) completed with the
+    // fields of its schema; show.md, index.md and cancel.md give a schema only; invoicing/clients/create-a-client.md
+    // gives the `{"client": {…}}` wrapper. The sandbox cannot run mandate calls until Qonto enables incoming direct
+    // debits (open point 1): to replace by captured answers then.
+
+    private val mandateJson = """{"direct_debit_mandate":{"id":"7c9e6679-7425-40de-944b-e07fc1f90ae7",""" +
+        """"unique_mandate_reference":"RUM-QONTO-0001","client_id":"cl-1","status":"pending_signature",""" +
+        """"is_cancelable":true,"created_at":"2026-12-03T10:00:00.000Z",""" +
+        """"sign_url":"https://pay.qonto.com/mandates/7c9e6679-7425-40de-944b-e07fc1f90ae7"}}"""
+
+    @Test
+    fun `create client - bare body with kind company, name, e-mail and SIREN, id read from the client wrapper`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
+            .andExpect(content().json("""{"kind":"company","name":"Les Restos","email":"contact@asso.example","tax_identification_number":"775671356"}""", true))
+            .andRespond(withSuccess("""{"client":{"id":"cl-1","kind":"company","name":"Les Restos"}}""", MediaType.APPLICATION_JSON))
+
+        val created = client.createClient("at-1", QontoClientDraft("Les Restos", "contact@asso.example", "775671356"))
+
+        assertEquals("cl-1", created.id)
+        assertEquals(200, created.response.httpStatus)
+        server.verify()
+    }
+
+    @Test
+    fun `create client - no e-mail nor SIREN, those keys are not sent`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients"))
+            .andExpect(content().json("""{"kind":"company","name":"Les Restos"}""", true))
+            .andRespond(withSuccess("""{"client":{"id":"cl-2"}}""", MediaType.APPLICATION_JSON))
+
+        assertEquals("cl-2", client.createClient("at-1", QontoClientDraft("Les Restos", null, null)).id)
+    }
+
+    @Test
+    fun `create mandate - wrapped body without payment_info, signature e-mail off, 201 kept byte for byte`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(content().json("""{"direct_debit_mandate":{"client_id":"cl-1","send_mandate_signature_email":false}}""", true))
+            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(mandateJson))
+
+        val result = client.createMandate("at-1", "cl-1")
+
+        assertEquals(201, result.response.httpStatus)
+        assertEquals(mandateJson, result.response.body)
+        with(result.mandate) {
+            assertEquals("7c9e6679-7425-40de-944b-e07fc1f90ae7", id)
+            assertEquals("cl-1", clientId)
+            assertEquals("RUM-QONTO-0001", uniqueMandateReference)
+            assertEquals("pending_signature", status)
+            assertEquals("https://pay.qonto.com/mandates/7c9e6679-7425-40de-944b-e07fc1f90ae7", signUrl)
+            assertNull(iban)
+            assertNull(signatureDate)
+        }
+        assertFalse(result.mandate.toString().contains("pay.qonto.com"))
+    }
+
+    @Test
+    fun `get mandate - signed mandate read with IBAN and signature date, accents kept in UTF-8`() {
+        val (client, server) = client()
+        // "note" is not in Qonto's schema: added only to carry an accent through the UTF-8 decoding.
+        val body = """{"direct_debit_mandate":{"id":"m-1","client_id":"cl-1","unique_mandate_reference":"RUM-1",""" +
+            """"status":"approved","is_cancelable":true,"created_at":"2026-12-03T10:00:00Z",""" +
+            """"mandate_signature_date":"2026-12-03T10:05:00Z","iban":"FR7630006000011234567890189","note":"Créé"}}"""
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates/m-1"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess(body.toByteArray(Charsets.UTF_8), MediaType.APPLICATION_JSON))
+
+        val result = client.getMandate("at-1", "m-1")
+
+        assertEquals(body, result.response.body)
+        assertEquals("approved", result.mandate.status)
+        assertEquals("FR7630006000011234567890189", result.mandate.iban)
+        assertEquals("2026-12-03T10:05:00Z", result.mandate.signatureDate)
+        assertNull(result.mandate.signUrl)
+    }
+
+    @Test
+    fun `list mandates - client filter, page and 100 per page, next page from meta`() {
+        val (client, server) = client()
+        val page1 = """{"direct_debit_mandates":[{"id":"m-1","status":"canceled"},{"id":"m-2","status":"pending_signature","sign_url":"https://pay.qonto.com/mandates/m-2"}],""" +
+            """"meta":{"current_page":1,"next_page":2,"prev_page":null,"total_pages":2,"total_count":3,"per_page":100}}"""
+        val page2 = """{"direct_debit_mandates":[{"id":"m-3","status":"approved"}],""" +
+            """"meta":{"current_page":2,"next_page":null,"prev_page":1,"total_pages":2,"total_count":3,"per_page":100}}"""
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates?client_id=cl-1&page=1&per_page=100"))
+            .andRespond(withSuccess(page1, MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates?client_id=cl-1&page=2&per_page=100"))
+            .andRespond(withSuccess(page2, MediaType.APPLICATION_JSON))
+
+        val first = client.listMandates("at-1", "cl-1", 1)
+        val second = client.listMandates("at-1", "cl-1", 2)
+
+        assertEquals(listOf("m-1", "m-2"), first.mandates.map { it.id })
+        assertEquals(2, first.nextPage)
+        assertEquals(page1, first.response.body)
+        assertEquals(listOf("m-3"), second.mandates.map { it.id })
+        assertNull(second.nextPage)
+    }
+
+    @Test
+    fun `cancel mandate - POST without body, 200 body returned as is`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates/m-1/cancel"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON))
+
+        val response = client.cancelMandate("at-1", "m-1")
+
+        assertEquals(200, response.httpStatus)
+        assertEquals("{}", response.body)
+    }
+
+    @Test
+    fun `cancel mandate - 422 mandate_not_cancelable refused with its code and raw body`() {
+        val (client, server) = client()
+        val error = """{"errors":[{"code":"mandate_not_cancelable","detail":"Mandate cannot be canceled"}]}"""
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates/m-1/cancel"))
+            .andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT).contentType(MediaType.APPLICATION_JSON).body(error))
+
+        val ex = assertThrows(QontoRequestRefusedException::class.java) { client.cancelMandate("at-1", "m-1") }
+
+        assertEquals(422, ex.status)
+        assertEquals("mandate_not_cancelable", ex.errorCode)
+        assertEquals(error, ex.responseBody)
+        assertFalse(ex.message!!.contains("Mandate cannot be canceled"), "the body never goes into the message")
+    }
+
+    @Test
+    fun `mandate call - 5xx keeps its body, unreadable 2xx keeps its body, 401 unauthorized`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates"))
+            .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).body("down"))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates"))
+            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""{"unexpected":true}"""))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates/m-1"))
+            .andRespond(withStatus(HttpStatus.UNAUTHORIZED))
+
+        val down = assertThrows(QontoUnavailableException::class.java) { client.createMandate("at-1", "cl-1") }
+        val unreadable = assertThrows(QontoUnavailableException::class.java) { client.createMandate("at-1", "cl-1") }
+        assertThrows(QontoUnauthorizedException::class.java) { client.getMandate("at-1", "m-1") }
+
+        assertEquals(503, down.status)
+        assertEquals("down", down.responseBody)
+        assertEquals(201, unreadable.status)
+        assertEquals("""{"unexpected":true}""", unreadable.responseBody)
     }
 }

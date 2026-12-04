@@ -79,6 +79,18 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
     PAYMENT_AMOUNT_MISMATCH("Montant payé différent du montant du don — don non confirmé", "ERROR"),
 
     /**
+     * A SEPA direct debit mandate call to Qonto (client, creation, re-read, cancellation) failed: the association cannot
+     * sign its mandate, or its state is not up to date, until Qonto answers again.
+     */
+    QONTO_MANDATE_FAILURE("Mandat de prélèvement : appel à Qonto en échec", "ERROR"),
+
+    /**
+     * Qonto re-read a SEPA direct debit mandate with a status it does not document: the mandate is closed as
+     * UNRECOGNISED and a new one is created at the next request (decision 27); a human reads the stored response.
+     */
+    QONTO_MANDATE_STATUS_UNRECOGNISED("Mandat de prélèvement : statut Qonto inconnu", "WARN"),
+
+    /**
      * A HelloAsso donation was confirmed (its payment carries the donation's amount), but its order does not match
      * that payment: another total, several lines, or a line that is not the donation. Observed never to happen with a
      * voluntary HelloAsso contribution (sandbox, 2026-11-10); raised so that a change on HelloAsso's side is seen.

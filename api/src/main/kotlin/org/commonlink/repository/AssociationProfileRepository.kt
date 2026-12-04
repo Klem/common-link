@@ -5,6 +5,10 @@ import org.commonlink.entity.VerificationStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.util.Optional
 import java.util.UUID
 
@@ -25,4 +29,16 @@ interface AssociationProfileRepository : JpaRepository<AssociationProfile, UUID>
     fun existsBySiren(siren: String): Boolean
     fun findByVerificationStatus(status: VerificationStatus, pageable: Pageable): Page<AssociationProfile>
     fun findByWidgetToken(widgetToken: String): Optional<AssociationProfile>
+
+    /**
+     * Sets the Qonto client id of profile [id] when it has none yet ([AssociationProfile.qontoClientId], V109). A bulk
+     * update touching that column only, so that it never overwrites a concurrent edit of the profile; the persistence
+     * context is cleared afterwards, so that no stale copy of the profile is flushed back over it.
+     *
+     * @return 1 when set, 0 when the profile already had a client id (or does not exist).
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE AssociationProfile p SET p.qontoClientId = :clientId WHERE p.id = :id AND p.qontoClientId IS NULL")
+    fun setQontoClientIdIfAbsent(@Param("id") id: UUID, @Param("clientId") clientId: String): Int
 }

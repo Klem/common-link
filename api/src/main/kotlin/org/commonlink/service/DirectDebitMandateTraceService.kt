@@ -17,6 +17,18 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
+ * The signer of a SEPA direct debit mandate as declared in the form, trimmed and checked
+ * ([DirectDebitMandateTraceService.normaliseSigner]).
+ *
+ * @param name Full name of the signer.
+ * @param role Role of the signer in the association.
+ */
+class SignerDeclaration(val name: String, val role: String) {
+    /** Never prints the name (personal data). */
+    override fun toString(): String = "SignerDeclaration(nameLength=${name.length}, roleLength=${role.length})"
+}
+
+/**
  * Writes the trace of a SEPA direct debit mandate signature request (S2 of the SEPA mandate sprint), before Qonto is
  * called: who asked, under which signer name and role, with the "Je suis habilité(e)…" box ticked, when and from which
  * IP. The row it writes ([DirectDebitMandateStatus.REQUESTED]) claims the association's single in-flight slot (partial
@@ -82,9 +94,9 @@ class DirectDebitMandateTraceService(
         authorised: Boolean,
         ip: String,
     ): DirectDebitMandate {
-        val name = signerName?.trim().orEmpty()
-        val role = signerRole?.trim().orEmpty()
-        validate(name, role, authorised)
+        val signer = normaliseSigner(signerName, signerRole, authorised)
+        val name = signer.name
+        val role = signer.role
 
         val profile = associationProfileRepository.findByUserId(userId)
             .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }
@@ -117,6 +129,20 @@ class DirectDebitMandateTraceService(
         }
         log.info("Direct debit mandate {} requested for association {}", saved.id, profile.id)
         return saved
+    }
+
+    /**
+     * The signer's name and role trimmed, once the signer rules pass in the order of the form (name, role, box); the
+     * first failing rule answers 422 with its code. Called before any call to Qonto (S3), and again by
+     * [recordSignatureRequest]. Makes no database access.
+     *
+     * @throws DirectDebitMandateInvalidException on a signer rule (422, `code` = the rule).
+     */
+    fun normaliseSigner(signerName: String?, signerRole: String?, authorised: Boolean): SignerDeclaration {
+        val name = signerName?.trim().orEmpty()
+        val role = signerRole?.trim().orEmpty()
+        validate(name, role, authorised)
+        return SignerDeclaration(name, role)
     }
 
     /** Applies the signer rules in the order of the form; the first failing one is thrown (422). */
