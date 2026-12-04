@@ -3,6 +3,7 @@ package org.commonlink.service
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.QontoMandateResponseKind
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
+import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
@@ -18,7 +19,8 @@ import java.util.UUID
  * ([QontoMandateResponseStore], `REQUIRES_NEW`), before any lock on the mandate.
  *
  * An error answer is kept too when Qonto sent a body (with its HTTP status), then the [QontoException] is rethrown.
- * A re-read with a status Qonto does not document raises a technical alert.
+ * A re-read with a status Qonto does not document raises a technical alert. A 404 on a re-read or a cancellation is
+ * no step of a mandate's life (decided 04/12): see [vanished].
  */
 @Service
 class DirectDebitMandateQontoSync(
@@ -35,6 +37,9 @@ class DirectDebitMandateQontoSync(
 
         /** Qonto's error code when a mandate cannot be canceled (decision 28). */
         const val NOT_CANCELABLE = "mandate_not_cancelable"
+
+        /** HTTP status of a mandate Qonto does not know. */
+        private const val NOT_FOUND = 404
     }
 
     /**
@@ -53,10 +58,16 @@ class DirectDebitMandateQontoSync(
      * Re-reads mandate [mandateId] (Qonto id [qontoMandateId]), keeps the answer (`READ`) and applies it.
      *
      * @return what Qonto says, and the resulting transition.
-     * @throws QontoException when Qonto refuses or does not answer.
+     * @throws DirectDebitMandateVanishedException when Qonto answers 404 (its body kept as `READ`), see [vanished].
+     * @throws QontoException when Qonto refuses otherwise or does not answer.
      */
     fun reRead(mandateId: UUID, qontoMandateId: String, accessToken: String): Pair<QontoMandate, DirectDebitMandateTransition> {
-        val result = recorded(mandateId, QontoMandateResponseKind.READ, { gateway.getMandate(accessToken, qontoMandateId) }) { it.response }
+        val result = try {
+            recorded(mandateId, QontoMandateResponseKind.READ, { gateway.getMandate(accessToken, qontoMandateId) }) { it.response }
+        } catch (ex: QontoRequestRefusedException) {
+            if (ex.status != NOT_FOUND) throw ex
+            throw vanished(mandateId, "re-read")
+        }
         return result.mandate to applyAndWatch(mandateId, result.mandate)
     }
 
@@ -66,12 +77,14 @@ class DirectDebitMandateQontoSync(
      *
      * @return the transition of the re-read.
      * @throws DirectDebitMandateNotCancelableException when Qonto answers `mandate_not_cancelable` (422).
+     * @throws DirectDebitMandateVanishedException when Qonto answers 404 (its body kept as `CANCEL`), see [vanished].
      * @throws QontoException when Qonto refuses otherwise or does not answer.
      */
     fun cancel(mandateId: UUID, qontoMandateId: String, accessToken: String): DirectDebitMandateTransition {
         try {
             recorded(mandateId, QontoMandateResponseKind.CANCEL, { gateway.cancelMandate(accessToken, qontoMandateId) }) { it }
         } catch (ex: QontoRequestRefusedException) {
+            if (ex.status == NOT_FOUND) throw vanished(mandateId, "cancellation")
             if (ex.errorCode != NOT_CANCELABLE) throw ex
             log.info("Qonto refused to cancel direct debit mandate {}: {}", mandateId, NOT_CANCELABLE)
             throw DirectDebitMandateNotCancelableException("Qonto cannot cancel this direct debit mandate now")
@@ -118,6 +131,24 @@ class DirectDebitMandateQontoSync(
             )
         }
         return transition
+    }
+
+    /**
+     * Qonto answered 404 on the [operation] of mandate [mandateId] (decided 04/12): a mandate awaiting its signature is
+     * closed ([DirectDebitMandateStateApplier.markVanished]), a signed one keeps its status; a technical alert is raised
+     * either way.
+     *
+     * @return the exception to throw, telling whether the mandate was closed.
+     */
+    private fun vanished(mandateId: UUID, operation: String): DirectDebitMandateVanishedException {
+        val transition = applier.markVanished(mandateId)
+        log.warn("Qonto answered 404 on the {} of direct debit mandate {} ({} -> {})", operation, mandateId, transition.from, transition.to)
+        technicalAlerts.ifAvailable?.reportForSubject(
+            TechnicalAlertKind.QONTO_MANDATE_FAILURE,
+            "direct debit mandate $mandateId",
+            "Qonto answered 404 on the $operation; status ${transition.from} -> ${transition.to}",
+        )
+        return DirectDebitMandateVanishedException(transition.changed, "Qonto does not know direct debit mandate $mandateId")
     }
 
     /**

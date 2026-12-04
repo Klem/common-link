@@ -70,6 +70,17 @@ class DirectDebitMandateConflictException(val code: DirectDebitMandateErrorCode,
 class DirectDebitMandateUpstreamException(message: String) :
     CodedAppException(DirectDebitMandateErrorCode.QONTO_UNAVAILABLE.name, message, HttpStatus.BAD_GATEWAY)
 
+/**
+ * Qonto answered 404 for a mandate we know (re-read or cancellation): not a step of a mandate's life (expired, declined
+ * and canceled mandates are still read with 200), but a demo run restarted, a connection to another Qonto organization,
+ * a sandbox reset or a wrong id (decided 04/12). HTTP 502 `QONTO_UNAVAILABLE` if it reaches an endpoint.
+ *
+ * @param closed True when the mandate was awaiting its signature and is now closed (`UNRECOGNISED`): the next request
+ *   creates a new mandate. False when it kept its status (a signed mandate is never closed on a 404).
+ */
+class DirectDebitMandateVanishedException(val closed: Boolean, message: String) :
+    CodedAppException(DirectDebitMandateErrorCode.QONTO_UNAVAILABLE.name, message, HttpStatus.BAD_GATEWAY)
+
 /** Qonto refused to cancel the mandate (HTTP 422, `code: MANDATE_NOT_CANCELABLE`, decision 28). */
 class DirectDebitMandateNotCancelableException(message: String) :
     CodedAppException(DirectDebitMandateErrorCode.MANDATE_NOT_CANCELABLE.name, message, HttpStatus.UNPROCESSABLE_CONTENT)

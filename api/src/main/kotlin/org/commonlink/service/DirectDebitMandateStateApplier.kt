@@ -157,6 +157,23 @@ class DirectDebitMandateStateApplier(
     fun closeIfStale(mandateId: UUID, requestedBefore: Instant): DirectDebitMandateTransition =
         closeRequested(mandateId) { it.requestedAt.isBefore(requestedBefore) }
 
+    /**
+     * Qonto answered 404 for mandate [mandateId]: closes it as [UNRECOGNISED] when it is [PENDING_SIGNATURE] (its link
+     * is dead, the next request creates a new mandate). Any other status is left as is: a signed mandate is never closed
+     * on a 404, whose cause is most likely technical (decided 04/12); a final one never moves.
+     */
+    @Transactional
+    fun markVanished(mandateId: UUID): DirectDebitMandateTransition {
+        val mandate = lock(mandateId)
+        val from = mandate.status
+        if (from != PENDING_SIGNATURE) return DirectDebitMandateTransition(mandateId, from, from)
+        mandate.status = UNRECOGNISED
+        mandate.updatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        mandateRepository.save(mandate)
+        log.info("Direct debit mandate {}: PENDING_SIGNATURE → UNRECOGNISED (unknown at Qonto)", mandateId)
+        return DirectDebitMandateTransition(mandateId, from, UNRECOGNISED)
+    }
+
     /** Moves a locked [REQUESTED] mandate to [CREATION_FAILED] when [condition] holds. */
     private fun closeRequested(mandateId: UUID, condition: (DirectDebitMandate) -> Boolean): DirectDebitMandateTransition {
         val mandate = lock(mandateId)

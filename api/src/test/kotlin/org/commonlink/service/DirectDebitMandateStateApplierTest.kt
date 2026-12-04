@@ -27,6 +27,7 @@ import org.junit.jupiter.api.assertThrows
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -202,5 +203,24 @@ class DirectDebitMandateStateApplierTest {
         assertEquals(REQUESTED, row.status)
         assertTrue(applier.closeIfStale(mandateId, row.requestedAt.plusSeconds(1)).changed)
         assertEquals(CREATION_FAILED, row.status)
+    }
+
+    @Test
+    fun `unknown at Qonto - a pending mandate is closed as UNRECOGNISED, any other status is kept`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-1")
+        every { repository.lockById(mandateId) } returns pending
+        val closed = applier.markVanished(mandateId)
+        assertEquals(PENDING_SIGNATURE, closed.from)
+        assertEquals(UNRECOGNISED, closed.to)
+        assertEquals(UNRECOGNISED, pending.status)
+        assertEquals(now.truncatedTo(ChronoUnit.MICROS), pending.updatedAt)
+
+        listOf(APPROVED, REQUESTED, CANCELED, UNRECOGNISED).forEach { status ->
+            val row = mandate(status, qontoMandateId = "q-1")
+            every { repository.lockById(mandateId) } returns row
+            assertFalse(applier.markVanished(mandateId).changed, "status $status")
+            assertEquals(status, row.status)
+        }
+        verify(exactly = 1) { repository.save(any()) }
     }
 }

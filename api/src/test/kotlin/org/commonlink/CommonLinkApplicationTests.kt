@@ -164,6 +164,7 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var helloAssoLinkAttemptStatsService: org.commonlink.service.HelloAssoLinkAttemptStatsService
     @MockkBean private lateinit var qontoConnectionService: org.commonlink.service.QontoConnectionService
     @MockkBean private lateinit var directDebitMandateSignatureService: org.commonlink.service.DirectDebitMandateSignatureService
+    @MockkBean private lateinit var directDebitMandateWebhookService: org.commonlink.service.DirectDebitMandateWebhookService
     @MockkBean private lateinit var objectMapper: ObjectMapper
 
     @Test

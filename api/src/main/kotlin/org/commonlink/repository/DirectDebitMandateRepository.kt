@@ -35,6 +35,22 @@ interface DirectDebitMandateRepository : Repository<DirectDebitMandate, UUID> {
     /** Whether a mandate of ours carries this Qonto mandate id (index `uq_direct_debit_mandates_qonto_mandate_id`). */
     fun existsByQontoMandateId(qontoMandateId: String): Boolean
 
+    /** Our mandate carrying this Qonto mandate id, if any (index `uq_direct_debit_mandates_qonto_mandate_id`). */
+    fun findByQontoMandateId(qontoMandateId: String): DirectDebitMandate?
+
+    /**
+     * Every mandate in flight (`REQUESTED` or `PENDING_SIGNATURE`), in no particular order: the mandate reconciler's
+     * sweep, every hour. No index on `status`, deliberately (exception to the backing-index rule, decided in S3
+     * lot B): the set is bounded by `uq_direct_debit_mandates_in_flight` to one row per association, whose partial
+     * predicate is the same condition; whether PostgreSQL scans that index or the table is left to the planner.
+     */
+    @Query(
+        "SELECT m FROM DirectDebitMandate m WHERE m.status IN (" +
+            "org.commonlink.entity.DirectDebitMandateStatus.REQUESTED, " +
+            "org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE)",
+    )
+    fun findInFlight(): List<DirectDebitMandate>
+
     /**
      * The association's mandate in one of [statuses], if any. Used with the in-flight statuses (`REQUESTED`,
      * `PENDING_SIGNATURE`), of which `uq_direct_debit_mandates_in_flight` allows one row at most.

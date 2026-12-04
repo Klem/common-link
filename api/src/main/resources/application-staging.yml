@@ -188,6 +188,7 @@ app:
     mock: ${QONTO_MOCK:false}
     connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
     read-timeout: ${QONTO_READ_TIMEOUT:15s}
+    mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
   mollie:
     api-key: ${MOLLIE_API_KEY}
     api-base-url: ${MOLLIE_API_BASE_URL:https://api.mollie.com}

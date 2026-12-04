@@ -1,0 +1,297 @@
+package org.commonlink.repository
+
+import org.commonlink.controller.QontoMockController
+import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateStatus
+import org.commonlink.entity.QontoConnection
+import org.commonlink.entity.QontoConnectionState
+import org.commonlink.exception.DirectDebitMandateNotCancelableException
+import org.commonlink.exception.DirectDebitMandateVanishedException
+import org.commonlink.service.DirectDebitMandateQontoSync
+import org.commonlink.service.DirectDebitMandateReconciler
+import org.commonlink.service.DirectDebitMandateService
+import org.commonlink.service.DirectDebitMandateStateApplier
+import org.commonlink.service.DirectDebitMandateWebhookService
+import org.commonlink.service.FakeQontoGateway
+import org.commonlink.service.QontoClientDraft
+import org.commonlink.service.QontoWebhookOutcome
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationContext
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.TestPropertySource
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * SEPA mandate sprint S3 lot B on a real PostgreSQL (real Flyway, `ddl-auto: validate`), in demo mode
+ * (`app.qonto.mock=true`: the fake gateway answers, no network): the whole demo journey (creation, demo signature,
+ * `accepted` webhook, asynchronous re-read), a signed webhook received twice, an unsigned one refused with nothing kept,
+ * a webhook about another mandate ignored, the 404 rule of 04/12 (pending closed, signed kept, 404 body kept as `READ`),
+ * a webhook body that is never believed, the cancellation, the reconciler (absent in demo mode: built by hand on the
+ * real beans), and the two new repository queries executed
+ * on real SQL.
+ */
+@TestPropertySource(properties = ["app.qonto.mock=true"])
+class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
+
+    @Autowired private lateinit var userRepository: UserRepository
+    @Autowired private lateinit var associationProfileRepository: AssociationProfileRepository
+    @Autowired private lateinit var mandateRepository: DirectDebitMandateRepository
+    @Autowired private lateinit var connectionRepository: QontoConnectionRepository
+    @Autowired private lateinit var fake: FakeQontoGateway
+    @Autowired private lateinit var sync: DirectDebitMandateQontoSync
+    @Autowired private lateinit var webhookService: DirectDebitMandateWebhookService
+    @Autowired private lateinit var mandateService: DirectDebitMandateService
+    @Autowired private lateinit var applier: DirectDebitMandateStateApplier
+    @Autowired private lateinit var context: ApplicationContext
+    @Autowired private lateinit var mockController: QontoMockController
+    @Autowired private lateinit var jdbc: JdbcTemplate
+
+    private val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+    private val secret = "webhook-secret-lot-b"
+
+    /** The reconciler is not a bean in demo mode: built on the real beans to sweep the real rows. */
+    private val reconciler by lazy {
+        DirectDebitMandateReconciler(mandateRepository, connectionRepository, mandateService, applier)
+    }
+
+    @AfterEach
+    fun cleanUp() {
+        jdbc.update("DELETE FROM qonto_mandate_responses")
+        jdbc.update("DELETE FROM direct_debit_mandates")
+        jdbc.update("DELETE FROM qonto_connections")
+        jdbc.update("DELETE FROM association_profiles WHERE identifier = 'S3B-TEST'")
+        jdbc.update("DELETE FROM users WHERE email LIKE 's3b-%@example.com'")
+    }
+
+    private fun connect(state: QontoConnectionState = QontoConnectionState.ACTIVE) {
+        connectionRepository.saveAndFlush(
+            QontoConnection(
+                accessToken = "access-1",
+                accessTokenExpiresAt = now.plusSeconds(3600),
+                refreshToken = "refresh-1",
+                grantedScopes = "webhook offline_access",
+                connectedBy = UUID.randomUUID(),
+                connectedAt = now,
+                webhookSecret = secret,
+                createdAt = now,
+                updatedAt = now,
+            ).also { it.state = state },
+        )
+    }
+
+    private fun associationId(): UUID {
+        val user = userRepository.save(TestFixtures.associationUser(email = "s3b-${UUID.randomUUID()}@example.com"))
+        return associationProfileRepository.save(TestFixtures.associationProfile(user, identifier = "S3B-TEST")).id!!
+    }
+
+    private fun row(
+        status: DirectDebitMandateStatus,
+        qontoMandateId: String? = null,
+        requestedAt: Instant = now,
+    ): DirectDebitMandate = mandateRepository.saveAndFlush(
+        DirectDebitMandate(
+            associationId = associationId(), status = status, qontoMandateId = qontoMandateId,
+            requestedBy = UUID.randomUUID(), requestedByEmail = "someone@example.com", signerName = "Marie Dupont",
+            signerRole = "Trésorière", signaturePlace = "Poitiers", authorised = true, requestedAt = requestedAt,
+            requestedIp = "203.0.113.7", createdAt = requestedAt, updatedAt = requestedAt,
+        ),
+    )
+
+    /** A mandate created at the fake gateway, awaiting its signature: our id and Qonto's. */
+    private fun pendingDemoMandate(): Pair<UUID, String> {
+        val mandateId = row(DirectDebitMandateStatus.REQUESTED).id!!
+        val clientId = fake.createClient("at", QontoClientDraft("Les Restos", "contact@asso.example", null)).id
+        val qontoId = sync.create(mandateId, clientId, "at").id
+        assertEquals(DirectDebitMandateStatus.PENDING_SIGNATURE, status(mandateId))
+        return mandateId to qontoId
+    }
+
+    private fun status(mandateId: UUID) = mandateRepository.findById(mandateId).get().status
+
+    private fun kinds(mandateId: UUID): List<String> = jdbc.queryForList(
+        "SELECT kind FROM qonto_mandate_responses WHERE mandate_id = ? ORDER BY received_at, id",
+        String::class.java, mandateId,
+    )
+
+    private fun count(mandateId: UUID, kind: String) = kinds(mandateId).count { it == kind }
+
+    /** Waits for the asynchronous re-read(s) to be done. */
+    private fun awaitUntil(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting for $what" }
+            Thread.sleep(50)
+        }
+    }
+
+    private fun webhookBody(qontoId: String, type: String = DirectDebitMandateWebhookService.MANDATE_TYPE) =
+        """{"id":"${UUID.randomUUID()}","type":"$type","created_at":"2026-12-04T10:55:00Z",""" +
+            """"data":{"event":"accepted","id":"$qontoId","status":"signed","mandate_signature_date":"2026-12-04T10:55:00Z"}}"""
+
+    private fun signatureOf(body: ByteArray, t: String = "1764845700"): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(), "HmacSHA256"))
+        mac.update("$t.".toByteArray())
+        return "t=$t,v1=" + mac.doFinal(body).joinToString("") { "%02x".format(it) }
+    }
+
+    @Test
+    fun `demo journey - signing page, accepted webhook, re-read - the mandate is signed with its IBAN`() {
+        connect()
+        val (mandateId, qontoId) = pendingDemoMandate()
+
+        val page = mockController.sign(qontoId)
+
+        assertEquals(200, page.statusCode.value())
+        awaitUntil("the re-read") { status(mandateId) == DirectDebitMandateStatus.APPROVED }
+        val signed = mandateRepository.findById(mandateId).get()
+        assertEquals(FakeQontoGateway.DEMO_IBAN, signed.iban)
+        assertNotNull(signed.signedAt)
+        awaitUntil("the READ answer") { count(mandateId, "READ") == 1 }
+        assertEquals(listOf("CREATE", "WEBHOOK", "READ"), kinds(mandateId))
+        assertEquals(404, mockController.sign(qontoId).statusCode.value(), "a signed demo mandate cannot be signed again")
+    }
+
+    @Test
+    fun `the same signed webhook received twice - both kept and re-read, the mandate signed once`() {
+        connect()
+        val (mandateId, qontoId) = pendingDemoMandate()
+        assertTrue(fake.sign(qontoId))
+        val body = webhookBody(qontoId).toByteArray()
+
+        assertEquals(QontoWebhookOutcome.MANDATE, webhookService.receive(body, signatureOf(body)))
+        awaitUntil("the first re-read") { count(mandateId, "READ") == 1 }
+        val signedAt = mandateRepository.findById(mandateId).get().signedAt
+        assertEquals(QontoWebhookOutcome.MANDATE, webhookService.receive(body, signatureOf(body)))
+        awaitUntil("the second re-read") { count(mandateId, "READ") == 2 }
+
+        assertEquals(2, count(mandateId, "WEBHOOK"))
+        val signed = mandateRepository.findById(mandateId).get()
+        assertEquals(DirectDebitMandateStatus.APPROVED, signed.status)
+        assertEquals(signedAt, signed.signedAt)
+        assertNull(signed.revokedAt)
+    }
+
+    @Test
+    fun `a signed webhook saying signed for a mandate Qonto still shows pending - the body changes nothing`() {
+        connect()
+        val (mandateId, qontoId) = pendingDemoMandate()
+        val body = webhookBody(qontoId).toByteArray()
+
+        assertEquals(QontoWebhookOutcome.MANDATE, webhookService.receive(body, signatureOf(body)))
+        awaitUntil("the re-read") { count(mandateId, "READ") == 1 }
+
+        assertEquals(DirectDebitMandateStatus.PENDING_SIGNATURE, status(mandateId))
+        assertNull(mandateRepository.findById(mandateId).get().signedAt)
+    }
+
+    @Test
+    fun `unsigned, badly signed or unconnected - rejected, nothing kept, nothing re-read`() {
+        val (mandateId, qontoId) = pendingDemoMandate()
+        val body = webhookBody(qontoId).toByteArray()
+        assertEquals(QontoWebhookOutcome.REJECTED, webhookService.receive(body, signatureOf(body)), "no connection, no secret")
+
+        connect()
+        assertEquals(QontoWebhookOutcome.REJECTED, webhookService.receive(body, null))
+        assertEquals(QontoWebhookOutcome.REJECTED, webhookService.receive(body, signatureOf("{}".toByteArray())))
+
+        Thread.sleep(300)
+        assertEquals(listOf("CREATE"), kinds(mandateId))
+        assertEquals(DirectDebitMandateStatus.PENDING_SIGNATURE, status(mandateId))
+    }
+
+    @Test
+    fun `a webhook about a mandate we do not know, or of another type - ignored, nothing kept`() {
+        connect()
+        val (mandateId, qontoId) = pendingDemoMandate()
+        val unknown = webhookBody("q-not-ours").toByteArray()
+        val otherType = webhookBody(qontoId, type = "v1/transactions").toByteArray()
+        val unreadable = "not json".toByteArray()
+
+        assertEquals(QontoWebhookOutcome.IGNORED, webhookService.receive(unknown, signatureOf(unknown)))
+        assertEquals(QontoWebhookOutcome.IGNORED, webhookService.receive(otherType, signatureOf(otherType)))
+        assertEquals(QontoWebhookOutcome.IGNORED, webhookService.receive(unreadable, signatureOf(unreadable)))
+
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM qonto_mandate_responses WHERE kind = 'WEBHOOK'", Int::class.java))
+        assertEquals(listOf("CREATE"), kinds(mandateId))
+    }
+
+    @Test
+    fun `404 at Qonto - a pending mandate is closed, a signed one kept, the 404 body kept as READ`() {
+        connect()
+        val pending = row(DirectDebitMandateStatus.PENDING_SIGNATURE, qontoMandateId = "q-gone-1").id!!
+        val signed = row(DirectDebitMandateStatus.APPROVED, qontoMandateId = "q-gone-2").id!!
+
+        assertTrue(assertThrows(DirectDebitMandateVanishedException::class.java) { mandateService.reRead(pending) }.closed)
+        assertFalse(assertThrows(DirectDebitMandateVanishedException::class.java) { mandateService.reRead(signed) }.closed)
+
+        assertEquals(DirectDebitMandateStatus.UNRECOGNISED, status(pending))
+        assertEquals(DirectDebitMandateStatus.APPROVED, status(signed))
+        listOf(pending, signed).forEach { id ->
+            assertEquals(
+                404,
+                jdbc.queryForObject("SELECT http_status FROM qonto_mandate_responses WHERE mandate_id = ? AND kind = 'READ'", Int::class.java, id),
+            )
+        }
+    }
+
+    @Test
+    fun `cancellation - a pending mandate becomes CANCELED, a second cancellation is refused as not cancelable`() {
+        connect()
+        val (mandateId, _) = pendingDemoMandate()
+
+        assertEquals(DirectDebitMandateStatus.CANCELED, mandateService.cancel(mandateId).to)
+        assertThrows(DirectDebitMandateNotCancelableException::class.java) { mandateService.cancel(mandateId) }
+
+        assertEquals(DirectDebitMandateStatus.CANCELED, status(mandateId))
+        assertEquals(listOf("CREATE", "CANCEL", "READ", "CANCEL"), kinds(mandateId))
+    }
+
+    @Test
+    fun `reconciler - a signature whose webhook was lost is seen, a stale request closed, a recent one kept`() {
+        connect()
+        val (signedLost, qontoId) = pendingDemoMandate()
+        assertTrue(fake.sign(qontoId))
+        val stale = row(DirectDebitMandateStatus.REQUESTED, requestedAt = now.minusSeconds(600)).id!!
+        val recent = row(DirectDebitMandateStatus.REQUESTED).id!!
+        val closed = row(DirectDebitMandateStatus.CANCELED).id!!
+
+        assertEquals(setOf(signedLost, stale, recent), mandateRepository.findInFlight().map { it.id }.toSet())
+        assertEquals(signedLost, mandateRepository.findByQontoMandateId(qontoId)?.id)
+        assertNull(mandateRepository.findByQontoMandateId("q-not-ours"))
+
+        reconciler.sweep()
+
+        assertEquals(DirectDebitMandateStatus.APPROVED, status(signedLost))
+        assertEquals(DirectDebitMandateStatus.CREATION_FAILED, status(stale))
+        assertEquals(DirectDebitMandateStatus.REQUESTED, status(recent))
+        assertEquals(DirectDebitMandateStatus.CANCELED, status(closed))
+    }
+
+    @Test
+    fun `reconciler - nothing happens while the Qonto connection is not active`() {
+        connect(QontoConnectionState.BROKEN)
+        val stale = row(DirectDebitMandateStatus.REQUESTED, requestedAt = now.minusSeconds(600)).id!!
+
+        reconciler.sweep()
+
+        assertEquals(DirectDebitMandateStatus.REQUESTED, status(stale))
+    }
+
+    @Test
+    fun `reconciler - no bean in demo mode, so nothing is scheduled`() {
+        assertTrue(context.getBeanNamesForType(DirectDebitMandateReconciler::class.java).isEmpty())
+    }
+}

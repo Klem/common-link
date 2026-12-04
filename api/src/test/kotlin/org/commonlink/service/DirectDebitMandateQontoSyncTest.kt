@@ -11,10 +11,13 @@ import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.DirectDebitMandateStatus.UNRECOGNISED
 import org.commonlink.entity.QontoMandateResponseKind
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
+import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.exception.QontoUnavailableException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -24,7 +27,8 @@ import java.util.UUID
 /**
  * [DirectDebitMandateQontoSync] on mocks: every Qonto answer is stored before it is applied (decision 7), an error
  * body is stored with its status before the exception goes on, `mandate_not_cancelable` becomes its own exception,
- * the client's mandates are read page by page within the limit, and an undocumented status raises an alert.
+ * the client's mandates are read page by page within the limit, an undocumented status raises an alert, and a 404
+ * follows the rule decided on 04/12 (pending mandate closed, signed one kept, alert either way).
  */
 class DirectDebitMandateQontoSyncTest {
 
@@ -127,9 +131,52 @@ class DirectDebitMandateQontoSyncTest {
     @Test
     fun `cancel refused for another reason - the Qonto exception goes on`() {
         every { gateway.cancelMandate("at", "q-1") } throws
-            QontoRequestRefusedException("POST /v2/sepa/direct_debit_mandates/{id}/cancel", 404, "not_found", "{nf}")
+            QontoRequestRefusedException("POST /v2/sepa/direct_debit_mandates/{id}/cancel", 403, "forbidden", "{forbidden}")
 
         assertThrows<QontoRequestRefusedException> { sync.cancel(mandateId, "q-1", "at") }
+        verify(exactly = 0) { gateway.getMandate(any(), any()) }
+        verify(exactly = 0) { applier.markVanished(any()) }
+    }
+
+    @Test
+    fun `re-read answering 404 on a pending mandate - body stored as READ, mandate closed, alert, closed exception`() {
+        every { gateway.getMandate("at", "q-1") } throws
+            QontoRequestRefusedException("GET /v2/sepa/direct_debit_mandates/{id}", 404, "not_found", "{nf}")
+        every { applier.markVanished(mandateId) } returns DirectDebitMandateTransition(mandateId, PENDING_SIGNATURE, UNRECOGNISED)
+
+        val ex = assertThrows<DirectDebitMandateVanishedException> { sync.reRead(mandateId, "q-1", "at") }
+
+        assertTrue(ex.closed)
+        verifyOrder {
+            store.record(mandateId, QontoMandateResponseKind.READ, 404, "{nf}")
+            applier.markVanished(mandateId)
+            alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "direct debit mandate $mandateId", any())
+        }
+        verify(exactly = 0) { applier.apply(any(), any()) }
+    }
+
+    @Test
+    fun `re-read answering 404 on a signed mandate - no state change, alert only`() {
+        every { gateway.getMandate("at", "q-1") } throws
+            QontoRequestRefusedException("GET /v2/sepa/direct_debit_mandates/{id}", 404, "not_found", "{nf}")
+        every { applier.markVanished(mandateId) } returns DirectDebitMandateTransition(mandateId, APPROVED, APPROVED)
+
+        val ex = assertThrows<DirectDebitMandateVanishedException> { sync.reRead(mandateId, "q-1", "at") }
+
+        assertFalse(ex.closed)
+        verify { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "direct debit mandate $mandateId", any()) }
+        verify(exactly = 0) { applier.apply(any(), any()) }
+    }
+
+    @Test
+    fun `cancel answering 404 - body stored as CANCEL, same rule as a re-read, no re-read`() {
+        every { gateway.cancelMandate("at", "q-1") } throws
+            QontoRequestRefusedException("POST /v2/sepa/direct_debit_mandates/{id}/cancel", 404, "not_found", "{nf}")
+        every { applier.markVanished(mandateId) } returns DirectDebitMandateTransition(mandateId, PENDING_SIGNATURE, UNRECOGNISED)
+
+        assertTrue(assertThrows<DirectDebitMandateVanishedException> { sync.cancel(mandateId, "q-1", "at") }.closed)
+
+        verify { store.record(mandateId, QontoMandateResponseKind.CANCEL, 404, "{nf}") }
         verify(exactly = 0) { gateway.getMandate(any(), any()) }
     }
 

@@ -488,6 +488,14 @@ tracked, non-terminal donations of that association; one transaction, rows locke
 donation confirmed without a tracking row.
 `functional` `compliance` `technical`
 
+### Mandate re-read
+Reading a SEPA direct debit mandate again at Qonto (`GET /v2/sepa/direct_debit_mandates/{id}`), its answer kept among the [[Qonto mandate responses]], then applied to CommonLink's row: the only way a mandate changes state after its creation. A Qonto webhook never changes a state itself: it only triggers a re-read, run after the webhook has been answered. States move forward only (a final state never moves, a signed mandate only ends), so a webhook received twice or a stale re-read changes nothing. A Qonto status not documented closes the mandate (UNRECOGNISED) with a technical alert. A 404 from Qonto is not a step of a mandate's life (expired, declined and canceled mandates are still read): a mandate awaiting its signature is closed (UNRECOGNISED) and the next request creates a new one; a signed mandate keeps its status; a technical alert is raised either way.
+`technical`
+
+### Mandate reconciler
+The scheduled job that re-reads at Qonto every SEPA direct debit mandate still awaiting its signature (every hour by default, `QONTO_MANDATE_RECONCILER_DELAY`), so that a signature is seen even when its webhook was lost (a re-read failing after the webhook was answered: Qonto never sends it again). It also closes a signature request stuck before reaching Qonto for more than 5 minutes, which would otherwise block the association's next request. It does nothing while CommonLink's [[Qonto OAuth connection]] is not active, and decides nothing itself: every change goes through a [[Mandate re-read]]. It never runs in [[Qonto demo mode]].
+`technical`
+
 ### Milestone (Palier)
 A funding threshold within a campaign that unlocks a specific deliverable. Each milestone has a title, emoji, description, target amount, status, and sort order. Status (`MilestoneStatus`) can be: `LOCKED` (not yet funded), `CURRENT` (actively being targeted), or `REACHED` (funded). Milestones connect financial goals to measurable, concrete impact (e.g., "€5,000 → heating equipment for 8 families"). Managed via `POST /PUT /DELETE /api/association/campaigns/{id}/milestones`.
 `functional` `business`
@@ -663,16 +671,20 @@ Optional supporting document attached by the association to a campaign payment: 
 The single OAuth 2.0 connection of CommonLink's own Qonto organization (Qonto is the bank that presents CommonLink's SEPA direct debits). A curator creates it once from the curator space ("Connecter Qonto", page `/admin/qonto`, role CURATOR only): the browser opens Qonto's authorization page, Qonto comes back to the public callback `/api/public/webhooks/qonto`, which exchanges the code for a token pair. The access token lasts 1 hour; the refresh token lasts 90 days and is single use (replaced on every refresh), so it is renewed at least weekly by a scheduled job. Tokens are stored encrypted (`qonto_connections`, one row at most). If Qonto rejects the refresh token, the connection becomes BROKEN and a curator must connect again. Required because Qonto exposes SEPA mandates and webhooks to OAuth only, not to an API key.
 `technical` `security`
 
+### Qonto client
+An association as a client of CommonLink in CommonLink's Qonto organization (`POST /v2/clients`: name, e-mail, SIREN when it has one, never the RNA identifier; locale `fr`), created once, the first time the association asks to sign its SEPA direct debit mandate, and kept on its profile (`association_profiles.qonto_client_id`, unique). A Qonto mandate always belongs to a Qonto client; before creating one, CommonLink reads the client's mandates at Qonto to take over a mandate awaiting its signature that it lost track of.
+`technical`
+
 ### Qonto webhook subscription
 The subscription that tells Qonto where to post its events (`callback_url` = `QONTO_WEBHOOK_URL`), created through the API right after a successful [[Qonto OAuth connection]]. Run 1 subscribes to `v1/sepa-direct-debit-mandates` only. CommonLink generates the signing secret itself and stores it encrypted before the creation call, because Qonto returns the secret only once. A subscription for the same URL whose secret CommonLink does not hold is deleted and replaced.
 `technical` `security`
 
 ### Qonto webhook signature
-The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto webhook: an HMAC-SHA256, in lowercase hex, of `<timestamp>.<raw body>` keyed with the [[Qonto webhook subscription]] secret. The verifier refuses a missing or wrong signature, and any webhook received while no secret is stored. The webhook receiver comes in a later step of the SEPA mandate sprint (S3): it will drop a rejected webhook, and a valid one will only trigger a re-read of the object at Qonto, never change CommonLink's state from its body.
+The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto webhook: an HMAC-SHA256, in lowercase hex, of `<timestamp>.<raw body>` keyed with the [[Qonto webhook subscription]] secret. The verifier refuses a missing or wrong signature, and any webhook received while no secret is stored. The receiver (`/api/public/webhooks/qonto/events`) answers 401 to a rejected webhook and reads nothing; a valid mandate webhook of one of CommonLink's mandates is kept as received among the [[Qonto mandate responses]], answered 200 at once (Qonto waits 1 second, then retries for several days), and only triggers a [[Mandate re-read]], never a state change from its body. A webhook of another type or about a mandate CommonLink does not know is ignored without being kept.
 `technical` `security`
 
 ### Qonto demo mode
-`QONTO_MOCK=true` (`app.qonto.mock`): the application never calls Qonto and simulates its answers (authorization, tokens, webhook subscription), so the Qonto journeys run locally and in tests without the sandbox. Forbidden under the `prod` profile (startup refused) and pinned to false in the production configuration.
+`QONTO_MOCK=true` (`app.qonto.mock`): the application never calls Qonto and simulates its answers (authorization, tokens, webhook subscription), so the Qonto journeys run locally and in tests without the sandbox. Clients and SEPA direct debit mandates are kept in memory for the run: a demo mandate's signing link opens a demo endpoint (`/api/public/dev/qonto/mandates/{id}/sign`) that signs it and delivers the `accepted` webhook through the same path as a real one; after a restart the demo mandates are unknown (404): a pending one is closed, with an alert, at the association's next request (the [[Mandate reconciler]] does not run in demo mode). Forbidden under the `prod` profile (startup refused) and pinned to false in the production configuration.
 `technical`
 
 ### Qonto mandate responses

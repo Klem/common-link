@@ -7,6 +7,7 @@ import org.commonlink.exception.DirectDebitMandateConflictException
 import org.commonlink.exception.DirectDebitMandateErrorCode
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
+import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.UserNotFoundException
@@ -168,7 +169,8 @@ class DirectDebitMandateSignatureService(
 
     /**
      * Decides on the association's mandate in flight before a new request: returns the link to reuse, or null when a
-     * new mandate is to be created (the one in flight is then closed).
+     * new mandate is to be created (the one in flight is then closed). A pending mandate Qonto no longer knows (404) was
+     * closed by the re-read, which raised the alert: a new mandate is created.
      */
     private fun reuseOrClose(
         inFlight: DirectDebitMandate,
@@ -216,6 +218,9 @@ class DirectDebitMandateSignatureService(
             }
         } catch (ex: QontoException) {
             throw upstream(associationId, ex)
+        } catch (ex: DirectDebitMandateVanishedException) {
+            if (ex.closed) return null
+            throw ex
         } catch (ex: DirectDebitMandateNotCancelableException) {
             alert(associationId, "previous mandate not cancelable")
             throw DirectDebitMandateUpstreamException("Qonto cannot cancel the previous mandate awaiting its signature")

@@ -311,6 +311,9 @@ app:
     mock: ${QONTO_MOCK:false}
     # The refresh token lives 90 days and is replaced on every refresh: renewed at least this often.
     token-refresh-interval: ${QONTO_TOKEN_REFRESH_INTERVAL:P7D}
+    # Mandate reconciler (DirectDebitMandateReconciler): interval between two re-reads of the mandates awaiting their
+    # signature, in case a webhook was lost. Never runs in demo mode (QONTO_MOCK=true).
+    mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
     # HTTP timeouts of every call to Qonto (QontoRestClientConfig): a hung call must fail, not hold a request open.
     connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
     read-timeout: ${QONTO_READ_TIMEOUT:15s}

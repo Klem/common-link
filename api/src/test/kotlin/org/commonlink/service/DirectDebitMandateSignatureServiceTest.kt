@@ -18,6 +18,7 @@ import org.commonlink.exception.ConflictException
 import org.commonlink.exception.DirectDebitMandateConflictException
 import org.commonlink.exception.DirectDebitMandateErrorCode
 import org.commonlink.exception.DirectDebitMandateInvalidException
+import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.QontoNotConfiguredException
@@ -388,6 +389,27 @@ class DirectDebitMandateSignatureServiceTest {
 
         assertEquals(pendingUrl, request().signUrl)
         verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+    }
+
+    @Test
+    fun `pending mandate unknown at Qonto (404) - closed by the re-read, a new mandate is created, no second alert`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } throws DirectDebitMandateVanishedException(true, "gone")
+
+        assertEquals(pendingUrl, request().signUrl)
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+        verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
+    }
+
+    @Test
+    fun `pending mandate unknown at Qonto but not closed meanwhile - 502, no new trace`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } throws DirectDebitMandateVanishedException(false, "gone")
+
+        assertThrows<DirectDebitMandateVanishedException> { request() }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
