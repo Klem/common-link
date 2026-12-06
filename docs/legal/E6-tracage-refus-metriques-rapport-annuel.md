@@ -188,8 +188,8 @@ publication, puis vérifie l'événement inscrit sur le journal de conformité.
 | Conditions non acceptées | `CAMPAIGN_REVIEW_REFUSED` | `CGU_NOT_ACCEPTED` | Vérifié |
 | Aucun mandat fiscal actif *(23 novembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `FISCAL_MANDATE_MISSING` | Vérifié |
 | Préalable du reçu fiscal manquant *(23 novembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `RECEIPT_PREREQUISITES_MISSING` | Vérifié |
-| Aucun mandat de prélèvement signé *(4 décembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `DIRECT_DEBIT_MANDATE_MISSING` | Vérifié |
-| Mandat de prélèvement caduc *(4 décembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `DIRECT_DEBIT_MANDATE_MISSING` | Vérifié |
+| Aucun mandat de prélèvement signé *(6 décembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `DIRECT_DEBIT_MANDATE_MISSING` | Vérifié |
+| Mandat de prélèvement caduc *(6 décembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `DIRECT_DEBIT_MANDATE_MISSING` | Vérifié |
 
 L'intégralité de la suite `CampaignServiceTest` (66 tests, dont les 56 préexistants) a été
 réexécutée après la correction, sans régression. Les suites `ComplianceAuditLogServiceLogicTest`
@@ -271,7 +271,7 @@ diffèrent de ceux annoncés ailleurs dans le dépôt.
 
 ---
 
-*Document établi le 27 août 2026, complété le 4 décembre 2026 (motif `DIRECT_DEBIT_MANDATE_MISSING`) et le 6 décembre
-2026 (libellé de ce motif dans le tableau de bord de conformité : « Aucun mandat de prélèvement SEPA en vigueur (jamais
+*Document établi le 27 août 2026, complété le 6 décembre 2026 (motif `DIRECT_DEBIT_MANDATE_MISSING`, non encore déployé, et
+libellé de ce motif dans le tableau de bord de conformité : « Aucun mandat de prélèvement SEPA en vigueur (jamais
 signé, révoqué ou caduc) »). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

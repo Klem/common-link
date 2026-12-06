@@ -116,16 +116,16 @@ part et d'autre — tolérance comprise, afin que l'interface ne déclare jamais
 que le serveur refuserait. **Le verrou de vérification du dossier d'identification est inchangé** :
 ces conditions s'ajoutent à lui et ne s'y substituent en rien.
 
-### 4.2 Complément du 4 décembre 2026 — mandat de prélèvement SEPA
+### 4.2 Complément du 6 décembre 2026 — mandat de prélèvement SEPA
 
-Depuis le 4 décembre 2026, deux règles liées au mandat de prélèvement SEPA, par lequel l'association
+Depuis le 6 décembre 2026 (non encore déployé), deux règles liées au mandat de prélèvement SEPA, par lequel l'association
 autorise le paiement des factures de CommonLink, s'ajoutent aux conditions d'ouverture et de maintien
 d'une collecte :
 
 | Condition | Règle appliquée |
 |---|---|
-| Mandat de prélèvement en vigueur à la publication | Chaque publication d'une campagne exige un mandat signé et non caduc (36 mois sans prélèvement). À défaut, la publication est refusée et le refus est journalisé (motif `DIRECT_DEBIT_MANDATE_MISSING`, voir `E6-tracage-refus-metriques-rapport-annuel.md`). |
-| Collecte suspendue après une révocation | Quand l'association révoque son mandat et qu'aucun nouveau mandat signé ne le remplace, les dons sont refusés avant tout paiement et le bouton de don est masqué. La collecte reprend dès qu'un nouveau mandat est signé. Un mandat caduc ne suspend jamais une collecte en cours. |
+| Mandat de prélèvement en vigueur à la publication | Chaque publication d'une campagne en brouillon exige un mandat signé et non caduc (36 mois sans prélèvement) ; la remise en ligne après une pause et une transition faite par l'administration n'y repassent pas (`mandat-prelevement-sepa.md`, point 8.1). À défaut, la publication est refusée et le refus est journalisé (motif `DIRECT_DEBIT_MANDATE_MISSING`, voir `E6-tracage-refus-metriques-rapport-annuel.md`). |
+| Collecte suspendue après une révocation | Quand l'association révoque son mandat et qu'aucun nouveau mandat signé ne le remplace, les dons sont refusés avant tout paiement et le formulaire de don est désactivé (grisé), avec le message générique d'indisponibilité. La collecte reprend dès qu'un nouveau mandat est signé. Un mandat caduc ne suspend jamais une collecte en cours. |
 
 Ces règles ne relèvent pas du dispositif LCB-FT ; elles sont mentionnées ici parce que la présente
 fiche énumère les conditions d'une collecte. Elles sont appliquées par le serveur. Depuis le 6 décembre
@@ -236,5 +236,5 @@ redondance qui avait produit la faille.
 
 ---
 
-*Document établi le 5 août 2026, complété le 21 août 2026 (point 4.1 — deux conditions d'ouverture supplémentaires, hors dispositif LCB-FT) le 4 décembre 2026 (point 4.2 — mandat de prélèvement SEPA, hors dispositif LCB-FT) et le 6 décembre 2026 (point 4.2 — l'interface de l'association annonce ces règles). Une fiche de même nature sera produite pour chaque contrôle du
+*Document établi le 5 août 2026, complété le 21 août 2026 (point 4.1 — deux conditions d'ouverture supplémentaires, hors dispositif LCB-FT) et le 6 décembre 2026 (point 4.2 — mandat de prélèvement SEPA, hors dispositif LCB-FT : les deux règles, leur périmètre — publication d'une campagne en brouillon — et l'interface de l'association qui les annonce). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

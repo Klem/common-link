@@ -265,7 +265,7 @@ The provider-neutral input and output of a donation payment. The **Checkout Requ
 ## D
 
 ### Direct debit mandate signature request
-The trace CommonLink writes when an association asks to sign its SEPA direct debit mandate (the mandate under which CommonLink's invoices are debited from the association's account through Qonto; not the fiscal mandate). It is written before Qonto is called, so it exists before Qonto's signing page opens: the requesting user and their e-mail at that time, the signer's full name and role as declared, the place of signature as declared (Qonto's signing page does not ask for it; null on rows requested before V110), the "Je suis habilité(e)…" box (always ticked, the request is refused otherwise), the time and the client IP (`direct_debit_mandates`, status REQUESTED). The row also claims the association's single in-flight slot: a second request while one is requested or awaiting signature is refused (409 `SIGNATURE_ALREADY_IN_PROGRESS`). The trace is never modified nor deleted; what Qonto returns (mandate id, RUM, IBAN, signature date) is filled in afterwards. The signer's name and role are also kept on the association profile to pre-fill the next request.
+The trace CommonLink writes when an association asks to sign its SEPA direct debit mandate (the mandate under which CommonLink's invoices are debited from the association's account through Qonto; not the fiscal mandate). It is written before Qonto is called, so it exists before Qonto's signing page opens: the requesting user and their e-mail at that time, the signer's full name and role as declared, the place of signature as declared (Qonto's signing page does not ask for it; null on rows requested before V110), the "Je suis habilité(e)…" box (always ticked, the request is refused otherwise), the time and the client IP (`direct_debit_mandates`, status REQUESTED). The row also claims the association's single in-flight slot: a second request while the previous one is still being created at Qonto (less than 5 minutes) is refused (409 `SIGNATURE_ALREADY_IN_PROGRESS`); while a mandate awaits its signature, it is re-read at Qonto first and its link is given again for the same account, name, role and place, otherwise it is canceled at Qonto and replaced by a new mandate with a new trace. The trace is never modified nor deleted; what Qonto returns (mandate id, RUM, IBAN, signature date) is filled in afterwards. The signer's name and role are also kept on the association profile to pre-fill the next request.
 `functional` `compliance`
 
 ### Disbursement (Paiement sortant)
@@ -680,7 +680,7 @@ The subscription that tells Qonto where to post its events (`callback_url` = `QO
 `technical` `security`
 
 ### Qonto webhook signature
-The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto webhook: an HMAC-SHA256, in lowercase hex, of `<timestamp>.<raw body>` keyed with the [[Qonto webhook subscription]] secret. The verifier refuses a missing or wrong signature, and any webhook received while no secret is stored. The receiver (`/api/public/webhooks/qonto/events`) answers 401 to a rejected webhook and reads nothing; a valid mandate webhook of one of CommonLink's mandates is kept as received among the [[Qonto mandate responses]], answered 200 at once (Qonto waits 1 second, then retries for several days), and only triggers a [[Mandate re-read]], never a state change from its body. A webhook of another type or about a mandate CommonLink does not know is ignored without being kept.
+The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto webhook: an HMAC-SHA256, in lowercase hex, of `<timestamp>.<raw body>` keyed with the [[Qonto webhook subscription]] secret. The verifier refuses a missing or wrong signature, and any webhook received while no secret is stored. The timestamp is not compared with the clock: there is no replay window (a replayed genuine webhook only triggers one more re-read). The receiver (`/api/public/webhooks/qonto/events`) answers 401 to a rejected webhook and reads nothing; a valid mandate webhook of one of CommonLink's mandates is kept as received among the [[Qonto mandate responses]], answered 200 at once (Qonto waits 1 second, then retries for several days), and only triggers a [[Mandate re-read]], never a state change from its body. A webhook of another type or about a mandate CommonLink does not know is ignored without being kept.
 `technical` `security`
 
 ### Qonto demo mode
@@ -688,7 +688,7 @@ The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto w
 `technical`
 
 ### Direct debit mandate lapse
-A signed SEPA direct debit mandate lapses after 36 months without a debit, counted from the last debit presented under it (even rejected or refunded: `last_debit_presented_at`, filled by the billing run), else from its signature date; dates read in Paris time. Computed, never stored: the mandate stays `APPROVED`, nothing is sent to Qonto. A lapsed mandate blocks the next campaign publication (refusal `DIRECT_DEBIT_MANDATE_MISSING`), never a collection in progress; it is replaced through a [[Direct debit mandate replacement]]. See `DirectDebitMandateStandingService`.
+A signed SEPA direct debit mandate lapses after 36 months without a debit, counted from the last debit presented under it (even rejected or refunded: `last_debit_presented_at`, filled by the billing run), else from its signature date; the last debit date is read in Paris time, the signature date in UTC. Computed, never stored: the mandate stays `APPROVED`, nothing is sent to Qonto. A lapsed mandate blocks the next campaign publication (refusal `DIRECT_DEBIT_MANDATE_MISSING`), never a collection in progress; it is replaced through a [[Direct debit mandate replacement]]. See `DirectDebitMandateStandingService`.
 `functional` `compliance`
 
 ### Direct debit mandate replacement
@@ -701,6 +701,7 @@ The association's withdrawal of its SEPA direct debit mandate (`POST /api/associ
 
 ### Direct debit mandate signature resume
 "Reprendre la signature" in the "Mandat de prélèvement" tab (`POST /api/association/direct-debit-mandate/signature/resume`, no body): reopens Qonto's signing page of the mandate awaiting its signature, after the association closed it or came back later. It never creates a mandate nor a [[Direct debit mandate signature request]]: the pending mandate is re-read at Qonto first, and its link is given only while Qonto still offers it. Otherwise the answer is 409: `MANDATE_ALREADY_ACTIVE` (signed meanwhile), `SIGNATURE_ALREADY_IN_PROGRESS` (request still reaching Qonto), or `SIGNATURE_LINK_EXPIRED` (no mandate awaiting its signature, a request stuck before reaching Qonto for more than 5 minutes, or a mandate Qonto reports expired, declined, canceled or no longer knows: the pending mandate is closed by its re-read); on the last one the tab reopens the signer form, pre-filled, for a new request.
+`functional` `technical`
 
 ### Direct debit mandate document
 The PDF CommonLink produces for a signed SEPA direct debit mandate (`direct_debit_mandate_documents`), and the copy e-mail that carries it. It is CommonLink's own document, not the text signed on Qonto's page: built from the signature request trace (signer, role, place, "Je suis habilité(e)…" box, request time) and from what Qonto returns (RUM, signature date, `client_id`, IBAN shown masked: first and last 4 characters), with the creditor's name, address and ICS (`app.sepa-creditor`) and the trade register in the footer. Produced once, in the same transaction that records the signature, never regenerated nor deleted; the download serves the stored bytes of the mandate the tab shows: the active one, or, while collection is suspended after a [[Direct debit mandate revocation]], the last one signed. The copy e-mail goes once, after that transaction, to the signer's account e-mail and to the association's contact e-mail if different; a failed send is not retried (technical alert), the PDF stays downloadable.
@@ -770,6 +771,10 @@ A user's type on the platform. Set at registration and determines the dashboard 
 ---
 
 ## S
+
+### SEPA direct debit mandate
+The authorisation an association gives CommonLink to debit its bank account for CommonLink's invoices, under the SEPA Core scheme (the only one Qonto offers: the association can have a debit refunded by its bank within 8 weeks without reason, and dispute an unauthorised one within 13 months). Recurrent, identified by its [[Unique Mandate Reference (RUM)]] and CommonLink's [[SEPA Creditor Identifier (ICS)]]. Signed on Qonto's page from the "Mandat de prélèvement" settings tab, after a [[Direct debit mandate signature request]]; one signed mandate at most per association (`direct_debit_mandates`). Required for every publication of a draft campaign (refusal `DIRECT_DEBIT_MANDATE_MISSING`; resuming a paused campaign and an admin transition do not check it); see [[Direct debit mandate lapse]], [[Direct debit mandate replacement]], [[Direct debit mandate revocation]]. Not the fiscal mandate ("Mandat fiscal"), which lets CommonLink issue tax receipts on the association's behalf. Billing and the debits themselves are not implemented yet (run 2).
+`functional` `compliance`
 
 ### SEPA Creditor Identifier (ICS)
 The identifier of a creditor in the SEPA direct debit scheme (Identifiant Créancier SEPA). CommonLink's is `FR77ZZZ8B4614`, obtained through Qonto, which presents CommonLink's direct debits. With the RUM it identifies a mandate uniquely; it stays with the creditor even when the bank changes. Configured in `app.sepa-creditor.ics` and printed on every [[Direct debit mandate document]].
@@ -863,6 +868,10 @@ A UX safety pattern used throughout the campaign editor (budget lines, milestone
 ---
 
 ## U
+
+### Unique Mandate Reference (RUM)
+The reference of a SEPA direct debit mandate (Référence Unique de Mandat), assigned by Qonto when the mandate is created and returned by its API (`unique_mandate_reference`, unique, 35 characters at most). With the creditor's [[SEPA Creditor Identifier (ICS)]] it identifies the mandate; every debit carries it. A new mandate (account change, lapse, signature after a revocation) gets a new RUM. Shown in the "Mandat de prélèvement" tab and printed on the [[Direct debit mandate document]].
+`functional` `compliance`
 
 ### USDC
 A stablecoin (digital currency pegged 1:1 to the US Dollar) used on the Polygon network for crypto wallet donations. Donors who choose the wallet payment method transact in USDC on Polygon.
