@@ -32,8 +32,8 @@ import java.util.UUID
 
 /**
  * [DirectDebitMandateDocumentService] on mocks: the PDF stored once, before the commit of the approval; the copy sent
- * after it, asynchronously, a failure only logged and alerted; the active mandate's stored PDF served, 404
- * `NO_ACTIVE_MANDATE` otherwise. The whole path on PostgreSQL: `DirectDebitMandateWebhookPostgresTest`.
+ * after it, asynchronously, a failure only logged and alerted; the stored PDF of the mandate the tab shows served (the
+ * signed one, else the revoked one suspending the collection), 404 `NO_ACTIVE_MANDATE` otherwise. The whole path on PostgreSQL: `DirectDebitMandateWebhookPostgresTest`.
  */
 class DirectDebitMandateDocumentServiceTest {
 
@@ -44,7 +44,10 @@ class DirectDebitMandateDocumentServiceTest {
     private val copySender = mockk<DirectDebitMandateCopySender>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
     private val alertProvider = mockk<ObjectProvider<TechnicalAlertService>> { every { ifAvailable } returns alerts }
-    private val service = DirectDebitMandateDocumentService(mandates, documents, profiles, pdfService, copySender, alertProvider)
+    private val standingService = mockk<DirectDebitMandateStandingService>()
+    private val service = DirectDebitMandateDocumentService(
+        mandates, documents, profiles, pdfService, copySender, alertProvider, standingService,
+    )
 
     private val now = Instant.parse("2026-12-04T10:00:00.123456789Z")
     private val mandateId = UUID.randomUUID()
@@ -121,13 +124,17 @@ class DirectDebitMandateDocumentServiceTest {
         verify { alerts.reportForSubject(TechnicalAlertKind.DIRECT_DEBIT_MANDATE_COPY_NOT_SENT, "direct debit mandate $mandateId", any()) }
     }
 
+    /** The association stands with [active] signed, or with [revoked] suspending the collection. */
+    private fun standing(active: DirectDebitMandate? = null, revoked: DirectDebitMandate? = null) =
+        DirectDebitMandateStanding(active, null, null, false, revoked != null, revoked)
+
     @Test
-    fun `activePdf - the stored PDF of the signed mandate, named after its RUM`() {
+    fun `currentPdf - the stored PDF of the signed mandate, named after its RUM`() {
         every { profiles.findByUserId(userId) } returns Optional.of(profile)
-        every { mandates.findFirstByAssociationIdAndStatusIn(profile.id!!, listOf(DirectDebitMandateStatus.APPROVED)) } returns mandate
+        every { standingService.standing(associationId) } returns standing(active = mandate)
         every { documents.findByMandateId(mandateId) } returns DirectDebitMandateDocument(mandateId = mandateId, pdfBytes = pdf, generatedAt = now)
 
-        val download = service.activePdf(userId)
+        val download = service.currentPdf(userId)
 
         assertEquals("mandat-prelevement-RUM-1.pdf", download.fileName)
         assertArrayEquals(pdf, download.pdfBytes)
@@ -135,18 +142,27 @@ class DirectDebitMandateDocumentServiceTest {
     }
 
     @Test
-    fun `activePdf - no signed mandate or no document is 404 NO_ACTIVE_MANDATE, no profile a plain 404`() {
+    fun `currentPdf - the stored PDF of the revoked mandate while it suspends the collection`() {
         every { profiles.findByUserId(userId) } returns Optional.of(profile)
-        every { mandates.findFirstByAssociationIdAndStatusIn(profile.id!!, listOf(DirectDebitMandateStatus.APPROVED)) } returns null
-        val none = assertThrows<DirectDebitMandateNotFoundException> { service.activePdf(userId) }
+        every { standingService.standing(associationId) } returns standing(revoked = mandate)
+        every { documents.findByMandateId(mandateId) } returns DirectDebitMandateDocument(mandateId = mandateId, pdfBytes = pdf, generatedAt = now)
+
+        assertArrayEquals(pdf, service.currentPdf(userId).pdfBytes)
+    }
+
+    @Test
+    fun `currentPdf - no mandate shown or no document is 404 NO_ACTIVE_MANDATE, no profile a plain 404`() {
+        every { profiles.findByUserId(userId) } returns Optional.of(profile)
+        every { standingService.standing(associationId) } returns standing()
+        val none = assertThrows<DirectDebitMandateNotFoundException> { service.currentPdf(userId) }
         assertEquals("NO_ACTIVE_MANDATE", none.errorCode)
         assertEquals(HttpStatus.NOT_FOUND, none.httpStatus)
 
-        every { mandates.findFirstByAssociationIdAndStatusIn(profile.id!!, listOf(DirectDebitMandateStatus.APPROVED)) } returns mandate
+        every { standingService.standing(associationId) } returns standing(active = mandate)
         every { documents.findByMandateId(mandateId) } returns null
-        assertThrows<DirectDebitMandateNotFoundException> { service.activePdf(userId) }
+        assertThrows<DirectDebitMandateNotFoundException> { service.currentPdf(userId) }
 
         every { profiles.findByUserId(userId) } returns Optional.empty()
-        assertThrows<NotFoundException> { service.activePdf(userId) }
+        assertThrows<NotFoundException> { service.currentPdf(userId) }
     }
 }

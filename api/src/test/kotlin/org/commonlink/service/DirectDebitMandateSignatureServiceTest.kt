@@ -23,6 +23,7 @@ import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.repository.QontoConnectionRepository
@@ -45,7 +46,7 @@ import java.util.UUID
  * [DirectDebitMandateSignatureService] on mocks: the order of the checks (nothing reaches Qonto before them), the
  * client created once with the agreed fields, the take-over of an orphan Qonto mandate, the reuse of a pending link
  * for the same signer only (arbitrage 1 of 03/12), the stale request, and every Qonto failure closing the request
- * with a 502 and an alert. The locks, constraints and the stored client id are covered on PostgreSQL by
+ * with a 502 and an alert; the resumed signature, which only reopens a pending link (S6.2). The locks, constraints and the stored client id are covered on PostgreSQL by
  * `DirectDebitMandateSyncPostgresTest`.
  */
 class DirectDebitMandateSignatureServiceTest {
@@ -483,5 +484,105 @@ class DirectDebitMandateSignatureServiceTest {
 
         assertThrows<QontoNotConfiguredException> { request() }
         verify { applier.markCreationFailed(newMandateId) }
+    }
+
+    // ── Resume ("Reprendre la signature", S6.2) ─────────────────────────────────────────────────────────────────
+
+    private fun resume(userId: UUID = this.userId) = service.resumeSignature(userId)
+
+    @Test
+    fun `resume - the pending link re-read at Qonto is reopened, for any user of the association, nothing written`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } returns
+            (qonto("q-old", "pending_signature", "https://pay.qonto.com/mandates/q-old") to transition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE))
+
+        assertEquals("https://pay.qonto.com/mandates/q-old", resume(otherUserId).signUrl)
+
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+        verify(exactly = 0) { sync.create(any(), any(), any()) }
+        verify(exactly = 0) { onboardingGate.requireBankReady(any()) }
+    }
+
+    @Test
+    fun `resume - nothing awaiting its signature is 409 SIGNATURE_LINK_EXPIRED, nothing sent to Qonto`() {
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED, conflictCode { resume() })
+
+        verify(exactly = 0) { tokenManager.getValidAccessToken() }
+    }
+
+    @Test
+    fun `resume - expired, declined, canceled or without a link at Qonto is 409 SIGNATURE_LINK_EXPIRED, never a new mandate`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        listOf(
+            qonto("q-old", "expired") to EXPIRED,
+            qonto("q-old", "canceled") to CANCELED,
+            qonto("q-old", "pending_signature") to PENDING_SIGNATURE,
+        ).forEach { (answer, to) ->
+            every { sync.reRead(pending.id!!, "q-old", "at") } returns (answer to transition(pending.id!!, PENDING_SIGNATURE, to))
+
+            assertEquals(DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED, conflictCode { resume() })
+        }
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+        verify(exactly = 0) { sync.create(any(), any(), any()) }
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `resume - signed meanwhile is 409 MANDATE_ALREADY_ACTIVE`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } returns
+            (qonto("q-old", "approved") to transition(pending.id!!, PENDING_SIGNATURE, APPROVED))
+
+        assertEquals(DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE, conflictCode { resume() })
+    }
+
+    @Test
+    fun `resume - a request still being created at Qonto is 409 SIGNATURE_ALREADY_IN_PROGRESS, a stale one closed and expired`() {
+        val recent = mandate(REQUESTED)
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns recent
+        val cutoff = slot<Instant>()
+        every { applier.closeIfStale(recent.id!!, capture(cutoff)) } returns transition(recent.id!!, REQUESTED, REQUESTED)
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS, conflictCode { resume() })
+        assertEquals(now.minus(Duration.ofMinutes(5)), cutoff.captured)
+
+        every { applier.closeIfStale(recent.id!!, any()) } returns transition(recent.id!!, REQUESTED, CREATION_FAILED)
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED, conflictCode { resume() })
+        verify(exactly = 0) { sync.reRead(any(), any(), any()) }
+    }
+
+    @Test
+    fun `resume - unknown at Qonto and closed by the re-read is expired, not closed meanwhile is rethrown`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } throws DirectDebitMandateVanishedException(true, "gone")
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED, conflictCode { resume() })
+
+        every { sync.reRead(pending.id!!, "q-old", "at") } throws DirectDebitMandateVanishedException(false, "gone")
+        assertThrows<DirectDebitMandateVanishedException> { resume() }
+    }
+
+    @Test
+    fun `resume - Qonto failing is 502 with an alert, Qonto not connected is 503 before any read`() {
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-old")
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns pending
+        every { sync.reRead(pending.id!!, "q-old", "at") } throws
+            QontoUnavailableException("GET /v2/sepa/direct_debit_mandates/{id}", 503)
+        assertThrows<DirectDebitMandateUpstreamException> { resume() }
+        verify { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "association $associationId", any()) }
+
+        every { connectionRepository.findSingle() } returns null
+        assertThrows<QontoNotConfiguredException> { resume() }
+    }
+
+    @Test
+    fun `resume - no association profile is a 404`() {
+        val stranger = UUID.randomUUID()
+        every { profileRepository.findByUserId(stranger) } returns Optional.empty()
+
+        assertThrows<UserNotFoundException> { resume(stranger) }
     }
 }

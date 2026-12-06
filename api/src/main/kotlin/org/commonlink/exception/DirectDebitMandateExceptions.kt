@@ -47,11 +47,18 @@ enum class DirectDebitMandateErrorCode {
     MANDATE_NOT_CANCELABLE,
 
     /**
-     * The association has no signed (`APPROVED`) mandate: no PDF to serve (404, also when its signed mandate has no
-     * stored PDF, not expected), nothing to replace (409), nothing to revoke (409, nor any mandate awaiting its
-     * signature).
+     * The association has no signed (`APPROVED`) mandate: no PDF to serve (404, nor a revoked mandate suspending the
+     * collection; also when the mandate has no stored PDF, not expected), nothing to replace (409), nothing to revoke
+     * (409, nor any mandate awaiting its signature).
      */
     NO_ACTIVE_MANDATE,
+
+    /**
+     * "Reprendre la signature" (S6.2): no signing link to reopen (409), because no mandate awaits its signature, or Qonto
+     * no longer offers its link (expired, declined, canceled). The front opens the signer form again: a new mandate
+     * needs the "Je suis habilité(e)…" box ticked again.
+     */
+    SIGNATURE_LINK_EXPIRED,
 }
 
 /**
@@ -66,14 +73,15 @@ class DirectDebitMandateInvalidException(val code: DirectDebitMandateErrorCode, 
  * - `SIGNATURE_ALREADY_IN_PROGRESS`: another request of the association is in flight, requested and not yet created
  *   at Qonto;
  * - `MANDATE_ALREADY_ACTIVE`: a signature request while the association already has a signed mandate;
- * - `NO_ACTIVE_MANDATE`: a replacement request without a signed mandate, or a revocation with nothing to revoke.
+ * - `NO_ACTIVE_MANDATE`: a replacement request without a signed mandate, or a revocation with nothing to revoke;
+ * - `SIGNATURE_LINK_EXPIRED`: a resumed signature with no link to reopen.
  */
 class DirectDebitMandateConflictException(val code: DirectDebitMandateErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.CONFLICT)
 
 /**
- * No mandate PDF to download (HTTP 404, `code: NO_ACTIVE_MANDATE`): the association has no signed mandate, or its
- * signed mandate has no stored PDF. Its message names no association.
+ * No mandate PDF to download (HTTP 404, `code: NO_ACTIVE_MANDATE`): the association has no signed mandate nor a revoked
+ * one suspending the collection, or that mandate has no stored PDF. Its message names no association.
  */
 class DirectDebitMandateNotFoundException(message: String) :
     CodedAppException(DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE.name, message, HttpStatus.NOT_FOUND)

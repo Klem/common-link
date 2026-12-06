@@ -2,7 +2,6 @@ package org.commonlink.service
 
 import org.commonlink.dto.DirectDebitMandatePdfDownload
 import org.commonlink.entity.DirectDebitMandateDocument
-import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.event.DirectDebitMandateApprovedEvent
 import org.commonlink.exception.DirectDebitMandateNotFoundException
 import org.commonlink.exception.NotFoundException
@@ -29,7 +28,7 @@ import java.util.UUID
  * - [sendCopy], **after the commit**, asynchronously: the copy e-mail ([DirectDebitMandateCopySender]). A failed send is
  *   not retried (decided 04/12): logged without its message, with a technical alert; the PDF stays downloadable.
  *
- * Also serves the PDF of the association's active mandate ([activePdf]), from the database only: never regenerated.
+ * Also serves the PDF of the mandate the tab shows ([currentPdf]), from the database only: never regenerated.
  */
 @Service
 class DirectDebitMandateDocumentService(
@@ -39,6 +38,7 @@ class DirectDebitMandateDocumentService(
     private val pdfService: DirectDebitMandatePdfService,
     private val copySender: DirectDebitMandateCopySender,
     private val alerts: ObjectProvider<TechnicalAlertService>,
+    private val standingService: DirectDebitMandateStandingService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -83,19 +83,21 @@ class DirectDebitMandateDocumentService(
     }
 
     /**
-     * The stored PDF of the active (`APPROVED`) mandate of the association of user [userId]. Reads the database only.
+     * The stored PDF of the mandate the tab shows ([DirectDebitMandateStanding.shown]) for the association of user
+     * [userId]: the signed (`APPROVED`) mandate, else the revoked one while it suspends the collection (SEPA mandate
+     * sprint S6.2). Reads the database only.
      *
      * @throws NotFoundException when the user has no association profile.
-     * @throws DirectDebitMandateNotFoundException when the association has no signed mandate, or its signed mandate no
-     *   stored PDF (404 `NO_ACTIVE_MANDATE`).
+     * @throws DirectDebitMandateNotFoundException when the association has no such mandate, or it has no stored PDF
+     *   (404 `NO_ACTIVE_MANDATE`).
      */
     @Transactional(readOnly = true)
-    fun activePdf(userId: UUID): DirectDebitMandatePdfDownload {
+    fun currentPdf(userId: UUID): DirectDebitMandatePdfDownload {
         val profile = profileRepository.findByUserId(userId).orElseThrow { NotFoundException("Association profile not found") }
-        val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(profile.id!!, listOf(DirectDebitMandateStatus.APPROVED))
+        val mandate = standingService.standing(profile.id!!).shown
             ?: throw DirectDebitMandateNotFoundException("No signed direct debit mandate")
         val document = documentRepository.findByMandateId(mandate.id!!)
-            ?: throw DirectDebitMandateNotFoundException("No PDF for the signed direct debit mandate")
+            ?: throw DirectDebitMandateNotFoundException("No PDF for the direct debit mandate")
         return DirectDebitMandatePdfDownload(DirectDebitMandateCopySender.fileName(mandate.uniqueMandateReference), document.pdfBytes)
     }
 }

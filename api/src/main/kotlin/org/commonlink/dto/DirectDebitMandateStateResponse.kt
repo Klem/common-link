@@ -1,5 +1,6 @@
 package org.commonlink.dto
 
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -30,8 +31,22 @@ enum class DirectDebitMandateTabState {
 }
 
 /**
+ * The signature request awaiting its signature on Qonto's page, as CommonLink recorded it ("Demandée le … par …").
+ *
+ * @param requestedAt When the request was made.
+ * @param signerName Signer declared at the request.
+ * @param signerRole Signer's role declared at the request.
+ */
+data class DirectDebitMandatePendingRequest(
+    val requestedAt: Instant,
+    val signerName: String,
+    val signerRole: String,
+)
+
+/**
  * The association's SEPA direct debit mandate for the "Mandat de prélèvement" tab: computed from the database only.
- * The mandate fields describe the signed mandate (`ACTIVE` or `LAPSED`) and are null otherwise.
+ * The mandate fields describe the mandate shown: the signed one (`ACTIVE` or `LAPSED`), else the revoked one while it
+ * suspends the collection (`REVOKED`, and `SIGNATURE_IN_PROGRESS` after a revocation); null otherwise.
  *
  * @param state See [DirectDebitMandateTabState].
  * @param replacementInProgress True when a new mandate (account change, lapsed mandate) awaits its signature while the
@@ -42,10 +57,18 @@ enum class DirectDebitMandateTabState {
  * @param signerName Signer declared at the request.
  * @param signerRole Signer's role declared at the request.
  * @param signaturePlace Place of signature declared at the request.
- * @param lapsesOn First day on which the mandate is lapsed, without a debit before (36 months).
- * @param pdfAvailable Whether the mandate's PDF is stored (download at `GET .../pdf`).
+ * @param lapsesOn First day on which the signed mandate is lapsed, without a debit before (36 months).
+ * @param lastDebitOn Date of the last debit presented on the mandate; null while none was (filled by the billing run).
+ * @param revokedOn Date of revocation of the mandate shown, when it is the revoked one.
+ * @param pdfAvailable Whether the PDF of the mandate shown is stored (download at `GET .../pdf`).
  * @param collectSuspended Whether donation collection is suspended by a revocation: with [DirectDebitMandateTabState.REVOKED],
  *   and with [DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS] when the new signature follows a revocation.
+ * @param pendingRequest The request awaiting its signature, if any (first signature, replacement, new signature after
+ *   a revocation).
+ * @param lastSignerName Last signer declared by the association, to prefill the form; null before any request.
+ * @param lastSignerRole Role of [lastSignerName].
+ * @param creditorName CommonLink as SEPA creditor, as on the PDF.
+ * @param creditorIdentifier CommonLink's SEPA Creditor Identifier (ICS), as on the PDF.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -57,6 +80,13 @@ data class DirectDebitMandateStateResponse(
     val signerRole: String?,
     val signaturePlace: String?,
     val lapsesOn: LocalDate?,
+    val lastDebitOn: LocalDate?,
+    val revokedOn: LocalDate?,
     val pdfAvailable: Boolean,
     val collectSuspended: Boolean,
+    val pendingRequest: DirectDebitMandatePendingRequest?,
+    val lastSignerName: String?,
+    val lastSignerRole: String?,
+    val creditorName: String,
+    val creditorIdentifier: String,
 )

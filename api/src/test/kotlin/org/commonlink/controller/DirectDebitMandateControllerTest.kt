@@ -5,6 +5,7 @@ import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
 import org.commonlink.dto.DirectDebitMandatePdfDownload
+import org.commonlink.dto.DirectDebitMandatePendingRequest
 import org.commonlink.dto.DirectDebitMandateStateResponse
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.exception.ConflictException
@@ -45,6 +46,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -52,7 +54,7 @@ import java.util.UUID
  * [DirectDebitMandateController]: ASSOCIATION only, the connected user's id and the client IP passed on, the body
  * forwarded as typed (rules checked by the service), and each refusal answered with its status and `code`; the stored
  * PDF of the signed mandate served as an attachment, 404 `NO_ACTIVE_MANDATE` without one; the state of the tab, the
- * replacement request (passed on as a replacement) and the revocation (S6.1).
+ * replacement request (passed on as a replacement) and the revocation (S6.1); the resumed signature (S6.2).
  */
 @WebMvcTest(DirectDebitMandateController::class)
 @Import(SecurityConfig::class, JwtAuthenticationFilter::class, ClientIpResolver::class)
@@ -150,13 +152,13 @@ class DirectDebitMandateControllerTest {
         listOf("DONOR", "CURATOR", "ADMIN", "COMPLIANCE_OFFICER").forEach { role ->
             mockMvc.perform(get(pdfPath).with(user(userId.toString()).roles(role))).andExpect(status().isForbidden)
         }
-        verify(exactly = 0) { documentService.activePdf(any()) }
+        verify(exactly = 0) { documentService.currentPdf(any()) }
     }
 
     @Test
     fun `pdf - the stored PDF of the connected user's association, as an attachment`() {
         val bytes = byteArrayOf(37, 80, 68, 70)
-        every { documentService.activePdf(userId) } returns DirectDebitMandatePdfDownload("mandat-prelevement-RUM-1.pdf", bytes)
+        every { documentService.currentPdf(userId) } returns DirectDebitMandatePdfDownload("mandat-prelevement-RUM-1.pdf", bytes)
 
         mockMvc.perform(get(pdfPath).with(user(userId.toString()).roles("ASSOCIATION")))
             .andExpect(status().isOk)
@@ -167,12 +169,12 @@ class DirectDebitMandateControllerTest {
 
     @Test
     fun `pdf - no signed mandate is 404 NO_ACTIVE_MANDATE, no profile a plain 404`() {
-        every { documentService.activePdf(userId) } throws DirectDebitMandateNotFoundException("No signed direct debit mandate")
+        every { documentService.currentPdf(userId) } throws DirectDebitMandateNotFoundException("No signed direct debit mandate")
         mockMvc.perform(get(pdfPath).with(user(userId.toString()).roles("ASSOCIATION")))
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.code").value("NO_ACTIVE_MANDATE"))
 
-        every { documentService.activePdf(userId) } throws NotFoundException("Association profile not found")
+        every { documentService.currentPdf(userId) } throws NotFoundException("Association profile not found")
         mockMvc.perform(get(pdfPath).with(user(userId.toString()).roles("ASSOCIATION"))).andExpect(status().isNotFound)
     }
 
@@ -186,7 +188,10 @@ class DirectDebitMandateControllerTest {
         state = DirectDebitMandateTabState.ACTIVE, replacementInProgress = false, uniqueMandateReference = "RUM-1",
         maskedIban = "FR76 •••• •••• •••• •••• 0143", signedOn = LocalDate.parse("2026-12-04"), signerName = "Marie Dupont",
         signerRole = "Trésorière", signaturePlace = "Poitiers", lapsesOn = LocalDate.parse("2029-12-04"),
-        pdfAvailable = true, collectSuspended = false,
+        lastDebitOn = null, revokedOn = null, pdfAvailable = true, collectSuspended = false,
+        pendingRequest = DirectDebitMandatePendingRequest(Instant.parse("2026-12-20T10:00:00Z"), "Marie Dupont", "Trésorière"),
+        lastSignerName = "Marie Dupont", lastSignerRole = "Trésorière", creditorName = "CommonLink SAS",
+        creditorIdentifier = "FR77ZZZ8B4614",
     )
 
     @Test
@@ -216,6 +221,10 @@ class DirectDebitMandateControllerTest {
             .andExpect(jsonPath("$.signedOn").value("2026-12-04"))
             .andExpect(jsonPath("$.lapsesOn").value("2029-12-04"))
             .andExpect(jsonPath("$.collectSuspended").value(false))
+            .andExpect(jsonPath("$.pendingRequest.requestedAt").value("2026-12-20T10:00:00Z"))
+            .andExpect(jsonPath("$.pendingRequest.signerName").value("Marie Dupont"))
+            .andExpect(jsonPath("$.lastSignerRole").value("Trésorière"))
+            .andExpect(jsonPath("$.creditorIdentifier").value("FR77ZZZ8B4614"))
 
         every { standingService.stateFor(userId) } throws UserNotFoundException("no profile")
         mockMvc.perform(get(basePath).with(user(userId.toString()).roles("ASSOCIATION"))).andExpect(status().isNotFound)
@@ -250,14 +259,14 @@ class DirectDebitMandateControllerTest {
     fun `revocation - 200 with the new state after the revocation`() {
         every { mandateService.revoke(userId) } returns Unit
         every { standingService.stateFor(userId) } returns activeState.copy(
-            state = DirectDebitMandateTabState.REVOKED, uniqueMandateReference = null, maskedIban = null, signedOn = null,
-            signerName = null, signerRole = null, signaturePlace = null, lapsesOn = null, pdfAvailable = false,
-            collectSuspended = true,
+            state = DirectDebitMandateTabState.REVOKED, lapsesOn = null, revokedOn = LocalDate.parse("2027-02-03"),
+            collectSuspended = true, pendingRequest = null,
         )
 
         mockMvc.perform(post(revocationPath).with(user(userId.toString()).roles("ASSOCIATION")))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.state").value("REVOKED"))
+            .andExpect(jsonPath("$.revokedOn").value("2027-02-03"))
             .andExpect(jsonPath("$.collectSuspended").value(true))
 
         verify(exactly = 1) { mandateService.revoke(userId) }
@@ -281,5 +290,44 @@ class DirectDebitMandateControllerTest {
 
         every { mandateService.revoke(userId) } throws UserNotFoundException("no profile")
         mockMvc.perform(post(revocationPath).with(user(userId.toString()).roles("ASSOCIATION"))).andExpect(status().isNotFound)
+    }
+
+    // ── S6.2: resume ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    private val resumePath = "$basePath/signature/resume"
+
+    @Test
+    fun `resume - 401 without JWT, 403 for every other role`() {
+        mockMvc.perform(post(resumePath)).andExpect(status().isUnauthorized)
+        listOf("DONOR", "CURATOR", "ADMIN", "COMPLIANCE_OFFICER").forEach { role ->
+            mockMvc.perform(post(resumePath).with(user(userId.toString()).roles(role))).andExpect(status().isForbidden)
+        }
+        verify(exactly = 0) { signatureService.resumeSignature(any()) }
+    }
+
+    @Test
+    fun `resume - 200 with the pending link of the connected user's association, no body needed`() {
+        every { signatureService.resumeSignature(userId) } returns DirectDebitMandateSignatureLink("https://pay.qonto.com/mandates/m-1")
+
+        mockMvc.perform(post(resumePath).with(user(userId.toString()).roles("ASSOCIATION")))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.signUrl").value("https://pay.qonto.com/mandates/m-1"))
+    }
+
+    @Test
+    fun `resume - each refusal answers its status and code`() {
+        listOf(
+            Triple(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED, "x"), 409, "SIGNATURE_LINK_EXPIRED"),
+            Triple(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS, "x"), 409, "SIGNATURE_ALREADY_IN_PROGRESS"),
+            Triple(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE, "x"), 409, "MANDATE_ALREADY_ACTIVE"),
+            Triple(DirectDebitMandateUpstreamException("down"), 502, "QONTO_UNAVAILABLE"),
+            Triple(QontoNotConfiguredException(), 503, "QONTO_NOT_CONFIGURED"),
+            Triple(UserNotFoundException("no profile"), 404, null),
+        ).forEach { (ex, expected, code) ->
+            every { signatureService.resumeSignature(userId) } throws ex
+            val result = mockMvc.perform(post(resumePath).with(user(userId.toString()).roles("ASSOCIATION")))
+                .andExpect(status().`is`(expected))
+            if (code != null) result.andExpect(jsonPath("$.code").value(code))
+        }
     }
 }

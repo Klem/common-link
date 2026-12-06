@@ -2,6 +2,7 @@ package org.commonlink.service
 
 import io.mockk.every
 import io.mockk.mockk
+import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.DirectDebitMandate
@@ -30,14 +31,16 @@ import java.util.UUID
 
 /**
  * [DirectDebitMandateStandingService]: the lapse (36 months from the last debit, else from the signature, at the limit
- * date in Paris time), the collection suspended only by a revocation, and the state of the tab.
+ * date in Paris time), the collection suspended only by a revocation, and the state of the tab (the mandate shown,
+ * revoked included, the pending request, the last signer and the creditor, S6.2).
  */
 class DirectDebitMandateStandingServiceTest {
 
     private val mandateRepository = mockk<DirectDebitMandateRepository>()
     private val profileRepository = mockk<AssociationProfileRepository>()
     private val documentRepository = mockk<DirectDebitMandateDocumentRepository>()
-    private val service = DirectDebitMandateStandingService(mandateRepository, profileRepository, documentRepository)
+    private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
+    private val service = DirectDebitMandateStandingService(mandateRepository, profileRepository, documentRepository, creditor)
 
     private val associationId = UUID.randomUUID()
     private val userId = UUID.randomUUID()
@@ -49,12 +52,13 @@ class DirectDebitMandateStandingServiceTest {
         signed: Instant? = signedAt,
         lastDebit: Instant? = null,
         createdAt: Instant = Instant.parse("2026-12-03T10:00:00Z"),
+        revokedAt: Instant? = null,
     ) = DirectDebitMandate(
         id = UUID.randomUUID(), associationId = associationId, status = status, uniqueMandateReference = "RUM-1",
         signedAt = signed, iban = "FR7630004000031234567890143", requestedBy = userId,
         requestedByEmail = "compte@asso.example", signerName = "Marie Dupont", signerRole = "Trésorière",
         signaturePlace = "Poitiers", authorised = true, requestedAt = createdAt, requestedIp = "203.0.113.7",
-        lastDebitPresentedAt = lastDebit, createdAt = createdAt, updatedAt = createdAt,
+        lastDebitPresentedAt = lastDebit, revokedAt = revokedAt, createdAt = createdAt, updatedAt = createdAt,
     )
 
     /** The date [date] (`yyyy-MM-dd`). */
@@ -142,9 +146,16 @@ class DirectDebitMandateStandingServiceTest {
 
     // ── State of the tab ────────────────────────────────────────────────────────
 
-    /** The association of [userId] holds [mandates] (newest first), each with its PDF; today is 01/01/2027. */
+    /**
+     * The association of [userId] holds [mandates] (newest first), each with its PDF, and last declared Marie Dupont,
+     * Trésorière; today is 01/01/2027.
+     */
     private fun givenMandates(vararg mandates: DirectDebitMandate) {
-        val profile = mockk<AssociationProfile> { every { id } returns associationId }
+        val profile = mockk<AssociationProfile> {
+            every { id } returns associationId
+            every { debitMandateSignerName } returns "Marie Dupont"
+            every { debitMandateSignerRole } returns "Trésorière"
+        }
         every { profileRepository.findByUserId(userId) } returns Optional.of(profile)
         every { mandateRepository.findByAssociationIdOrderByCreatedAtDesc(associationId) } returns mandates.toList()
         every { documentRepository.existsByMandateId(any()) } returns true
@@ -166,6 +177,13 @@ class DirectDebitMandateStandingServiceTest {
         assertEquals(on("2029-12-04"), state.lapsesOn)
         assertTrue(state.pdfAvailable)
         assertFalse(state.collectSuspended)
+        assertNull(state.revokedOn)
+        assertNull(state.lastDebitOn)
+        assertNull(state.pendingRequest)
+        assertEquals("Marie Dupont", state.lastSignerName)
+        assertEquals("Trésorière", state.lastSignerRole)
+        assertEquals("CommonLink SAS", state.creditorName)
+        assertEquals("FR77ZZZ8B4614", state.creditorIdentifier)
     }
 
     @Test
@@ -176,6 +194,10 @@ class DirectDebitMandateStandingServiceTest {
 
         assertEquals(DirectDebitMandateTabState.ACTIVE, state.state)
         assertTrue(state.replacementInProgress)
+        assertEquals(Instant.parse("2026-12-20T10:00:00Z"), state.pendingRequest?.requestedAt)
+        assertEquals("Marie Dupont", state.pendingRequest?.signerName)
+        assertEquals("Trésorière", state.pendingRequest?.signerRole)
+        assertEquals("RUM-1", state.uniqueMandateReference)
     }
 
     @Test
@@ -193,7 +215,6 @@ class DirectDebitMandateStandingServiceTest {
         val revoked = service.stateFor(userId)
         assertEquals(DirectDebitMandateTabState.REVOKED, revoked.state)
         assertTrue(revoked.collectSuspended)
-        assertNull(revoked.maskedIban)
 
         givenMandates()
         assertEquals(DirectDebitMandateTabState.NONE, service.stateFor(userId).state)
@@ -208,6 +229,70 @@ class DirectDebitMandateStandingServiceTest {
         assertEquals(DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, state.state)
         assertTrue(state.collectSuspended)
         assertFalse(state.replacementInProgress)
+    }
+
+    @Test
+    fun `state - REVOKED shows the revoked mandate, its revocation date in Paris time and its PDF`() {
+        givenMandates(mandate(CANCELED, revokedAt = Instant.parse("2027-02-03T23:30:00Z")))
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.REVOKED, state.state)
+        assertEquals("RUM-1", state.uniqueMandateReference)
+        assertEquals("FR76 •••• •••• •••• •••• 0143", state.maskedIban)
+        assertEquals(on("2026-12-04"), state.signedOn)
+        assertEquals(on("2027-02-04"), state.revokedOn)
+        assertNull(state.lapsesOn)
+        assertTrue(state.pdfAvailable)
+    }
+
+    @Test
+    fun `state - a request canceled before its signature shows no mandate, nor a lapse or a PDF`() {
+        givenMandates(mandate(CANCELED, signed = null))
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.NONE, state.state)
+        assertNull(state.uniqueMandateReference)
+        assertNull(state.revokedOn)
+        assertFalse(state.pdfAvailable)
+    }
+
+    @Test
+    fun `state - LAPSED gives the last debit presented, in Paris time`() {
+        givenMandates(mandate(APPROVED, signed = Instant.parse("2020-01-10T00:00:00Z"), lastDebit = Instant.parse("2023-12-31T23:30:00Z")))
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.LAPSED, state.state)
+        assertEquals(on("2024-01-01"), state.lastDebitOn)
+        assertEquals(on("2027-01-01"), state.lapsesOn)
+    }
+
+    @Test
+    fun `state - a new signature after a revocation keeps showing the revoked mandate and gives the pending request`() {
+        givenMandates(
+            mandate(PENDING_SIGNATURE, signed = null, createdAt = Instant.parse("2026-12-20T10:00:00Z")),
+            mandate(CANCELED, revokedAt = Instant.parse("2026-12-10T10:00:00Z")),
+        )
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, state.state)
+        assertEquals(on("2026-12-10"), state.revokedOn)
+        assertEquals(Instant.parse("2026-12-20T10:00:00Z"), state.pendingRequest?.requestedAt)
+    }
+
+    @Test
+    fun `standing - the mandate shown is the signed one, else the revoked one suspending the collection, else none`() {
+        val active = mandate(APPROVED)
+        val revoked = mandate(CANCELED)
+        val today = on("2027-01-01")
+
+        assertEquals(active, DirectDebitMandateStandingService.standingOf(listOf(active), today).shown)
+        assertEquals(revoked, DirectDebitMandateStandingService.standingOf(listOf(revoked), today).shown)
+        assertNull(DirectDebitMandateStandingService.standingOf(listOf(mandate(EXPIRED)), today).shown)
+        assertNull(DirectDebitMandateStandingService.standingOf(emptyList(), today).shown)
     }
 
     @Test

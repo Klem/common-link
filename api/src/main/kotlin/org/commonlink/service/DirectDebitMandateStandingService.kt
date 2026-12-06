@@ -1,5 +1,7 @@
 package org.commonlink.service
 
+import org.commonlink.config.SepaCreditorProperties
+import org.commonlink.dto.DirectDebitMandatePendingRequest
 import org.commonlink.dto.DirectDebitMandateStateResponse
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.entity.DirectDebitMandate
@@ -26,6 +28,7 @@ import java.util.UUID
  * @param lapsesOn First day on which [active] is lapsed; null without [active].
  * @param lapsed Whether [active] is lapsed today.
  * @param collectSuspended Whether donation collection is suspended by a revocation.
+ * @param revoked The revoked mandate that suspends the collection; null unless [collectSuspended].
  */
 class DirectDebitMandateStanding(
     val active: DirectDebitMandate?,
@@ -33,20 +36,27 @@ class DirectDebitMandateStanding(
     val lapsesOn: LocalDate?,
     val lapsed: Boolean,
     val collectSuspended: Boolean,
+    val revoked: DirectDebitMandate? = null,
 ) {
     /** A campaign may be published: a signed mandate, not lapsed (decisions 12 and 25). */
     val canPublish: Boolean get() = active != null && !lapsed
 
+    /**
+     * The mandate the "Mandat de prélèvement" tab shows, with its PDF: the signed one, else the revoked one while it
+     * suspends the collection (SEPA mandate sprint S6.2).
+     */
+    val shown: DirectDebitMandate? get() = active ?: revoked
+
     /** Ids and flags only: safe to log. */
     override fun toString(): String =
         "DirectDebitMandateStanding(active=${active?.id}, inFlight=${inFlight?.id}, lapsed=$lapsed, " +
-            "collectSuspended=$collectSuspended)"
+            "collectSuspended=$collectSuspended, revoked=${revoked?.id})"
 }
 
 /**
- * The rules of the SEPA direct debit mandate locks (SEPA mandate sprint S6.1), in one place for their three readers:
- * the publication ([CampaignService]), the collection ([PublicWidgetService]) and the "Mandat de prélèvement" tab.
- * Database reads only, never a call to Qonto.
+ * The rules of the SEPA direct debit mandate locks (SEPA mandate sprint S6.1), in one place for their readers: the
+ * publication ([CampaignService]), the collection ([PublicWidgetService]), the PDF download
+ * ([DirectDebitMandateDocumentService]) and the "Mandat de prélèvement" tab. Database reads only, never a call to Qonto.
  *
  * - **Lapse** (decisions 16 and 24): a signed mandate lapses after [LAPSE_MONTHS] months without a debit, counted from
  *   the last debit presented (even rejected or refunded; filled by the billing run), else from its signature date.
@@ -62,6 +72,7 @@ class DirectDebitMandateStandingService(
     private val mandateRepository: DirectDebitMandateRepository,
     private val profileRepository: AssociationProfileRepository,
     private val documentRepository: DirectDebitMandateDocumentRepository,
+    private val creditor: SepaCreditorProperties,
 ) {
     /** Clock of the lapse; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -79,7 +90,7 @@ class DirectDebitMandateStandingService(
          * else after its signature date ([signedOn]), else after its creation (Paris date) when Qonto gave no date.
          */
         fun lapsesOn(mandate: DirectDebitMandate): LocalDate {
-            val start = mandate.lastDebitPresentedAt?.atZone(PARIS)?.toLocalDate()
+            val start = parisDate(mandate.lastDebitPresentedAt)
                 ?: signedOn(mandate.signedAt)
                 ?: mandate.createdAt.atZone(PARIS).toLocalDate()
             return start.plusMonths(LAPSE_MONTHS)
@@ -91,6 +102,9 @@ class DirectDebitMandateStandingService(
          */
         fun signedOn(signedAt: Instant?): LocalDate? = signedAt?.atZone(ZoneOffset.UTC)?.toLocalDate()
 
+        /** The Paris date of an instant CommonLink recorded (a debit presented, a revocation). */
+        private fun parisDate(instant: Instant?): LocalDate? = instant?.atZone(PARIS)?.toLocalDate()
+
         /**
          * Where an association with [mandates] (newest first) stands on [today] (Paris date).
          *
@@ -101,14 +115,15 @@ class DirectDebitMandateStandingService(
             val active = mandates.firstOrNull { it.status == DirectDebitMandateStatus.APPROVED }
             val inFlight = mandates.firstOrNull { it.status in IN_FLIGHT }
             val lapsesOn = active?.let { lapsesOn(it) }
-            val collectSuspended = active == null &&
-                mandates.firstOrNull { it.signedAt != null }?.status == DirectDebitMandateStatus.CANCELED
+            val lastSigned = mandates.firstOrNull { it.signedAt != null }
+            val collectSuspended = active == null && lastSigned?.status == DirectDebitMandateStatus.CANCELED
             return DirectDebitMandateStanding(
                 active = active,
                 inFlight = inFlight,
                 lapsesOn = lapsesOn,
                 lapsed = lapsesOn != null && !today.isBefore(lapsesOn),
                 collectSuspended = collectSuspended,
+                revoked = if (collectSuspended) lastSigned else null,
             )
         }
     }
@@ -128,7 +143,9 @@ class DirectDebitMandateStandingService(
     fun isCollectSuspended(associationId: UUID): Boolean = standing(associationId).collectSuspended
 
     /**
-     * The state of the "Mandat de prélèvement" tab for the association of user [userId].
+     * The state of the "Mandat de prélèvement" tab for the association of user [userId]: the mandate shown
+     * ([DirectDebitMandateStanding.shown]), the request awaiting its signature, the last signer declared (to prefill
+     * the form) and CommonLink as creditor (the same source as the PDF).
      *
      * @throws UserNotFoundException when [userId] has no association profile (404).
      */
@@ -138,25 +155,34 @@ class DirectDebitMandateStandingService(
             .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }
         val standing = standing(profile.id!!)
         val active = standing.active
+        val inFlight = standing.inFlight
+        val shown = standing.shown
         val state = when {
             active != null && standing.lapsed -> DirectDebitMandateTabState.LAPSED
             active != null -> DirectDebitMandateTabState.ACTIVE
-            standing.inFlight != null -> DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS
+            inFlight != null -> DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS
             standing.collectSuspended -> DirectDebitMandateTabState.REVOKED
             else -> DirectDebitMandateTabState.NONE
         }
         return DirectDebitMandateStateResponse(
             state = state,
-            replacementInProgress = active != null && standing.inFlight != null,
-            uniqueMandateReference = active?.uniqueMandateReference,
-            maskedIban = active?.let { IbanMask.mask(it.iban) },
-            signedOn = signedOn(active?.signedAt),
-            signerName = active?.signerName,
-            signerRole = active?.signerRole,
-            signaturePlace = active?.signaturePlace,
+            replacementInProgress = active != null && inFlight != null,
+            uniqueMandateReference = shown?.uniqueMandateReference,
+            maskedIban = shown?.let { IbanMask.mask(it.iban) },
+            signedOn = signedOn(shown?.signedAt),
+            signerName = shown?.signerName,
+            signerRole = shown?.signerRole,
+            signaturePlace = shown?.signaturePlace,
             lapsesOn = standing.lapsesOn,
-            pdfAvailable = active != null && documentRepository.existsByMandateId(active.id!!),
+            lastDebitOn = parisDate(shown?.lastDebitPresentedAt),
+            revokedOn = parisDate(standing.revoked?.revokedAt),
+            pdfAvailable = shown != null && documentRepository.existsByMandateId(shown.id!!),
             collectSuspended = standing.collectSuspended,
+            pendingRequest = inFlight?.let { DirectDebitMandatePendingRequest(it.requestedAt, it.signerName, it.signerRole) },
+            lastSignerName = profile.debitMandateSignerName,
+            lastSignerRole = profile.debitMandateSignerRole,
+            creditorName = creditor.name,
+            creditorIdentifier = creditor.ics,
         )
     }
 }

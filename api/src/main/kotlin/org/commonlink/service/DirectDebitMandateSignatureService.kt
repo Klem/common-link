@@ -43,6 +43,9 @@ class DirectDebitMandateSignatureLink(val signUrl: String) {
  * A mandate still awaiting its signature is re-read at Qonto first (decision 27, arbitrage 1 of 03/12): its link is
  * reused when the same person asks again under the same name, role and place, so that the trace stays true; for
  * anyone else, or another place, it is canceled at Qonto and a new mandate is created with the new trace. Any other status leads to a new mandate.
+ *
+ * "Reprendre la signature" ([resumeSignature], S6.2) only reopens the link of the mandate awaiting its signature, never
+ * creates one: a new mandate needs a new declaration, with the box ticked again.
  */
 @Service
 class DirectDebitMandateSignatureService(
@@ -171,6 +174,72 @@ class DirectDebitMandateSignatureService(
             throw ex
         }
     }
+
+    /**
+     * "Reprendre la signature": the signing link of the association's mandate awaiting its signature, re-read at Qonto
+     * (decision 27). Never a new mandate: when Qonto no longer offers the link, the association declares again, box
+     * ticked, through [requestSignature] (S6.2 arbitrage 1, so that the trace stays true). The link carries the
+     * declaration already recorded: any user of the association may reopen it. In this order:
+     * 1. Qonto connected (503 `QONTO_NOT_CONFIGURED`);
+     * 2. a mandate in flight, else 409 `SIGNATURE_LINK_EXPIRED`; a request not yet created at Qonto answers 409
+     *    `SIGNATURE_ALREADY_IN_PROGRESS`, or is closed when stale (then 409 `SIGNATURE_LINK_EXPIRED`);
+     * 3. re-read at Qonto: still awaiting its signature with a link → that link; signed meanwhile → 409
+     *    `MANDATE_ALREADY_ACTIVE`; anything else (expired, declined, canceled, unknown to Qonto) → 409
+     *    `SIGNATURE_LINK_EXPIRED`.
+     *
+     * @param userId The association user (`principal.username`).
+     * @throws UserNotFoundException when [userId] has no association profile (404).
+     * @throws QontoNotConfiguredException when Qonto is not connected (503).
+     * @throws DirectDebitMandateConflictException `SIGNATURE_LINK_EXPIRED`, `SIGNATURE_ALREADY_IN_PROGRESS` or
+     *   `MANDATE_ALREADY_ACTIVE` (409).
+     * @throws DirectDebitMandateUpstreamException when Qonto refuses or does not answer (502).
+     */
+    fun resumeSignature(userId: UUID): DirectDebitMandateSignatureLink {
+        val associationId = associationProfileRepository.findByUserId(userId)
+            .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }.id!!
+        requireQontoConnected()
+        val inFlight = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, IN_FLIGHT)
+            ?: throw linkExpired()
+        val mandateId = inFlight.id!!
+        if (inFlight.status == DirectDebitMandateStatus.REQUESTED) {
+            if (applier.closeIfStale(mandateId, clock.instant().minus(STALE_REQUEST_AFTER)).changed) {
+                log.warn("Direct debit mandate {} closed: request stopped before reaching Qonto", mandateId)
+                throw linkExpired()
+            }
+            throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS,
+                "A direct debit mandate signature is already in progress",
+            )
+        }
+        val qontoMandateId = checkNotNull(inFlight.qontoMandateId) { "Pending mandate $mandateId has no Qonto id" }
+        val (qonto, transition) = try {
+            sync.reRead(mandateId, qontoMandateId, accessToken())
+        } catch (ex: QontoException) {
+            throw upstream(associationId, ex)
+        } catch (ex: DirectDebitMandateVanishedException) {
+            if (ex.closed) throw linkExpired()
+            throw ex
+        } catch (ex: DirectDebitMandateUpstreamException) {
+            alert(associationId, ex.message)
+            throw ex
+        }
+        val signUrl = qonto.signUrl
+        if (transition.to == DirectDebitMandateStatus.APPROVED) {
+            throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE,
+                "The direct debit mandate was signed meanwhile",
+            )
+        }
+        if (transition.to != DirectDebitMandateStatus.PENDING_SIGNATURE || signUrl == null) throw linkExpired()
+        log.info("Direct debit mandate {}: pending signing link reopened", mandateId)
+        return DirectDebitMandateSignatureLink(signUrl)
+    }
+
+    /** 409 `SIGNATURE_LINK_EXPIRED`: no signing link to reopen, the association declares again. */
+    private fun linkExpired() = DirectDebitMandateConflictException(
+        DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED,
+        "No direct debit mandate signing link to reopen",
+    )
 
     /**
      * Decides on the association's mandate in flight before a new request: returns the link to reuse, or null when a

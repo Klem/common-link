@@ -3,10 +3,13 @@ package org.commonlink.repository
 import com.ninjasquad.springmockk.SpykBean
 import io.mockk.every
 import org.commonlink.controller.QontoMockController
+import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.QontoConnection
 import org.commonlink.entity.QontoConnectionState
+import org.commonlink.exception.DirectDebitMandateConflictException
+import org.commonlink.exception.DirectDebitMandateErrorCode
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.service.DirectDebitMandateDocumentService
@@ -14,6 +17,7 @@ import org.commonlink.service.DirectDebitMandatePdfService
 import org.commonlink.service.DirectDebitMandateQontoSync
 import org.commonlink.service.DirectDebitMandateReconciler
 import org.commonlink.service.DirectDebitMandateService
+import org.commonlink.service.DirectDebitMandateSignatureService
 import org.commonlink.service.DirectDebitMandateStandingService
 import org.commonlink.service.DirectDebitMandateStateApplier
 import org.commonlink.service.DirectDebitMandateWebhookService
@@ -50,7 +54,8 @@ import javax.crypto.spec.SecretKeySpec
  * (V111), its copy e-mail sent once, the active PDF served
  * on real SQL. S6.1 (V112): a signed replacement against `uq_direct_debit_mandates_approved` (the previous mandate
  * `REPLACED` in the same transaction, then canceled at Qonto, never two `APPROVED`), the revocation suspending the
- * collection, and `findReplaced` executed.
+ * collection, and `findReplaced` executed. S6.2: the revoked mandate shown in the tab with its PDF, and the resumed
+ * signature (pending link reopened, expired once canceled).
  */
 @TestPropertySource(properties = ["app.qonto.mock=true"])
 class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
@@ -71,6 +76,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var mockController: QontoMockController
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var standingService: DirectDebitMandateStandingService
+    @Autowired private lateinit var signatureService: DirectDebitMandateSignatureService
 
     private val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
     private val secret = "webhook-secret-lot-b"
@@ -345,7 +351,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
             "SELECT p.user_id FROM association_profiles p JOIN direct_debit_mandates m ON m.association_id = p.id WHERE m.id = ?",
             UUID::class.java, mandateId,
         )!!
-        assertArrayEquals(document.pdfBytes, documentService.activePdf(userId).pdfBytes)
+        assertArrayEquals(document.pdfBytes, documentService.currentPdf(userId).pdfBytes)
 
         assertThrows(DataIntegrityViolationException::class.java) {
             jdbc.update(
@@ -423,9 +429,30 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         assertNotNull(revoked.revokedAt)
         assertTrue(standingService.standing(associationId).collectSuspended)
         assertFalse(standingService.standing(associationId).canPublish)
+        val tab = standingService.stateFor(userId)
+        assertEquals(DirectDebitMandateTabState.REVOKED, tab.state)
+        assertEquals(revoked.uniqueMandateReference, tab.uniqueMandateReference)
+        assertNotNull(tab.revokedOn)
+        assertTrue(tab.pdfAvailable)
+        assertArrayEquals(documentRepository.findByMandateId(mandateId)!!.pdfBytes, documentService.currentPdf(userId).pdfBytes)
 
         signedDemoMandate(associationId)
         assertFalse(standingService.standing(associationId).collectSuspended)
+    }
+
+    @Test
+    fun `resume - the pending link is re-read at Qonto and reopened, then expired once the mandate is canceled`() {
+        connect()
+        val (userId, associationId) = association()
+        val (mandateId, qontoId) = pendingDemoMandate(associationId)
+
+        assertTrue(signatureService.resumeSignature(userId).signUrl.isNotBlank())
+        assertEquals(1, count(mandateId, "READ"))
+        assertEquals(DirectDebitMandateStatus.PENDING_SIGNATURE, status(mandateId))
+
+        sync.cancel(mandateId, qontoId, "at")
+        val expired = assertThrows(DirectDebitMandateConflictException::class.java) { signatureService.resumeSignature(userId) }
+        assertEquals(DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED, expired.code)
     }
 
     @Test

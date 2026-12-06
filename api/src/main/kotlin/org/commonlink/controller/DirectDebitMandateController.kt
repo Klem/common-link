@@ -43,14 +43,18 @@ import java.util.UUID
  * `POST /replacement` (account change, lapsed mandate) answers like `POST /signature`, except 409 `NO_ACTIVE_MANDATE`
  * without a signed mandate to replace (instead of `MANDATE_ALREADY_ACTIVE`).
  *
+ * `POST /signature/resume` ("Reprendre la signature", S6.2) answers 200 with the link of the mandate awaiting its
+ * signature, 409 `SIGNATURE_LINK_EXPIRED` (no link to reopen), `SIGNATURE_ALREADY_IN_PROGRESS` or
+ * `MANDATE_ALREADY_ACTIVE`, 404 without association profile, 502 `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
+ *
  * `POST /revocation` answers 200 with the new state, 409 `NO_ACTIVE_MANDATE` (nothing to revoke) or
  * `SIGNATURE_ALREADY_IN_PROGRESS`, 422 `MANDATE_NOT_CANCELABLE`, 404 without association profile, 502
  * `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
  *
  * `GET /` answers 200 with the state of the "Mandat de prélèvement" tab (database only), 404 without association profile.
  *
- * `GET /pdf` answers 200 with the stored PDF of the signed mandate, 404 `NO_ACTIVE_MANDATE` without one, 404 without
- * association profile.
+ * `GET /pdf` answers 200 with the stored PDF of the mandate the tab shows (signed, else revoked while it suspends the
+ * collection), 404 `NO_ACTIVE_MANDATE` without one, 404 without association profile.
  */
 @RestController
 @RequestMapping("/api/association/direct-debit-mandate")
@@ -70,7 +74,10 @@ class DirectDebitMandateController(
         description = "NONE, SIGNATURE_IN_PROGRESS, ACTIVE, LAPSED (36 months without a debit: publication refused, " +
             "collection not blocked) or REVOKED; collectSuspended tells whether a revocation suspends the collection " +
             "(REVOKED, or SIGNATURE_IN_PROGRESS after a revocation). Also whether a replacement awaits its signature, " +
-            "and the signed mandate (RUM, masked account, date, signer, role, place, lapse date, PDF). Never calls Qonto.",
+            "the mandate shown (the signed one, else the revoked one while it suspends the collection: RUM, masked " +
+            "account, date, signer, role, place, lapse date, last debit, revocation date, PDF), the request awaiting " +
+            "its signature (date, signer, role), the last signer declared (to prefill the form) and CommonLink as " +
+            "creditor (name, ICS). Never calls Qonto.",
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "State of the mandate"),
@@ -128,6 +135,35 @@ class DirectDebitMandateController(
         )
         return ResponseEntity.ok(DirectDebitMandateSignatureResponse(link.signUrl))
     }
+
+    /**
+     * "Reprendre la signature": reopens the link of the mandate awaiting its signature, never creates a new mandate
+     * (a new one needs the declaration again, box ticked).
+     */
+    @PostMapping("/signature/resume")
+    @Operation(
+        summary = "Reopen the signing link of the SEPA direct debit mandate awaiting its signature",
+        description = "Re-reads at Qonto the mandate awaiting its signature and returns its signing link while Qonto " +
+            "offers it. Never creates a mandate: when the link is no longer offered (expired, declined, canceled), the " +
+            "answer is 409 SIGNATURE_LINK_EXPIRED and the signer declares again through POST /signature or " +
+            "POST /replacement.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Signing link"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
+        ApiResponse(
+            responseCode = "409",
+            description = "SIGNATURE_LINK_EXPIRED: no link to reopen; SIGNATURE_ALREADY_IN_PROGRESS: the request is " +
+                "still being created at Qonto; MANDATE_ALREADY_ACTIVE: signed meanwhile",
+            content = [Content()],
+        ),
+        ApiResponse(responseCode = "502", description = "QONTO_UNAVAILABLE: Qonto refused or did not answer", content = [Content()]),
+        ApiResponse(responseCode = "503", description = "QONTO_NOT_CONFIGURED: Qonto not connected", content = [Content()]),
+    )
+    fun resumeSignature(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<DirectDebitMandateSignatureResponse> =
+        ResponseEntity.ok(DirectDebitMandateSignatureResponse(signatureService.resumeSignature(UUID.fromString(principal.username)).signUrl))
 
     /**
      * Requests the signature of a new mandate that replaces the signed one (account change, lapsed mandate; decisions
@@ -211,12 +247,13 @@ class DirectDebitMandateController(
         return ResponseEntity.ok(standingService.stateFor(userId))
     }
 
-    /** The PDF of the association's signed mandate, as stored when it was signed: read from the database only. */
+    /** The PDF of the mandate the tab shows (signed, else revoked), as stored when it was signed: database only. */
     @GetMapping("/pdf", produces = [MediaType.APPLICATION_PDF_VALUE])
     @Operation(
-        summary = "Download the PDF of the signed SEPA direct debit mandate",
-        description = "The PDF produced by CommonLink when the active mandate was signed (RUM, masked account, creditor " +
-            "and ICS, signer, date and place). Never regenerated. Not the text signed on Qonto's page.",
+        summary = "Download the PDF of the SEPA direct debit mandate shown in the tab",
+        description = "The PDF produced by CommonLink when the mandate was signed (RUM, masked account, creditor and " +
+            "ICS, signer, date and place), for the signed mandate, else the revoked one while it suspends the " +
+            "collection. Never regenerated. Not the text signed on Qonto's page.",
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "The PDF, as an attachment"),
@@ -224,12 +261,13 @@ class DirectDebitMandateController(
         ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
         ApiResponse(
             responseCode = "404",
-            description = "NO_ACTIVE_MANDATE: no signed mandate, or no PDF for it; or no association profile for this user",
+            description = "NO_ACTIVE_MANDATE: no signed mandate nor revoked one suspending the collection, or no PDF " +
+                "for it; or no association profile for this user",
             content = [Content()],
         ),
     )
     fun downloadPdf(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<ByteArray> {
-        val pdf = documentService.activePdf(UUID.fromString(principal.username))
+        val pdf = documentService.currentPdf(UUID.fromString(principal.username))
         return ResponseEntity.ok()
             .contentType(MediaType.APPLICATION_PDF)
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"${pdf.fileName}\"")
