@@ -515,7 +515,10 @@
     "exportProfileGone": "Le format « {name} » n’existe plus (supprimé depuis un autre onglet) : la liste des formats a été rechargée.",
     "exportProfileConflict": "Le format « {name} » a été modifié ailleurs (autre onglet ou autre utilisateur) : la liste des formats a été rechargée, rouvrez-le pour repartir de sa dernière version.",
     "paymentProofNotSaved": "Paiement émis ; justificatif non enregistré — ajoutez-le depuis le journal des paiements.",
-    "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez."
+    "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez.",
+    "directDebitMandateSigned": "Mandat de prélèvement signé. Une copie PDF vous est envoyée par e-mail.",
+    "directDebitMandateReplaced": "Nouveau mandat de prélèvement signé, l'ancien est révoqué. Une copie PDF vous est envoyée par e-mail.",
+    "directDebitMandateRevoked": "Mandat de prélèvement révoqué. La collecte est suspendue."
   },
   "compliance": {
     "alerts": {
@@ -611,7 +614,8 @@
           "KYB_NOT_VERIFIED": "Dossier d'identification de l'association non vérifié",
           "SCHEDULE_MISSING": "Date de début ou de fin non renseignée",
           "FISCAL_MANDATE_MISSING": "Mandat fiscal non signé",
-          "RECEIPT_PREREQUISITES_MISSING": "Informations des reçus fiscaux incomplètes (signature, objet social ou adresse du siège)"
+          "RECEIPT_PREREQUISITES_MISSING": "Informations des reçus fiscaux incomplètes (signature, objet social ou adresse du siège)",
+          "DIRECT_DEBIT_MANDATE_MISSING": "Aucun mandat de prélèvement SEPA en vigueur (jamais signé, révoqué ou caduc)"
         },
         "title": "Historique des tentatives de publication"
       },
@@ -1379,6 +1383,14 @@
             "ACTIVE": "Actif",
             "PENDING": "En attente de HelloAsso",
             "NOT_LINKED": "Non relié"
+          },
+          "debitMandate": "Mandat de prélèvement",
+          "debitMandateBadge": {
+            "notSigned": "Non signé",
+            "signing": "Signature en cours",
+            "active": "Actif",
+            "lapsed": "À renouveler",
+            "revoked": "Révoqué"
           }
         },
         "title": "Paramètres",
@@ -1388,7 +1400,105 @@
           "title": "Vérification",
           "verified": "Votre association est vérifiée."
         },
-        "verified": "Vérifiée"
+        "verified": "Vérifiée",
+        "directDebit": {
+          "loading": "Chargement du mandat de prélèvement…",
+          "loadError": "Impossible de charger votre mandat de prélèvement. Réessayez dans quelques instants.",
+          "intro": {
+            "title": "Mandat de prélèvement",
+            "text": "Vos factures CommonLink sont réglées par prélèvement le 15 de chaque mois. Un mandat de prélèvement actif est nécessaire pour publier une campagne. Vous le signez sur la page sécurisée de Qonto, la banque de CommonLink."
+          },
+          "signer": {
+            "title": "Signataire",
+            "changeTitle": "Changer de compte",
+            "changeInfo": "Un nouveau mandat de prélèvement remplacera l'actuel. Vous le signerez sur la page Qonto avec le nouveau compte ; l'actuel reste actif jusqu'à cette signature, puis il est révoqué.",
+            "name": {
+              "label": "Nom et prénom",
+              "hint": "Vous : la personne connectée qui signe.",
+              "required": "Indiquez votre nom et prénom."
+            },
+            "role": {
+              "label": "Fonction dans l'association",
+              "hint": "Par exemple : président, trésorière, directeur.",
+              "required": "Indiquez votre fonction dans l'association."
+            },
+            "place": {
+              "label": "Lieu de signature",
+              "hint": "Ville du siège de l'association, modifiable.",
+              "required": "Indiquez le lieu de signature."
+            },
+            "tooLong": "{max} caractères au plus.",
+            "authorised": "Je suis habilité(e) à autoriser les prélèvements sur le compte de l'association {name}.",
+            "authorisedRequired": "Cochez cette case pour signer le mandat de prélèvement.",
+            "submit": "Signer le mandat de prélèvement",
+            "opening": "Ouverture de la page Qonto…",
+            "note": "Vous saisirez l'IBAN du compte à prélever sur la page Qonto, qui s'ouvre dans un nouvel onglet.",
+            "cancel": "Annuler",
+            "linkExpired": "Le lien de signature n'est plus valable. Vérifiez vos informations, puis signez de nouveau le mandat de prélèvement."
+          },
+          "signing": {
+            "title": "Signature en cours sur la page Qonto",
+            "replacingTitle": "Nouveau mandat de prélèvement en attente de signature",
+            "text": "Terminez la signature sur la page Qonto ouverte dans un autre onglet.",
+            "replacingText": "Le mandat de prélèvement actuel reste actif jusqu'à la signature du nouveau, puis il est révoqué.",
+            "update": "Cet onglet se met à jour dès que Qonto nous confirme la signature.",
+            "requested": "Demandée le {date} à {time} par {name}, {role}.",
+            "suspended": "La collecte de vos campagnes reste suspendue jusqu'à cette signature.",
+            "resume": "Reprendre la signature",
+            "resumeNote": "Rouvre la page Qonto dans un nouvel onglet."
+          },
+          "active": {
+            "title": "Mandat de prélèvement actif",
+            "text": "Vos factures sont réglées par prélèvement le 15 de chaque mois."
+          },
+          "details": {
+            "title": "Détails du mandat de prélèvement"
+          },
+          "rows": {
+            "rum": "Référence du mandat de prélèvement (RUM)",
+            "account": "Compte prélevé",
+            "accountShort": "Compte",
+            "paymentType": "Type de paiement",
+            "recurring": "Récurrent",
+            "signed": "Signé le",
+            "signedValue": "{date} par {name}, {role}",
+            "place": "Lieu de signature",
+            "creditor": "Créancier",
+            "creditorValue": "{name} · ICS {ics}",
+            "lastDebit": "Dernier prélèvement",
+            "lapsedSince": "Caduc depuis le",
+            "revokedOn": "Révoqué le"
+          },
+          "pdf": "Télécharger le mandat de prélèvement (PDF)",
+          "change": "Changer de compte",
+          "revoke": "Révoquer le mandat de prélèvement",
+          "lapsed": {
+            "warning": "Votre mandat de prélèvement n'est plus valable : aucun prélèvement depuis 36 mois.",
+            "text": "Vos collectes en cours continuent. Signez un nouveau mandat de prélèvement avant de publier votre prochaine campagne.",
+            "title": "Mandat de prélèvement caduc"
+          },
+          "revoked": {
+            "warning": "Mandat de prélèvement révoqué le {date}. La collecte de vos campagnes est suspendue.",
+            "invoices": "Les factures déjà émises restent dues et se règlent par virement.",
+            "signNew": "Signer un nouveau mandat de prélèvement",
+            "title": "Mandat de prélèvement révoqué"
+          },
+          "revokeModal": {
+            "title": "Révoquer le mandat de prélèvement ?",
+            "suspend": "La collecte de vos campagnes sera suspendue jusqu'à la signature d'un nouveau mandat de prélèvement.",
+            "cancel": "Annuler",
+            "confirm": "Confirmer la révocation",
+            "close": "Fermer"
+          },
+          "errors": {
+            "qontoDown": "Qonto ne répond pas pour le moment. Réessayez dans quelques minutes.",
+            "notAvailable": "La signature du mandat de prélèvement n'est pas disponible pour le moment. Réessayez plus tard.",
+            "bankFirst": "Terminez d'abord l'étape « Encaissement des dons ».",
+            "stateChanged": "Votre mandat de prélèvement a changé entre-temps : l'onglet est à jour.",
+            "notCancelable": "Ce mandat de prélèvement ne peut pas être annulé en raison d'un prélèvement en cours de traitement. Veuillez réessayer plus tard.",
+            "generic": "Une erreur est survenue. Réessayez dans quelques instants."
+          }
+        }
       },
       "profileCompletion": {
         "fields": {
@@ -2337,7 +2447,10 @@
           },
           "receiptsMissing": "Informations des reçus fiscaux incomplètes (signature, objet social ou adresse du siège) — requises pour publier",
           "completeReceipts": "Compléter",
-          "mandateMissing": "Mandat fiscal non signé — requis pour publier"
+          "mandateMissing": "Mandat fiscal non signé — requis pour publier",
+          "directDebitMissing": "Mandat de prélèvement non signé — requis pour publier",
+          "directDebitLapsed": "Mandat de prélèvement caduc (aucun prélèvement depuis 36 mois) — à renouveler pour publier",
+          "signDirectDebit": "Signer"
         },
         "add": "Ajouter",
         "cgu": {

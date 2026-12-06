@@ -30,6 +30,20 @@ vi.mock('@/hooks/dashboard/useAssociationProfile', () => ({
   }),
 }));
 
+// SEPA direct debit mandate tab (S6.2): state not read, no network.
+vi.mock('@/hooks/dashboard/useDirectDebitMandate', () => ({
+  useDirectDebitMandate: () => ({
+    state: null,
+    isLoading: true,
+    loadFailed: false,
+    refresh: vi.fn(),
+    sign: vi.fn(),
+    resume: vi.fn(),
+    revoke: vi.fn(),
+    downloadPdf: vi.fn(),
+  }),
+}));
+
 vi.mock('@/hooks/dashboard/useMandate', () => ({
   useMandate: () => ({
     state: { signed: true, mandateDocs: [], blocked: false, receiptPrerequisitesMissing: [] },

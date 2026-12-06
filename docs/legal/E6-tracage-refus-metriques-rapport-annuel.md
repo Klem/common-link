@@ -271,6 +271,7 @@ diffèrent de ceux annoncés ailleurs dans le dépôt.
 
 ---
 
-*Document établi le 27 août 2026, complété le 4 décembre 2026 (motif `DIRECT_DEBIT_MANDATE_MISSING` ; son libellé
-dans le tableau de bord de conformité reste à ajouter avec l'interface du mandat de prélèvement). Une fiche de même nature sera produite pour chaque contrôle du
+*Document établi le 27 août 2026, complété le 4 décembre 2026 (motif `DIRECT_DEBIT_MANDATE_MISSING`) et le 6 décembre
+2026 (libellé de ce motif dans le tableau de bord de conformité : « Aucun mandat de prélèvement SEPA en vigueur (jamais
+signé, révoqué ou caduc) »). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

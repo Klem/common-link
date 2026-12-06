@@ -128,11 +128,14 @@ d'une collecte :
 | Collecte suspendue après une révocation | Quand l'association révoque son mandat et qu'aucun nouveau mandat signé ne le remplace, les dons sont refusés avant tout paiement et le bouton de don est masqué. La collecte reprend dès qu'un nouveau mandat est signé. Un mandat caduc ne suspend jamais une collecte en cours. |
 
 Ces règles ne relèvent pas du dispositif LCB-FT ; elles sont mentionnées ici parce que la présente
-fiche énumère les conditions d'une collecte. **À ce jour, elles sont appliquées par le serveur seulement** :
-l'interface de l'association (écran du mandat de prélèvement, liste de ce qui manque avant publication)
-n'est pas encore livrée. Une demande de publication sans mandat en vigueur est refusée par le serveur,
-mais l'interface ne l'annonce pas encore à l'association. **Le verrou de vérification du dossier
-d'identification est inchangé.**
+fiche énumère les conditions d'une collecte. Elles sont appliquées par le serveur. Depuis le 6 décembre
+2026, l'interface de l'association les annonce aussi : l'onglet « Mandat de prélèvement » de son profil
+montre l'état du mandat (non signé, signature en cours, signé, caduc, révoqué) et, après une révocation,
+que la collecte est suspendue jusqu'à la signature d'un nouveau mandat ; la liste de ce qui manque avant
+publication signale l'absence de mandat en vigueur (« non signé » pour un mandat jamais signé, en cours de
+signature ou révoqué ; « caduc » pour un mandat caduc), avec un lien vers cet onglet. L'interface ne
+décide rien : une demande envoyée sans passer par elle est refusée de la même façon par le serveur.
+**Le verrou de vérification du dossier d'identification est inchangé.**
 
 ## 5. Les éléments de preuve
 
@@ -233,5 +236,5 @@ redondance qui avait produit la faille.
 
 ---
 
-*Document établi le 5 août 2026, complété le 21 août 2026 (point 4.1 — deux conditions d'ouverture supplémentaires, hors dispositif LCB-FT) et le 4 décembre 2026 (point 4.2 — mandat de prélèvement SEPA, hors dispositif LCB-FT). Une fiche de même nature sera produite pour chaque contrôle du
+*Document établi le 5 août 2026, complété le 21 août 2026 (point 4.1 — deux conditions d'ouverture supplémentaires, hors dispositif LCB-FT) le 4 décembre 2026 (point 4.2 — mandat de prélèvement SEPA, hors dispositif LCB-FT) et le 6 décembre 2026 (point 4.2 — l'interface de l'association annonce ces règles). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

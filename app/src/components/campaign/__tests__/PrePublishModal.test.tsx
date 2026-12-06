@@ -9,6 +9,8 @@ import { getLegalAcceptanceState } from '@/lib/api/legal';
 import { getLegalDocument } from '@/lib/api/public';
 import { getMandateState } from '@/lib/api/mandate';
 import type { MandateStateDto } from '@/types/mandate';
+import { getDirectDebitMandateState } from '@/lib/api/directDebitMandate';
+import { DirectDebitMandateTabState, type DirectDebitMandateStateDto } from '@/types/directDebitMandate';
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -28,6 +30,15 @@ vi.mock('@/lib/api/public', () => ({
 vi.mock('@/lib/api/mandate', () => ({
   getMandateState: vi.fn(),
 }));
+
+vi.mock('@/lib/api/directDebitMandate', () => ({
+  getDirectDebitMandateState: vi.fn(),
+}));
+
+/** SEPA direct debit mandate state whose only relevant field here is the tab state. */
+function directDebitState(state: DirectDebitMandateTabState): DirectDebitMandateStateDto {
+  return { state } as DirectDebitMandateStateDto;
+}
 
 /** Mandate state whose only relevant field here is the list of missing receipt prerequisites. */
 function mandateState(receiptPrerequisitesMissing: MandateStateDto['receiptPrerequisitesMissing']): MandateStateDto {
@@ -83,6 +94,8 @@ beforeEach(() => {
   }));
   // Default: every receipt prerequisite met, so other tests are not blocked on a row they don't know about.
   vi.mocked(getMandateState).mockResolvedValue(mandateState([]));
+  // Default: SEPA direct debit mandate signed and in force, same reason.
+  vi.mocked(getDirectDebitMandateState).mockResolvedValue(directDebitState(DirectDebitMandateTabState.ACTIVE));
 });
 
 describe('PrePublishModal — account status', () => {
@@ -137,6 +150,55 @@ describe('PrePublishModal — account status', () => {
 
     await waitFor(() => expect(getMandateState).toHaveBeenCalled());
     expect(screen.queryByText('account.receiptsMissing')).not.toBeInTheDocument();
+    expect(screen.queryByText('account.complete')).not.toBeInTheDocument();
+  });
+
+  /** Mirror of the DIRECT_DEBIT_MANDATE_MISSING publish refusal (SEPA mandate sprint S6.1, rule 8). */
+  it.each([
+    DirectDebitMandateTabState.NONE,
+    DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS,
+    DirectDebitMandateTabState.REVOKED,
+  ])('flags a direct debit mandate not in force (%s), linking to the direct debit mandate tab', async (state) => {
+    vi.mocked(getDirectDebitMandateState).mockResolvedValue(directDebitState(state));
+    renderWith();
+
+    const row = (await screen.findByText('account.directDebitMissing')).closest('.pp-row');
+    expect(row).toHaveClass('missing');
+    expect(screen.getByText('account.signDirectDebit')).toHaveAttribute(
+      'href',
+      '/fr/dashboard/association/profile?tab=debitMandate',
+    );
+    expect(screen.queryByText('account.complete')).not.toBeInTheDocument();
+  });
+
+  it('names a lapsed direct debit mandate as such', async () => {
+    vi.mocked(getDirectDebitMandateState).mockResolvedValue(directDebitState(DirectDebitMandateTabState.LAPSED));
+    renderWith();
+
+    expect(await screen.findByText('account.directDebitLapsed')).toBeInTheDocument();
+    expect(screen.queryByText('account.directDebitMissing')).not.toBeInTheDocument();
+    expect(screen.queryByText('account.complete')).not.toBeInTheDocument();
+  });
+
+  it('reads the direct debit mandate after the fiscal mandate, never in parallel', async () => {
+    vi.mocked(getDirectDebitMandateState).mockClear();
+    let releaseFiscal: (value: MandateStateDto) => void = () => undefined;
+    vi.mocked(getMandateState).mockReturnValue(new Promise((resolve) => { releaseFiscal = resolve; }));
+    renderWith();
+
+    expect(getDirectDebitMandateState).not.toHaveBeenCalled();
+    releaseFiscal(mandateState([]));
+    expect(await screen.findByText('account.complete')).toBeInTheDocument();
+    expect(getDirectDebitMandateState).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the direct debit row neutral, and the account not complete, when its state cannot be read', async () => {
+    vi.mocked(getDirectDebitMandateState).mockRejectedValue(new Error('network'));
+    renderWith();
+
+    await waitFor(() => expect(getDirectDebitMandateState).toHaveBeenCalled());
+    expect(screen.queryByText('account.directDebitMissing')).not.toBeInTheDocument();
+    expect(screen.queryByText('account.directDebitLapsed')).not.toBeInTheDocument();
     expect(screen.queryByText('account.complete')).not.toBeInTheDocument();
   });
 

@@ -26,8 +26,10 @@ import { MollieOnboardingStatus } from '@/types/mollie-connect';
 import { useSetPassword } from '@/hooks/auth/useSetPassword';
 import { VerificationTab } from '@/components/settings/VerificationTab';
 import { MandateTab } from '@/components/settings/MandateTab';
+import { DirectDebitMandateTab, directDebitTabBadge } from '@/components/settings/DirectDebitMandateTab';
 import { DiffusionTab } from '@/components/settings/diffusion/DiffusionTab';
 import { useMandate } from '@/hooks/dashboard/useMandate';
+import { useDirectDebitMandate } from '@/hooks/dashboard/useDirectDebitMandate';
 import { useDebouncedPatchSave } from '@/hooks/campaign/useDebouncedSave';
 import { VerificationStatus } from '@/types/association';
 import type {
@@ -110,6 +112,7 @@ const SettingsTab = {
   VERIF: 'verif',
   BANK: 'bank',
   MANDATE: 'mandate',
+  DEBIT_MANDATE: 'debitMandate',
   DIFFUSION: 'diffusion',
 } as const;
 type SettingsTab = typeof SettingsTab[keyof typeof SettingsTab];
@@ -193,6 +196,8 @@ export default function AssociationProfilePage() {
     downloadPdf,
     refresh: refreshMandate,
   } = useMandate();
+  const directDebit = useDirectDebitMandate();
+  const directDebitBadge = directDebitTabBadge(directDebit.state);
 
   // ─── Sequential tab locking ────────────────────────────────────────────────
   // Each tab unlocks once its DIRECT prerequisite is done (= the condition of the
@@ -218,8 +223,12 @@ export default function AssociationProfilePage() {
     verif: true,
     mandate: verifDone || (verifStatus ?? profile?.verificationStatus) === VerificationStatus.PENDING,
     bank: mandateDone,
+    // SEPA direct debit mandate: after "Encaissement des dons" (decision 11), the same predicate as the backend's
+    // `OnboardingGateService.requireBankReady` on the signature request (rule 8).
+    debitMandate: bankDone,
     // Widget, landing page and HTML page serve the same donation form on the same published
-    // campaign: a more permissive gate would show codes answering 409.
+    // campaign: a more permissive gate would show codes answering 409. Not chained to the direct debit
+    // mandate (S6.2 arbitrage 3): publication is gated by the server and PrePublishModal.
     diffusion: bankDone,
   };
 
@@ -492,6 +501,22 @@ export default function AssociationProfilePage() {
                   bankDone,
                 })}`)}
               </span>
+            )}
+          </button>
+          <button
+            className={`set-tab${activeTab === 'debitMandate' ? ' active' : ''}${tabUnlocked.debitMandate ? '' : ' locked'}`}
+            onClick={() => tabUnlocked.debitMandate && setActiveTab('debitMandate')}
+            disabled={!tabUnlocked.debitMandate}
+            title={tabUnlocked.debitMandate ? undefined : t('association.profile.tabs.locked')}
+          >
+            {tabUnlocked.debitMandate ? '🏦' : '🔒'} {t('association.profile.tabs.debitMandate')}
+            {directDebitBadge && (
+              <>
+                {' '}
+                <span className={`set-tab-badge${directDebitBadge.tone ? ` ${directDebitBadge.tone}` : ''}`}>
+                  {t(`association.profile.tabs.debitMandateBadge.${directDebitBadge.label}`)}
+                </span>
+              </>
             )}
           </button>
           <button
@@ -803,6 +828,23 @@ export default function AssociationProfilePage() {
               onGoToInfos={() => setActiveTab('infos')}
               onRevoke={revoke}
               onDownloadPdf={downloadPdf}
+            />
+          </div>
+        )}
+
+        {/* ══ Tab: SEPA direct debit mandate (SEPA mandate sprint S6.2, maquette 7) ════════════ */}
+        {activeTab === 'debitMandate' && (
+          <div className="set-tab-content active">
+            <DirectDebitMandateTab
+              state={directDebit.state}
+              isLoading={directDebit.isLoading}
+              loadFailed={directDebit.loadFailed}
+              associationName={profile?.name ?? ''}
+              headOfficeCity={profile?.city ?? ''}
+              onSign={directDebit.sign}
+              onResume={directDebit.resume}
+              onRevoke={directDebit.revoke}
+              onDownloadPdf={directDebit.downloadPdf}
             />
           </div>
         )}

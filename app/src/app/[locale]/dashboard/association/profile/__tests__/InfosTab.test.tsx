@@ -55,6 +55,20 @@ vi.mock('@/hooks/dashboard/useAssociationProfile', () => ({
 // The mandate state is re-read after every profile save: its receipt prerequisites (legal object,
 // head-office address) come from the Informations fields.
 const mockRefreshMandate = vi.fn().mockResolvedValue(undefined);
+// SEPA direct debit mandate tab (S6.2): state not read, no network.
+vi.mock('@/hooks/dashboard/useDirectDebitMandate', () => ({
+  useDirectDebitMandate: () => ({
+    state: null,
+    isLoading: true,
+    loadFailed: false,
+    refresh: vi.fn(),
+    sign: vi.fn(),
+    resume: vi.fn(),
+    revoke: vi.fn(),
+    downloadPdf: vi.fn(),
+  }),
+}));
+
 vi.mock('@/hooks/dashboard/useMandate', () => ({
   useMandate: () => ({
     state: { signed: false, mandateDocs: [], blocked: false, receiptPrerequisitesMissing: ['HEAD_OFFICE_ADDRESS'] },

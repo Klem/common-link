@@ -515,7 +515,10 @@
     "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded.",
     "exportProfileConflict": "Format “{name}” was modified elsewhere (another tab or user): the list of formats was reloaded, reopen it to start from its latest version.",
     "paymentProofNotSaved": "Payment issued; proof not saved — add it from the payment journal.",
-    "donorsExportError": "Could not download the donor list. Please try again."
+    "donorsExportError": "Could not download the donor list. Please try again.",
+    "directDebitMandateSigned": "Direct debit mandate signed. A PDF copy is sent to you by e-mail.",
+    "directDebitMandateReplaced": "New direct debit mandate signed, the previous one is revoked. A PDF copy is sent to you by e-mail.",
+    "directDebitMandateRevoked": "Direct debit mandate revoked. Collection is suspended."
   },
   "compliance": {
     "alerts": {
@@ -611,7 +614,8 @@
           "KYB_NOT_VERIFIED": "Association's identification file not verified",
           "SCHEDULE_MISSING": "Start or end date missing",
           "FISCAL_MANDATE_MISSING": "Fiscal mandate not signed",
-          "RECEIPT_PREREQUISITES_MISSING": "Tax receipt information incomplete (signature, purpose or registered office address)"
+          "RECEIPT_PREREQUISITES_MISSING": "Tax receipt information incomplete (signature, purpose or registered office address)",
+          "DIRECT_DEBIT_MANDATE_MISSING": "No SEPA direct debit mandate in force (never signed, revoked or lapsed)"
         },
         "title": "Publish-attempt history"
       },
@@ -1379,6 +1383,14 @@
             "ACTIVE": "Active",
             "PENDING": "Waiting for HelloAsso",
             "NOT_LINKED": "Not linked"
+          },
+          "debitMandate": "Direct debit mandate",
+          "debitMandateBadge": {
+            "notSigned": "Not signed",
+            "signing": "Signature in progress",
+            "active": "Active",
+            "lapsed": "To renew",
+            "revoked": "Revoked"
           }
         },
         "title": "Settings",
@@ -1388,7 +1400,105 @@
           "title": "Verification",
           "verified": "Your association is verified."
         },
-        "verified": "Verified"
+        "verified": "Verified",
+        "directDebit": {
+          "loading": "Loading the direct debit mandate…",
+          "loadError": "Your direct debit mandate could not be loaded. Please try again in a moment.",
+          "intro": {
+            "title": "Direct debit mandate",
+            "text": "Your CommonLink invoices are paid by direct debit on the 15th of each month. An active direct debit mandate is required to publish a campaign. You sign it on the secure page of Qonto, CommonLink's bank."
+          },
+          "signer": {
+            "title": "Signer",
+            "changeTitle": "Change account",
+            "changeInfo": "A new direct debit mandate will replace the current one. You will sign it on the Qonto page with the new account; the current one stays active until then, and is revoked once the new one is signed.",
+            "name": {
+              "label": "Full name",
+              "hint": "You: the signed-in person who signs.",
+              "required": "Enter your full name."
+            },
+            "role": {
+              "label": "Role in the association",
+              "hint": "For example: president, treasurer, director.",
+              "required": "Enter your role in the association."
+            },
+            "place": {
+              "label": "Place of signature",
+              "hint": "City of the association's head office, editable.",
+              "required": "Enter the place of signature."
+            },
+            "tooLong": "{max} characters at most.",
+            "authorised": "I am authorised to approve direct debits on the account of the association {name}.",
+            "authorisedRequired": "Tick this box to sign the direct debit mandate.",
+            "submit": "Sign the direct debit mandate",
+            "opening": "Opening the Qonto page…",
+            "note": "You will enter the IBAN of the account to debit on the Qonto page, which opens in a new tab.",
+            "cancel": "Cancel",
+            "linkExpired": "The signing link is no longer valid. Check your details, then sign the direct debit mandate again."
+          },
+          "signing": {
+            "title": "Signature in progress on the Qonto page",
+            "replacingTitle": "New direct debit mandate awaiting signature",
+            "text": "Finish signing on the Qonto page opened in another tab.",
+            "replacingText": "The current direct debit mandate stays active until the new one is signed, then it is revoked.",
+            "update": "This tab updates as soon as Qonto confirms the signature.",
+            "requested": "Requested on {date} at {time} by {name}, {role}.",
+            "suspended": "Collection for your campaigns stays suspended until this signature.",
+            "resume": "Resume the signature",
+            "resumeNote": "Reopens the Qonto page in a new tab."
+          },
+          "active": {
+            "title": "Active direct debit mandate",
+            "text": "Your invoices are paid by direct debit on the 15th of each month."
+          },
+          "details": {
+            "title": "Direct debit mandate details"
+          },
+          "rows": {
+            "rum": "Direct debit mandate reference (UMR)",
+            "account": "Debited account",
+            "accountShort": "Account",
+            "paymentType": "Payment type",
+            "recurring": "Recurring",
+            "signed": "Signed on",
+            "signedValue": "{date} by {name}, {role}",
+            "place": "Place of signature",
+            "creditor": "Creditor",
+            "creditorValue": "{name} · SCI {ics}",
+            "lastDebit": "Last direct debit",
+            "lapsedSince": "Lapsed since",
+            "revokedOn": "Revoked on"
+          },
+          "pdf": "Download the direct debit mandate (PDF)",
+          "change": "Change account",
+          "revoke": "Revoke the direct debit mandate",
+          "lapsed": {
+            "warning": "Your direct debit mandate is no longer valid: no direct debit for 36 months.",
+            "text": "Your running collections go on. Sign a new direct debit mandate before publishing your next campaign.",
+            "title": "Lapsed direct debit mandate"
+          },
+          "revoked": {
+            "warning": "Direct debit mandate revoked on {date}. Collection for your campaigns is suspended.",
+            "invoices": "Invoices already issued remain due and are paid by bank transfer.",
+            "signNew": "Sign a new direct debit mandate",
+            "title": "Revoked direct debit mandate"
+          },
+          "revokeModal": {
+            "title": "Revoke the direct debit mandate?",
+            "suspend": "Collection for your campaigns will be suspended until a new direct debit mandate is signed.",
+            "cancel": "Cancel",
+            "confirm": "Confirm the revocation",
+            "close": "Close"
+          },
+          "errors": {
+            "qontoDown": "Qonto is not responding at the moment. Please try again in a few minutes.",
+            "notAvailable": "Signing the direct debit mandate is not available at the moment. Please try again later.",
+            "bankFirst": "First complete the \"Donation collection\" step.",
+            "stateChanged": "Your direct debit mandate changed in the meantime: the tab is up to date.",
+            "notCancelable": "This direct debit mandate cannot be canceled because a direct debit is being processed. Please try again later.",
+            "generic": "Something went wrong. Please try again in a moment."
+          }
+        }
       },
       "profileCompletion": {
         "fields": {
@@ -2337,7 +2447,10 @@
           },
           "receiptsMissing": "Tax receipt information incomplete (signature, purpose or registered office address) — required to publish",
           "completeReceipts": "Complete",
-          "mandateMissing": "Fiscal mandate not signed — required to publish"
+          "mandateMissing": "Fiscal mandate not signed — required to publish",
+          "directDebitMissing": "Direct debit mandate not signed — required to publish",
+          "directDebitLapsed": "Direct debit mandate lapsed (no direct debit for 36 months) — to renew before publishing",
+          "signDirectDebit": "Sign"
         },
         "add": "Add",
         "cgu": {
