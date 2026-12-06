@@ -31,10 +31,10 @@ enum class DirectDebitMandateErrorCode {
     /** The "Je suis habilité(e)…" box is not ticked (422). */
     AUTHORISATION_REQUIRED,
 
-    /** Another signature request of the association is already in flight (409). */
+    /** Another signature request of the association is already in flight, or being created at Qonto (409). */
     SIGNATURE_ALREADY_IN_PROGRESS,
 
-    /** The association already has a signed mandate (409); replacing it (account change) comes with S6.1. */
+    /** The association already has a signed mandate (409): a new one goes through the replacement request. */
     MANDATE_ALREADY_ACTIVE,
 
     /** Qonto refused or did not answer a mandate call (502); a technical alert is raised. */
@@ -47,8 +47,9 @@ enum class DirectDebitMandateErrorCode {
     MANDATE_NOT_CANCELABLE,
 
     /**
-     * No mandate PDF to serve (404): the association has no signed (`APPROVED`) mandate, or its signed mandate has no
-     * stored PDF (not expected: the PDF is written with the signature).
+     * The association has no signed (`APPROVED`) mandate: no PDF to serve (404, also when its signed mandate has no
+     * stored PDF, not expected), nothing to replace (409), nothing to revoke (409, nor any mandate awaiting its
+     * signature).
      */
     NO_ACTIVE_MANDATE,
 }
@@ -61,10 +62,11 @@ class DirectDebitMandateInvalidException(val code: DirectDebitMandateErrorCode, 
     CodedAppException(code.name, message, HttpStatus.UNPROCESSABLE_CONTENT)
 
 /**
- * A signature request was refused (HTTP 409) with `code`:
+ * A mandate request was refused (HTTP 409) with `code`:
  * - `SIGNATURE_ALREADY_IN_PROGRESS`: another request of the association is in flight, requested and not yet created
  *   at Qonto;
- * - `MANDATE_ALREADY_ACTIVE`: the association already has a signed mandate (an account change comes with S6.1).
+ * - `MANDATE_ALREADY_ACTIVE`: a signature request while the association already has a signed mandate;
+ * - `NO_ACTIVE_MANDATE`: a replacement request without a signed mandate, or a revocation with nothing to revoke.
  */
 class DirectDebitMandateConflictException(val code: DirectDebitMandateErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.CONFLICT)

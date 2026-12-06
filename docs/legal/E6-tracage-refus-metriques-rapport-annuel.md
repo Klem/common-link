@@ -116,6 +116,7 @@ vocation réglementaire — l'énumération a été alignée sur le code réel :
 | `CGU_NOT_ACCEPTED` | Conditions générales d'utilisation applicables aux associations non acceptées (art. 1740 A CGI) ou, depuis le 24 novembre 2026, politique de confidentialité non acceptée ; le code garde son nom historique, voir `acceptation-cgu-versionnees.md` |
 | `FISCAL_MANDATE_MISSING` | Aucun mandat fiscal actif (jamais signé ou révoqué) *(depuis le 23 novembre 2026)* |
 | `RECEIPT_PREREQUISITES_MISSING` | Signature du signataire habilité, objet social ou adresse du siège (voie, code postal, ville) manquants : aucun reçu fiscal ne pourrait être émis — voir `E5-recu-fiscal-mentions.md`, section 11 *(depuis le 23 novembre 2026)* |
+| `DIRECT_DEBIT_MANDATE_MISSING` | Aucun mandat de prélèvement SEPA en vigueur : jamais signé, révoqué, ou caduc (36 mois sans prélèvement). Exigé à chaque publication ; ce motif ne relève pas du dispositif LCB-FT (il conditionne le paiement des factures de CommonLink) *(depuis le 4 décembre 2026)* |
 
 **`FREEZE_HIT`, `OUT_OF_SCOPE_9220` et `MANUAL_CURATOR` ne figurent pas dans cette liste.**
 `preparePublish()` ne vérifie que `verificationStatus == VERIFIED` — une valeur binaire au sens
@@ -187,6 +188,8 @@ publication, puis vérifie l'événement inscrit sur le journal de conformité.
 | Conditions non acceptées | `CAMPAIGN_REVIEW_REFUSED` | `CGU_NOT_ACCEPTED` | Vérifié |
 | Aucun mandat fiscal actif *(23 novembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `FISCAL_MANDATE_MISSING` | Vérifié |
 | Préalable du reçu fiscal manquant *(23 novembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `RECEIPT_PREREQUISITES_MISSING` | Vérifié |
+| Aucun mandat de prélèvement signé *(4 décembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `DIRECT_DEBIT_MANDATE_MISSING` | Vérifié |
+| Mandat de prélèvement caduc *(4 décembre 2026)* | `CAMPAIGN_REVIEW_REFUSED` | `DIRECT_DEBIT_MANDATE_MISSING` | Vérifié |
 
 L'intégralité de la suite `CampaignServiceTest` (66 tests, dont les 56 préexistants) a été
 réexécutée après la correction, sans régression. Les suites `ComplianceAuditLogServiceLogicTest`
@@ -268,5 +271,6 @@ diffèrent de ceux annoncés ailleurs dans le dépôt.
 
 ---
 
-*Document établi le 27 août 2026. Une fiche de même nature sera produite pour chaque contrôle du
+*Document établi le 27 août 2026, complété le 4 décembre 2026 (motif `DIRECT_DEBIT_MANDATE_MISSING` ; son libellé
+dans le tableau de bord de conformité reste à ajouter avec l'interface du mandat de prélèvement). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

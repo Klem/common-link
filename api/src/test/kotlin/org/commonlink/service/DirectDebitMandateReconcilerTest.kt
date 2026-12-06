@@ -7,11 +7,14 @@ import io.mockk.verify
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.DirectDebitMandateStatus.APPROVED
+import org.commonlink.entity.DirectDebitMandateStatus.CANCELED
 import org.commonlink.entity.DirectDebitMandateStatus.CREATION_FAILED
 import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
+import org.commonlink.entity.DirectDebitMandateStatus.REPLACED
 import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.QontoConnection
 import org.commonlink.entity.QontoConnectionState
+import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.repository.DirectDebitMandateRepository
@@ -32,7 +35,8 @@ import java.util.UUID
  * [DirectDebitMandateReconciler] on mocks: the in-flight mandates are swept (query on PostgreSQL in
  * `DirectDebitMandateWebhookPostgresTest`), a pending mandate is re-read, a
  * request is closed against the 5-minute cutoff, a failure on one mandate never stops the sweep, nothing runs without
- * an active Qonto connection, the interval is the bare configured property, and the bean is absent in demo mode.
+ * an active Qonto connection, the interval is the bare configured property, and the bean is absent in demo mode. The
+ * `REPLACED` mandates are ended one by one ([DirectDebitMandateService.finishReplacement], S6.1).
  */
 class DirectDebitMandateReconcilerTest {
 
@@ -59,6 +63,7 @@ class DirectDebitMandateReconcilerTest {
     fun setUp() {
         reconciler.clock = Clock.fixed(now, ZoneOffset.UTC)
         connected(QontoConnectionState.ACTIVE)
+        every { mandateRepository.findReplaced() } returns emptyList()
     }
 
     @Test
@@ -112,6 +117,22 @@ class DirectDebitMandateReconcilerTest {
         }
 
         verify(exactly = 0) { mandateRepository.findInFlight() }
+        verify(exactly = 0) { mandateRepository.findReplaced() }
+    }
+
+    @Test
+    fun `sweep - each replaced mandate is ended, a failure on one never stops the others`() {
+        val refused = mandate(REPLACED)
+        val ended = mandate(REPLACED)
+        every { mandateRepository.findInFlight() } returns emptyList()
+        every { mandateRepository.findReplaced() } returns listOf(refused, ended)
+        every { mandateService.finishReplacement(refused.id!!) } throws DirectDebitMandateNotCancelableException("no")
+        every { mandateService.finishReplacement(ended.id!!) } returns DirectDebitMandateTransition(ended.id!!, REPLACED, CANCELED)
+
+        reconciler.sweep()
+
+        verify(exactly = 1) { mandateService.finishReplacement(refused.id!!) }
+        verify(exactly = 1) { mandateService.finishReplacement(ended.id!!) }
     }
 
     @Test

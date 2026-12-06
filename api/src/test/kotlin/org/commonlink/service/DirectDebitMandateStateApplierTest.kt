@@ -13,9 +13,11 @@ import org.commonlink.entity.DirectDebitMandateStatus.CREATION_FAILED
 import org.commonlink.entity.DirectDebitMandateStatus.DECLINED
 import org.commonlink.entity.DirectDebitMandateStatus.EXPIRED
 import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
+import org.commonlink.entity.DirectDebitMandateStatus.REPLACED
 import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.DirectDebitMandateStatus.UNRECOGNISED
 import org.commonlink.event.DirectDebitMandateApprovedEvent
+import org.commonlink.event.DirectDebitMandateReplacedEvent
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -35,7 +37,9 @@ import java.util.UUID
 /**
  * [DirectDebitMandateStateApplier]: Qonto's statuses mapped (decision 27, `signed` not taken for `approved`), states
  * moving forward only, the signature date read as a date-time or a date, and what [DirectDebitMandateStateApplier.apply]
- * writes on mocks. The row lock and concurrent applies are proven on PostgreSQL by `DirectDebitMandateSyncPostgresTest`.
+ * writes on mocks, a signed replacement included (the previous mandate `REPLACED` and flushed first). The row lock and
+ * concurrent applies are proven on PostgreSQL by `DirectDebitMandateSyncPostgresTest`, the replacement against the
+ * partial unique index by `DirectDebitMandateWebhookPostgresTest`.
  */
 class DirectDebitMandateStateApplierTest {
 
@@ -66,6 +70,9 @@ class DirectDebitMandateStateApplierTest {
     fun setUp() {
         applier.clock = Clock.fixed(now, ZoneOffset.UTC)
         every { repository.save(any()) } answers { firstArg() }
+        every { repository.saveAndFlush(any()) } answers { firstArg() }
+        // No other signed mandate by default: a move to APPROVED is a first signature.
+        every { repository.findFirstByAssociationIdAndStatusIn(any(), listOf(APPROVED)) } returns null
     }
 
     // ── companion ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -90,6 +97,11 @@ class DirectDebitMandateStateApplierTest {
         }
         all.forEach { to ->
             assertEquals(to == CANCELED || to == EXPIRED, DirectDebitMandateStateApplier.allowed(APPROVED, to), "APPROVED → $to")
+            assertEquals(
+                to in setOf(CANCELED, EXPIRED, DECLINED, UNRECOGNISED),
+                DirectDebitMandateStateApplier.allowed(REPLACED, to),
+                "REPLACED → $to",
+            )
             assertEquals(to != REQUESTED, DirectDebitMandateStateApplier.allowed(REQUESTED, to), "REQUESTED → $to")
             assertEquals(
                 to !in setOf(PENDING_SIGNATURE, REQUESTED, CREATION_FAILED),
@@ -249,6 +261,69 @@ class DirectDebitMandateStateApplierTest {
         every { repository.lockById(mandateId) } returns mandate(REQUESTED)
         applier.apply(mandateId, qonto("pending_signature"))
 
+        verify(exactly = 0) { events.publishEvent(any<Any>()) }
+    }
+
+    // ── replacement (S6.1) ──────────────────────────────────────────────────────────────────────────────────────────
+
+    /** The association's signed mandate being replaced: another id, same association as [row]. */
+    private fun previousOf(row: DirectDebitMandate) = DirectDebitMandate(
+        id = UUID.randomUUID(), associationId = row.associationId, status = APPROVED, qontoMandateId = "q-old",
+        requestedBy = UUID.randomUUID(), requestedByEmail = "compte@asso.example", signerName = "Marie Dupont",
+        signerRole = "Trésorière", authorised = true, requestedAt = Instant.parse("2026-01-03T14:00:00Z"),
+        requestedIp = "203.0.113.7", createdAt = Instant.parse("2026-01-03T14:00:00Z"),
+        updatedAt = Instant.parse("2026-01-03T14:00:00Z"),
+    )
+
+    @Test
+    fun `replacement - the previous signed mandate becomes REPLACED and is flushed before the new one is written`() {
+        val row = mandate(PENDING_SIGNATURE, qontoMandateId = "q-1")
+        val previous = previousOf(row)
+        every { repository.lockById(mandateId) } returns row
+        every { repository.findFirstByAssociationIdAndStatusIn(row.associationId, listOf(APPROVED)) } returns previous
+        every { repository.lockById(previous.id!!) } returns previous
+
+        val transition = applier.apply(mandateId, qonto("approved", signatureDate = "2026-12-03"))
+
+        assertEquals(APPROVED, transition.to)
+        assertEquals(REPLACED, previous.status)
+        assertEquals(now.truncatedTo(ChronoUnit.MICROS), previous.revokedAt)
+        verifyOrder {
+            repository.lockById(previous.id!!)
+            entityManager.refresh(previous)
+            repository.saveAndFlush(previous)
+            repository.save(row)
+        }
+        verify(exactly = 1) { events.publishEvent(DirectDebitMandateReplacedEvent(previous.id!!)) }
+        verify(exactly = 1) { events.publishEvent(DirectDebitMandateApprovedEvent(mandateId)) }
+    }
+
+    @Test
+    fun `replacement - a previous mandate no longer signed once locked is left alone`() {
+        val row = mandate(PENDING_SIGNATURE, qontoMandateId = "q-1")
+        val previous = previousOf(row)
+        every { repository.lockById(mandateId) } returns row
+        every { repository.findFirstByAssociationIdAndStatusIn(row.associationId, listOf(APPROVED)) } returns previous
+        // Revoked meanwhile: the refresh after the lock shows it CANCELED.
+        every { repository.lockById(previous.id!!) } returns previous
+        every { entityManager.refresh(previous) } answers { previous.status = CANCELED }
+
+        applier.apply(mandateId, qonto("approved"))
+
+        assertEquals(CANCELED, previous.status)
+        verify(exactly = 0) { repository.saveAndFlush(any()) }
+        verify(exactly = 0) { events.publishEvent(ofType<DirectDebitMandateReplacedEvent>()) }
+    }
+
+    @Test
+    fun `replacement - a replaced mandate canceled at Qonto ends CANCELED, its revocation time kept`() {
+        val row = mandate(REPLACED, qontoMandateId = "q-1").apply { revokedAt = Instant.parse("2026-12-01T10:00:00Z") }
+        every { repository.lockById(mandateId) } returns row
+
+        val transition = applier.apply(mandateId, qonto("canceled"))
+
+        assertEquals(CANCELED, transition.to)
+        assertEquals(Instant.parse("2026-12-01T10:00:00Z"), row.revokedAt)
         verify(exactly = 0) { events.publishEvent(any<Any>()) }
     }
 }

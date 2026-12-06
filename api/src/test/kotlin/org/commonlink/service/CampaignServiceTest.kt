@@ -25,6 +25,7 @@ import org.commonlink.exception.UnprocessableEntityException
 import org.commonlink.payment.PaymentProviderId
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.AssociationSignatureRepository
+import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.repository.FiscalMandateRepository
 import org.commonlink.repository.LegalDocumentRepository
 import org.commonlink.repository.MollieConnectionRepository
@@ -105,6 +106,9 @@ class CampaignServiceTest {
     @Autowired
     private lateinit var fiscalMandateRepository: FiscalMandateRepository
 
+    @Autowired
+    private lateinit var directDebitMandateRepository: DirectDebitMandateRepository
+
     private lateinit var userId: UUID
     private lateinit var otherUserId: UUID
 
@@ -139,6 +143,7 @@ class CampaignServiceTest {
      *
      * Likewise signs a fiscal mandate and meets every receipt prerequisite (signature, legal object,
      * head-office address) unless `receiptReady = false`: publication requires a receipt can be issued.
+     * And signs a SEPA direct debit mandate unless `directDebitReady = false` (S6.1): every publication requires one.
      */
     private fun linkMollie(
         ownerId: UUID,
@@ -147,6 +152,7 @@ class CampaignServiceTest {
         canReceivePayments: Boolean = true,
         verifyKyb: Boolean = true,
         receiptReady: Boolean = true,
+        directDebitReady: Boolean = true,
     ) {
         val assoc = associationProfileRepository.findByUserId(ownerId).get()
         if (verifyKyb) {
@@ -160,6 +166,7 @@ class CampaignServiceTest {
                 TestFixtures.fiscalMandate(assoc, reference = "MND-T-${(10_000_000..99_999_999).random()}")
             )
         }
+        if (directDebitReady) directDebitMandateRepository.save(TestFixtures.directDebitMandate(assoc.id!!))
         mollieConnectionRepository.save(MollieConnection(
             association        = assoc,
             accessToken        = "tok",
@@ -1410,6 +1417,46 @@ class CampaignServiceTest {
         val history = complianceAuditLogService.findCampaignReviewHistory(campaign.id)
         assertEquals(1, history.size)
         assertTrue(history.single().payload.contains("FISCAL_MANDATE_MISSING"))
+    }
+
+    /** CommonLink's invoices are paid by direct debit: without a signed SEPA mandate the campaign is not published. */
+    @Test
+    fun `publish - no signed direct debit mandate is refused and journaled with DIRECT_DEBIT_MANDATE_MISSING`() {
+        linkMollie(userId, directDebitReady = false)
+        val campaign = campaignService.createCampaign(
+            userId, CreateCampaignRequest(name = "No direct debit journal", goal = BigDecimal("10000"))
+        )
+        makePublishable(userId, campaign.id)
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.updateCampaign(userId, campaign.id, UpdateCampaignRequest(status = CampaignStatus.LIVE, cguAccepted = true, cguVersion = "test", privacyAccepted = true, privacyVersion = "test"))
+        }
+
+        assertEquals("An active direct debit mandate is required before going live", ex.message)
+        val history = complianceAuditLogService.findCampaignReviewHistory(campaign.id)
+        assertEquals(1, history.size)
+        assertTrue(history.single().payload.contains("DIRECT_DEBIT_MANDATE_MISSING"))
+        assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
+    }
+
+    /** A lapsed mandate (36 months without a debit) blocks the next publication, with the same reason (decision 16). */
+    @Test
+    fun `publish - a lapsed direct debit mandate is refused with DIRECT_DEBIT_MANDATE_MISSING`() {
+        linkMollie(userId, directDebitReady = false)
+        val assoc = associationProfileRepository.findByUserId(userId).get()
+        directDebitMandateRepository.save(
+            TestFixtures.directDebitMandate(assoc.id!!, signedAt = java.time.Instant.now().minus(java.time.Duration.ofDays(3 * 366)))
+        )
+        val campaign = campaignService.createCampaign(
+            userId, CreateCampaignRequest(name = "Lapsed direct debit journal", goal = BigDecimal("10000"))
+        )
+        makePublishable(userId, campaign.id)
+
+        assertThrows<UnprocessableEntityException> {
+            campaignService.updateCampaign(userId, campaign.id, UpdateCampaignRequest(status = CampaignStatus.LIVE, cguAccepted = true, cguVersion = "test", privacyAccepted = true, privacyVersion = "test"))
+        }
+
+        assertTrue(complianceAuditLogService.findCampaignReviewHistory(campaign.id).single().payload.contains("DIRECT_DEBIT_MANDATE_MISSING"))
     }
 
     /** A mandate without signature, legal object or full head-office address cannot issue a complete receipt. */

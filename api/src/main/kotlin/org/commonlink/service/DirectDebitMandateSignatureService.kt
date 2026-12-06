@@ -81,7 +81,8 @@ class DirectDebitMandateSignatureService(
      * 1. signer rules (422 with their code, before any call);
      * 2. "Encaissement des dons" done (409, the backend mirror of the front's unlocked tab, rule 8);
      * 3. Qonto connected (503 `QONTO_NOT_CONFIGURED`);
-     * 4. no signed mandate yet (409 `MANDATE_ALREADY_ACTIVE`; an account change comes with S6.1);
+     * 4. no signed mandate yet (409 `MANDATE_ALREADY_ACTIVE`); for a [replacement], a signed mandate (409
+     *    `NO_ACTIVE_MANDATE`), which stays in force until the new one is signed (decision 26);
      * 5. a mandate in flight: a stale request is closed, a recent one answers 409 `SIGNATURE_ALREADY_IN_PROGRESS`, a
      *    pending one is re-read (see the class description);
      * 6. the trace (status `REQUESTED`), then the Qonto client (created once), then the client's mandates at Qonto: a
@@ -94,11 +95,14 @@ class DirectDebitMandateSignatureService(
      * @param signaturePlace Place of signature, as typed (Qonto's signing page does not ask for it, decision 19).
      * @param authorised Whether the "Je suis habilité(e)…" box is ticked.
      * @param ip Client IP of the request, as resolved by `ClientIpResolver`.
+     * @param replacement True to replace the signed mandate (account change, lapsed mandate, SEPA mandate sprint
+     *   S6.1): when the new mandate is signed, the previous one becomes `REPLACED` and is canceled at Qonto.
      * @throws org.commonlink.exception.DirectDebitMandateInvalidException on a signer rule (422).
      * @throws org.commonlink.exception.ConflictException when donation collection is not set up (409).
      * @throws UserNotFoundException when [userId] has no association profile (404).
      * @throws QontoNotConfiguredException when Qonto is not connected (503).
-     * @throws DirectDebitMandateConflictException `MANDATE_ALREADY_ACTIVE` or `SIGNATURE_ALREADY_IN_PROGRESS` (409).
+     * @throws DirectDebitMandateConflictException `MANDATE_ALREADY_ACTIVE`, `NO_ACTIVE_MANDATE` or
+     *   `SIGNATURE_ALREADY_IN_PROGRESS` (409).
      * @throws DirectDebitMandateUpstreamException when Qonto refuses or does not answer (502); a new request can be made.
      */
     fun requestSignature(
@@ -108,6 +112,7 @@ class DirectDebitMandateSignatureService(
         signaturePlace: String?,
         authorised: Boolean,
         ip: String,
+        replacement: Boolean = false,
     ): DirectDebitMandateSignatureLink {
         val signer = traceService.normaliseSigner(signerName, signerRole, signaturePlace, authorised)
         onboardingGate.requireBankReady(userId)
@@ -119,7 +124,7 @@ class DirectDebitMandateSignatureService(
         val draftName = profile.name
         val siren = profile.siren?.trim()?.takeIf { SIREN.matches(it) }
         requireQontoConnected()
-        requireNoActiveMandate(associationId)
+        if (replacement) requireActiveMandate(associationId) else requireNoActiveMandate(associationId)
 
         mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, IN_FLIGHT)?.let { inFlight ->
             reuseOrClose(inFlight, associationId, userId, signer)?.let { return it }
@@ -257,6 +262,16 @@ class DirectDebitMandateSignatureService(
             throw DirectDebitMandateConflictException(
                 DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE,
                 "The association already has a signed direct debit mandate",
+            )
+        }
+    }
+
+    /** 409 `NO_ACTIVE_MANDATE` when the association has no signed mandate to replace. */
+    private fun requireActiveMandate(associationId: UUID) {
+        if (!mandateRepository.existsByAssociationIdAndStatus(associationId, DirectDebitMandateStatus.APPROVED)) {
+            throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE,
+                "The association has no signed direct debit mandate to replace",
             )
         }
     }

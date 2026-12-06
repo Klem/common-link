@@ -547,6 +547,11 @@ enum class CampaignReviewRefusalReason {
     FISCAL_MANDATE_MISSING,
     /** A [ReceiptPrerequisite] is missing: no receipt could be issued for the donations. */
     RECEIPT_PREREQUISITES_MISSING,
+    /**
+     * No SEPA direct debit mandate in force: never signed, revoked, or lapsed (36 months without a debit). Required
+     * at every publication (SEPA mandate sprint S6.1, decisions 12 and 25).
+     */
+    DIRECT_DEBIT_MANDATE_MISSING,
     CGU_NOT_ACCEPTED,
 }
 
@@ -740,9 +745,10 @@ enum class HelloAssoLinkAttemptOutcome {
 /**
  * Lifecycle of a [DirectDebitMandate]: a SEPA direct debit mandate signed on Qonto's page (not the fiscal mandate).
  *
- * Stored as a string column with a CHECK constraint (V108, replaced in V109) whose values must stay identical to these
- * entries. At most one [APPROVED] and at most one in-flight ([REQUESTED] or [PENDING_SIGNATURE]) row per association
- * (partial unique indexes): both may exist side by side while an account change awaits its signature.
+ * Stored as a string column with a CHECK constraint (V108, replaced in V109 and V112) whose values must stay identical
+ * to these entries. At most one [APPROVED] and at most one in-flight ([REQUESTED] or [PENDING_SIGNATURE]) row per
+ * association (partial unique indexes): both may exist side by side while a replacement (account change, lapsed
+ * mandate) awaits its signature. When the replacement is signed, the previous mandate becomes [REPLACED].
  */
 enum class DirectDebitMandateStatus {
     /** Signature request recorded (trace written) before Qonto is called: claims the association's in-flight slot. */
@@ -757,7 +763,14 @@ enum class DirectDebitMandateStatus {
     /** Signed (`approved` at Qonto, as re-read after the webhook). */
     APPROVED,
 
-    /** Canceled at Qonto (revocation, or replaced after an account change). Final. */
+    /**
+     * Signed, then replaced by a new signed mandate (account change, lapsed mandate; decisions 14 and 26): moved out of
+     * `APPROVED` in the transaction that made its replacement `APPROVED`, to be canceled at Qonto afterwards. Not in
+     * force any more. Its re-read moves it to [CANCELED], [EXPIRED], [DECLINED] or [UNRECOGNISED]. CHECK in V112.
+     */
+    REPLACED,
+
+    /** Canceled at Qonto (revocation, or end of a replacement). Final. */
     CANCELED,
 
     /** `expired` at Qonto: the signing link lapsed (6 months per Qonto's help centre) before any signature. Final. */

@@ -17,7 +17,9 @@ import java.time.Clock
  * considers it delivered and never sends it again). Same safety net as Bridge's and HelloAsso's reconcilers.
  *
  * It also closes a `REQUESTED` mandate older than [DirectDebitMandateSignatureService.STALE_REQUEST_AFTER]: its request
- * stopped between the trace and Qonto, and it would otherwise block the association's next request until then.
+ * stopped between the trace and Qonto, and it would otherwise block the association's next request until then. And it
+ * ends the replacements whose cancellation at Qonto failed after the commit (`REPLACED`, S6.1):
+ * [DirectDebitMandateService.finishReplacement] re-reads each one, and cancels it when Qonto still shows it signed.
  *
  * It decides nothing itself: re-reads go through [DirectDebitMandateService.reRead], closings through
  * [DirectDebitMandateStateApplier.closeIfStale]. Each mandate is handled independently: a failure on one never stops the
@@ -40,7 +42,8 @@ class DirectDebitMandateReconciler(
     internal var clock: Clock = Clock.systemUTC()
 
     /**
-     * One sweep over the mandates in flight: `PENDING_SIGNATURE` ones are re-read, stale `REQUESTED` ones closed.
+     * One sweep over the mandates in flight (`PENDING_SIGNATURE` ones re-read, stale `REQUESTED` ones closed), then over
+     * the `REPLACED` ones ([DirectDebitMandateService.finishReplacement]).
      * Interval: `app.qonto.mandate-reconciler-delay` (`QONTO_MANDATE_RECONCILER_DELAY`, 1 hour by default).
      */
     @Scheduled(
@@ -50,6 +53,12 @@ class DirectDebitMandateReconciler(
     fun sweep() {
         val connection = connectionRepository.findSingle()
         if (connection == null || connection.state != QontoConnectionState.ACTIVE) return
+        sweepInFlight()
+        sweepReplaced()
+    }
+
+    /** Re-reads the `PENDING_SIGNATURE` mandates, closes the stale `REQUESTED` ones. */
+    private fun sweepInFlight() {
         val inFlight = mandateRepository.findInFlight()
         if (inFlight.isEmpty()) return
 
@@ -76,5 +85,23 @@ class DirectDebitMandateReconciler(
                 }
         }
         log.info("Direct debit mandate reconciler: {} in flight, {} moved, {} failed", inFlight.size, moved, failed)
+    }
+
+    /** Ends the replacements still `REPLACED`: each one independently, a failure is logged (class only). */
+    private fun sweepReplaced() {
+        val replaced = mandateRepository.findReplaced()
+        if (replaced.isEmpty()) return
+        var ended = 0
+        var failed = 0
+        replaced.forEach { mandate ->
+            val mandateId = mandate.id!!
+            runCatching { mandateService.finishReplacement(mandateId) }
+                .onSuccess { if (it.to != DirectDebitMandateStatus.REPLACED) ended++ }
+                .onFailure {
+                    failed++
+                    log.warn("Replaced direct debit mandate {} not ended: {}", mandateId, it.javaClass.simpleName)
+                }
+        }
+        log.info("Direct debit mandate reconciler: {} replaced, {} ended, {} failed", replaced.size, ended, failed)
     }
 }

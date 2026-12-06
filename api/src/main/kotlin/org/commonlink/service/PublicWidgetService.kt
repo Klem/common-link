@@ -46,6 +46,7 @@ class PublicWidgetService(
     private val legalAcceptanceService: LegalAcceptanceService,
     private val paymentProviderRegistry: PaymentProviderRegistry,
     private val receiptPrerequisiteService: ReceiptPrerequisiteService,
+    private val directDebitMandateStandingService: DirectDebitMandateStandingService,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -72,7 +73,9 @@ class PublicWidgetService(
      * Whether a donation to [association] can be collected right now: its payment provider can collect, **and** a
      * fiscal receipt can be issued for it ([ReceiptPrerequisiteService.canIssueReceipts]: active fiscal mandate,
      * receipt signature, legal object, head-office address). The receipt is generated automatically once the payment
-     * is confirmed, so it must be guaranteed before the donor pays, not after.
+     * is confirmed, so it must be guaranteed before the donor pays, not after. **And** the collection is not suspended
+     * by the revocation of the association's SEPA direct debit mandate
+     * ([DirectDebitMandateStandingService.isCollectSuspended], decision 17); a lapsed mandate never suspends it.
      *
      * Single gate for every donation entry point ([createDonation]) and for the donate button ([getWidget]
      * `collectAvailable`, [getLanding] `donationsEnabled`). Database reads only, no network call (contract of
@@ -82,7 +85,8 @@ class PublicWidgetService(
     private fun isCollectAvailable(association: AssociationProfile): Boolean {
         val providerReady =
             paymentProviderRegistry.findForAssociation(association)?.readiness(association.id!!)?.isReady ?: false
-        return providerReady && receiptPrerequisiteService.canIssueReceipts(association)
+        return providerReady && receiptPrerequisiteService.canIssueReceipts(association) &&
+            !directDebitMandateStandingService.isCollectSuspended(association.id!!)
     }
 
     /**

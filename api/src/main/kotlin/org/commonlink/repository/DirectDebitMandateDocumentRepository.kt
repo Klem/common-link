@@ -15,4 +15,7 @@ interface DirectDebitMandateDocumentRepository : Repository<DirectDebitMandateDo
 
     /** The document of mandate [mandateId], if any (index `uq_direct_debit_mandate_documents_mandate`). */
     fun findByMandateId(mandateId: UUID): DirectDebitMandateDocument?
+
+    /** Whether mandate [mandateId] has its document, without loading the PDF (index `uq_direct_debit_mandate_documents_mandate`). */
+    fun existsByMandateId(mandateId: UUID): Boolean
 }

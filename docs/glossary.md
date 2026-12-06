@@ -687,6 +687,18 @@ The `X-Qonto-Signature` header (`t=<timestamp>,v1=<signature>`) on every Qonto w
 `QONTO_MOCK=true` (`app.qonto.mock`): the application never calls Qonto and simulates its answers (authorization, tokens, webhook subscription), so the Qonto journeys run locally and in tests without the sandbox. Clients and SEPA direct debit mandates are kept in memory for the run: a demo mandate's signing link opens a demo endpoint (`/api/public/dev/qonto/mandates/{id}/sign`) that signs it and delivers the `accepted` webhook through the same path as a real one; after a restart the demo mandates are unknown (404): a pending one is closed, with an alert, at the association's next request (the [[Mandate reconciler]] does not run in demo mode). Forbidden under the `prod` profile (startup refused) and pinned to false in the production configuration.
 `technical`
 
+### Direct debit mandate lapse
+A signed SEPA direct debit mandate lapses after 36 months without a debit, counted from the last debit presented under it (even rejected or refunded: `last_debit_presented_at`, filled by the billing run), else from its signature date; dates read in Paris time. Computed, never stored: the mandate stays `APPROVED`, nothing is sent to Qonto. A lapsed mandate blocks the next campaign publication (refusal `DIRECT_DEBIT_MANDATE_MISSING`), never a collection in progress; it is replaced through a [[Direct debit mandate replacement]]. See `DirectDebitMandateStandingService`.
+`functional` `compliance`
+
+### Direct debit mandate replacement
+A new SEPA direct debit mandate signed while the association already has one (account change, lapsed mandate): `POST /api/association/direct-debit-mandate/replacement`, same rules and trace as a first signature. The signed mandate stays in force until the new one is signed; in the transaction that makes the new one `APPROVED`, the previous one becomes `REPLACED` (`revoked_at` set; at most one `APPROVED` mandate per association), then it is canceled at Qonto after the commit, and its re-read moves it to `CANCELED`. A failed cancellation is retried by the mandate reconciler every hour.
+`functional` `technical`
+
+### Direct debit mandate revocation
+The association's withdrawal of its SEPA direct debit mandate (`POST /api/association/direct-debit-mandate/revocation`): the mandate awaiting its signature, then the signed one, are canceled at Qonto (refused while a debit is being processed: 422 `MANDATE_NOT_CANCELABLE`). Donation collection is then suspended until a new mandate is signed, and the next publication requires one. Invoices already issued stay due and are paid by transfer (sprint decision 17; billing is not implemented yet). Not the [[Direct debit mandate lapse]], which never suspends a collection.
+`functional` `compliance`
+
 ### Direct debit mandate document
 The PDF CommonLink produces for a signed SEPA direct debit mandate (`direct_debit_mandate_documents`), and the copy e-mail that carries it. It is CommonLink's own document, not the text signed on Qonto's page: built from the signature request trace (signer, role, place, "Je suis habilité(e)…" box, request time) and from what Qonto returns (RUM, signature date, `client_id`, IBAN shown masked: first and last 4 characters), with the creditor's name, address and ICS (`app.sepa-creditor`) and the trade register in the footer. Produced once, in the same transaction that records the signature, never regenerated nor deleted; the download serves the stored bytes of the active mandate. The copy e-mail goes once, after that transaction, to the signer's account e-mail and to the association's contact e-mail if different; a failed send is not retried (technical alert), the PDF stays downloadable.
 `technical` `compliance`

@@ -8,9 +8,12 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
 import org.commonlink.dto.DirectDebitMandateSignatureRequest
 import org.commonlink.dto.DirectDebitMandateSignatureResponse
+import org.commonlink.dto.DirectDebitMandateStateResponse
 import org.commonlink.security.ClientIpResolver
 import org.commonlink.service.DirectDebitMandateDocumentService
+import org.commonlink.service.DirectDebitMandateService
 import org.commonlink.service.DirectDebitMandateSignatureService
+import org.commonlink.service.DirectDebitMandateStandingService
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -37,6 +40,15 @@ import java.util.UUID
  * - 404 when the user has no association profile;
  * - 502 `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
  *
+ * `POST /replacement` (account change, lapsed mandate) answers like `POST /signature`, except 409 `NO_ACTIVE_MANDATE`
+ * without a signed mandate to replace (instead of `MANDATE_ALREADY_ACTIVE`).
+ *
+ * `POST /revocation` answers 200 with the new state, 409 `NO_ACTIVE_MANDATE` (nothing to revoke) or
+ * `SIGNATURE_ALREADY_IN_PROGRESS`, 422 `MANDATE_NOT_CANCELABLE`, 404 without association profile, 502
+ * `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
+ *
+ * `GET /` answers 200 with the state of the "Mandat de prélèvement" tab (database only), 404 without association profile.
+ *
  * `GET /pdf` answers 200 with the stored PDF of the signed mandate, 404 `NO_ACTIVE_MANDATE` without one, 404 without
  * association profile.
  */
@@ -47,7 +59,27 @@ class DirectDebitMandateController(
     private val signatureService: DirectDebitMandateSignatureService,
     private val clientIpResolver: ClientIpResolver,
     private val documentService: DirectDebitMandateDocumentService,
+    private val mandateService: DirectDebitMandateService,
+    private val standingService: DirectDebitMandateStandingService,
 ) {
+
+    /** State of the association's mandate for the "Mandat de prélèvement" tab: read from the database only. */
+    @GetMapping
+    @Operation(
+        summary = "State of the SEPA direct debit mandate",
+        description = "NONE, SIGNATURE_IN_PROGRESS, ACTIVE, LAPSED (36 months without a debit: publication refused, " +
+            "collection not blocked) or REVOKED; collectSuspended tells whether a revocation suspends the collection " +
+            "(REVOKED, or SIGNATURE_IN_PROGRESS after a revocation). Also whether a replacement awaits its signature, " +
+            "and the signed mandate (RUM, masked account, date, signer, role, place, lapse date, PDF). Never calls Qonto.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "State of the mandate"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
+    )
+    fun state(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<DirectDebitMandateStateResponse> =
+        ResponseEntity.ok(standingService.stateFor(UUID.fromString(principal.username)))
 
     /**
      * Records the signature request (signer, place, box, time, IP) and returns the link of Qonto's signing page. A
@@ -95,6 +127,88 @@ class DirectDebitMandateController(
             ip = clientIpResolver.resolve(request),
         )
         return ResponseEntity.ok(DirectDebitMandateSignatureResponse(link.signUrl))
+    }
+
+    /**
+     * Requests the signature of a new mandate that replaces the signed one (account change, lapsed mandate; decisions
+     * 14 and 26): same rules and trace as [requestSignature]. The signed mandate stays in force until the new one is
+     * signed; it is then replaced and canceled at Qonto.
+     */
+    @PostMapping("/replacement")
+    @Operation(
+        summary = "Request the signature of a mandate replacing the signed one",
+        description = "Account change or lapsed mandate. Same checks, trace and signing link as the signature request; " +
+            "requires a signed mandate, which stays in force until the new one is signed, then is canceled at Qonto.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Signing link"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
+        ApiResponse(
+            responseCode = "409",
+            description = "Donation collection not set up yet; or NO_ACTIVE_MANDATE; or SIGNATURE_ALREADY_IN_PROGRESS",
+            content = [Content()],
+        ),
+        ApiResponse(
+            responseCode = "422",
+            description = "SIGNER_NAME_REQUIRED, SIGNER_NAME_TOO_LONG, SIGNER_ROLE_REQUIRED, SIGNER_ROLE_TOO_LONG, " +
+                "SIGNATURE_PLACE_REQUIRED, SIGNATURE_PLACE_TOO_LONG or AUTHORISATION_REQUIRED",
+            content = [Content()],
+        ),
+        ApiResponse(responseCode = "502", description = "QONTO_UNAVAILABLE: Qonto refused or did not answer", content = [Content()]),
+        ApiResponse(responseCode = "503", description = "QONTO_NOT_CONFIGURED: Qonto not connected", content = [Content()]),
+    )
+    fun requestReplacement(
+        @AuthenticationPrincipal principal: UserDetails,
+        @RequestBody body: DirectDebitMandateSignatureRequest,
+        request: HttpServletRequest,
+    ): ResponseEntity<DirectDebitMandateSignatureResponse> {
+        val link = signatureService.requestSignature(
+            userId = UUID.fromString(principal.username),
+            signerName = body.signerName,
+            signerRole = body.signerRole,
+            signaturePlace = body.signaturePlace,
+            authorised = body.authorised == true,
+            ip = clientIpResolver.resolve(request),
+            replacement = true,
+        )
+        return ResponseEntity.ok(DirectDebitMandateSignatureResponse(link.signUrl))
+    }
+
+    /**
+     * Revokes the association's mandate (decisions 17 and 28): cancels at Qonto the mandate awaiting its signature, then
+     * the signed one. Collection is then suspended. Returns the new state.
+     */
+    @PostMapping("/revocation")
+    @Operation(
+        summary = "Revoke the SEPA direct debit mandate",
+        description = "Cancels at Qonto the mandate awaiting its signature, if any, then the signed one: collection is " +
+            "suspended and the next publication requires a new mandate. When Qonto " +
+            "refuses (a debit being processed): 422 MANDATE_NOT_CANCELABLE, the mandate stays in force.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "New state of the mandate"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
+        ApiResponse(
+            responseCode = "409",
+            description = "NO_ACTIVE_MANDATE: nothing to revoke; or SIGNATURE_ALREADY_IN_PROGRESS: a request is being created",
+            content = [Content()],
+        ),
+        ApiResponse(
+            responseCode = "422",
+            description = "MANDATE_NOT_CANCELABLE: Qonto refuses to cancel the mandate now",
+            content = [Content()],
+        ),
+        ApiResponse(responseCode = "502", description = "QONTO_UNAVAILABLE: Qonto refused or did not answer", content = [Content()]),
+        ApiResponse(responseCode = "503", description = "QONTO_NOT_CONFIGURED: Qonto not connected", content = [Content()]),
+    )
+    fun revoke(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<DirectDebitMandateStateResponse> {
+        val userId = UUID.fromString(principal.username)
+        mandateService.revoke(userId)
+        return ResponseEntity.ok(standingService.stateFor(userId))
     }
 
     /** The PDF of the association's signed mandate, as stored when it was signed: read from the database only. */

@@ -121,7 +121,7 @@ class DirectDebitMandateSyncPostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `the status CHECK is the V109 one - its name and exactly the enum values`() {
+    fun `the status CHECK is the latest one (V112) - its name and exactly the enum values`() {
         val definition = jdbc.queryForObject(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'direct_debit_mandates_status_check'",
             String::class.java,

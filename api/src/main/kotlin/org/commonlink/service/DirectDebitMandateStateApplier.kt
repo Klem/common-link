@@ -9,9 +9,11 @@ import org.commonlink.entity.DirectDebitMandateStatus.CREATION_FAILED
 import org.commonlink.entity.DirectDebitMandateStatus.DECLINED
 import org.commonlink.entity.DirectDebitMandateStatus.EXPIRED
 import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
+import org.commonlink.entity.DirectDebitMandateStatus.REPLACED
 import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.DirectDebitMandateStatus.UNRECOGNISED
 import org.commonlink.event.DirectDebitMandateApprovedEvent
+import org.commonlink.event.DirectDebitMandateReplacedEvent
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.slf4j.LoggerFactory
@@ -57,6 +59,11 @@ class DirectDebitMandateTransition(
  *
  * A move to [APPROVED] publishes [DirectDebitMandateApprovedEvent] inside the same transaction (PDF and copy e-mail of
  * the signed mandate, SEPA mandate sprint S4): it is seen once, whichever path re-read the mandate.
+ *
+ * A move to [APPROVED] while the association has another [APPROVED] mandate is a replacement (account change, lapsed
+ * mandate; S6.1, decision 26): the previous one becomes [REPLACED] in the same transaction, before the new one is
+ * written (`uq_direct_debit_mandates_approved` allows one [APPROVED] row and PostgreSQL checks it row by row), and
+ * [DirectDebitMandateReplacedEvent] has it canceled at Qonto after the commit.
  */
 @Service
 class DirectDebitMandateStateApplier(
@@ -91,6 +98,7 @@ class DirectDebitMandateStateApplier(
         fun allowed(from: DirectDebitMandateStatus, to: DirectDebitMandateStatus): Boolean = when (from) {
             in FINAL_STATUSES -> false
             APPROVED -> to == CANCELED || to == EXPIRED
+            REPLACED -> to == CANCELED || to == EXPIRED || to == DECLINED || to == UNRECOGNISED
             PENDING_SIGNATURE -> to != PENDING_SIGNATURE && to != REQUESTED && to != CREATION_FAILED
             REQUESTED -> to != REQUESTED
             else -> false
@@ -114,7 +122,8 @@ class DirectDebitMandateStateApplier(
      *
      * On an [allowed] move, writes the status and what Qonto returns (mandate and client ids, RUM, signature date,
      * IBAN), and `revoked_at` when a signed mandate becomes [CANCELED]. Without a move, only fills fields still empty.
-     * A move to [APPROVED] publishes [DirectDebitMandateApprovedEvent], in this transaction.
+     * A move to [APPROVED] publishes [DirectDebitMandateApprovedEvent], in this transaction; it first replaces the
+     * association's previous [APPROVED] mandate, if any ([replacePrevious]).
      *
      * @throws IllegalStateException when [qonto] is another Qonto mandate than the one already recorded on the row.
      * @throws NotFoundException when the mandate does not exist.
@@ -129,6 +138,8 @@ class DirectDebitMandateStateApplier(
         val target = statusOf(qonto.status)
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val transition = if (allowed(from, target)) {
+            // Before any change to this mandate: the previous one must leave APPROVED in the database first.
+            if (target == APPROVED) replacePrevious(mandate, now)
             mandate.qontoMandateId = qonto.id
             qonto.clientId?.let { mandate.qontoClientId = it }
             qonto.uniqueMandateReference?.let { mandate.uniqueMandateReference = it }
@@ -180,6 +191,24 @@ class DirectDebitMandateStateApplier(
         mandateRepository.save(mandate)
         log.info("Direct debit mandate {}: PENDING_SIGNATURE → UNRECOGNISED (unknown at Qonto)", mandateId)
         return DirectDebitMandateTransition(mandateId, from, UNRECOGNISED)
+    }
+
+    /**
+     * Moves the association's other [APPROVED] mandate, if any, to [REPLACED] (`revoked_at` set) and flushes it at
+     * once, so that its UPDATE reaches PostgreSQL before the one making [mandate] [APPROVED]. Publishes
+     * [DirectDebitMandateReplacedEvent]. Locks the previous mandate after [mandate]: no other path locks two mandates.
+     */
+    private fun replacePrevious(mandate: DirectDebitMandate, now: Instant) {
+        val previousId = mandateRepository.findFirstByAssociationIdAndStatusIn(mandate.associationId, listOf(APPROVED))
+            ?.id?.takeIf { it != mandate.id } ?: return
+        val previous = lock(previousId)
+        if (previous.status != APPROVED) return
+        previous.status = REPLACED
+        previous.revokedAt = now
+        previous.updatedAt = now
+        mandateRepository.saveAndFlush(previous)
+        log.info("Direct debit mandate {}: APPROVED → REPLACED by {}", previousId, mandate.id)
+        events.publishEvent(DirectDebitMandateReplacedEvent(previousId))
     }
 
     /** Moves a locked [REQUESTED] mandate to [CREATION_FAILED] when [condition] holds. */

@@ -14,6 +14,7 @@ import org.commonlink.service.DirectDebitMandatePdfService
 import org.commonlink.service.DirectDebitMandateQontoSync
 import org.commonlink.service.DirectDebitMandateReconciler
 import org.commonlink.service.DirectDebitMandateService
+import org.commonlink.service.DirectDebitMandateStandingService
 import org.commonlink.service.DirectDebitMandateStateApplier
 import org.commonlink.service.DirectDebitMandateWebhookService
 import org.commonlink.service.FakeQontoGateway
@@ -47,7 +48,9 @@ import javax.crypto.spec.SecretKeySpec
  * a webhook body that is never believed, the cancellation, the reconciler (absent in demo mode: built by hand on the
  * real beans), the two new repository queries executed, and S4: the signed mandate's PDF committed with the approval
  * (V111), its copy e-mail sent once, the active PDF served
- * on real SQL.
+ * on real SQL. S6.1 (V112): a signed replacement against `uq_direct_debit_mandates_approved` (the previous mandate
+ * `REPLACED` in the same transaction, then canceled at Qonto, never two `APPROVED`), the revocation suspending the
+ * collection, and `findReplaced` executed.
  */
 @TestPropertySource(properties = ["app.qonto.mock=true"])
 class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
@@ -67,6 +70,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
     @SpykBean private lateinit var pdfService: DirectDebitMandatePdfService
     @Autowired private lateinit var mockController: QontoMockController
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var standingService: DirectDebitMandateStandingService
 
     private val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
     private val secret = "webhook-secret-lot-b"
@@ -102,18 +106,22 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         )
     }
 
-    private fun associationId(): UUID {
+    private fun associationId(): UUID = association().second
+
+    /** A new association: its user's id and its own id. */
+    private fun association(): Pair<UUID, UUID> {
         val user = userRepository.save(TestFixtures.associationUser(email = "s3b-${UUID.randomUUID()}@example.com"))
-        return associationProfileRepository.save(TestFixtures.associationProfile(user, identifier = "S3B-TEST")).id!!
+        return user.id!! to associationProfileRepository.save(TestFixtures.associationProfile(user, identifier = "S3B-TEST")).id!!
     }
 
     private fun row(
         status: DirectDebitMandateStatus,
         qontoMandateId: String? = null,
         requestedAt: Instant = now,
+        associationId: UUID = associationId(),
     ): DirectDebitMandate = mandateRepository.saveAndFlush(
         DirectDebitMandate(
-            associationId = associationId(), status = status, qontoMandateId = qontoMandateId,
+            associationId = associationId, status = status, qontoMandateId = qontoMandateId,
             requestedBy = UUID.randomUUID(), requestedByEmail = "someone@example.com", signerName = "Marie Dupont",
             signerRole = "Trésorière", signaturePlace = "Poitiers", authorised = true, requestedAt = requestedAt,
             requestedIp = "203.0.113.7", createdAt = requestedAt, updatedAt = requestedAt,
@@ -121,8 +129,8 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
     )
 
     /** A mandate created at the fake gateway, awaiting its signature: our id and Qonto's. */
-    private fun pendingDemoMandate(): Pair<UUID, String> {
-        val mandateId = row(DirectDebitMandateStatus.REQUESTED).id!!
+    private fun pendingDemoMandate(associationId: UUID = associationId()): Pair<UUID, String> {
+        val mandateId = row(DirectDebitMandateStatus.REQUESTED, associationId = associationId).id!!
         val clientId = fake.createClient("at", QontoClientDraft("Les Restos", "contact@asso.example", null)).id
         val qontoId = sync.create(mandateId, clientId, "at").id
         assertEquals(DirectDebitMandateStatus.PENDING_SIGNATURE, status(mandateId))
@@ -183,7 +191,8 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         val body = webhookBody(qontoId).toByteArray()
 
         assertEquals(QontoWebhookOutcome.MANDATE, webhookService.receive(body, signatureOf(body)))
-        awaitUntil("the first re-read") { count(mandateId, "READ") == 1 }
+        // The READ answer is committed before the move it leads to: wait for both.
+        awaitUntil("the first re-read") { count(mandateId, "READ") == 1 && status(mandateId) == DirectDebitMandateStatus.APPROVED }
         val signedAt = mandateRepository.findById(mandateId).get().signedAt
         assertEquals(QontoWebhookOutcome.MANDATE, webhookService.receive(body, signatureOf(body)))
         awaitUntil("the second re-read") { count(mandateId, "READ") == 2 }
@@ -362,5 +371,68 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         every { pdfService.generate(any(), any()) } answers { callOriginal() }
         assertEquals(DirectDebitMandateStatus.APPROVED, mandateService.reRead(mandateId).to)
         assertNotNull(documentRepository.findByMandateId(mandateId))
+    }
+
+    // ── S6.1 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /** A mandate of [associationId] signed in demo mode: our id and Qonto's. */
+    private fun signedDemoMandate(associationId: UUID): Pair<UUID, String> {
+        val (mandateId, qontoId) = pendingDemoMandate(associationId)
+        assertTrue(fake.sign(qontoId))
+        assertEquals(DirectDebitMandateStatus.APPROVED, mandateService.reRead(mandateId).to)
+        return mandateId to qontoId
+    }
+
+    /** Number of `APPROVED` mandates of [associationId], read with SQL. */
+    private fun approvedCount(associationId: UUID) = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM direct_debit_mandates WHERE association_id = ? AND status = 'APPROVED'",
+        Int::class.java, associationId,
+    )
+
+    @Test
+    fun `replacement - the signed replacement makes the previous mandate REPLACED, then CANCELED at Qonto, never two APPROVED`() {
+        connect()
+        val associationId = associationId()
+        val (oldId, _) = signedDemoMandate(associationId)
+        val (newId, newQontoId) = pendingDemoMandate(associationId)
+        assertTrue(fake.sign(newQontoId))
+
+        assertEquals(DirectDebitMandateStatus.APPROVED, mandateService.reRead(newId).to)
+
+        assertEquals(1, approvedCount(associationId))
+        assertTrue(status(oldId) in setOf(DirectDebitMandateStatus.REPLACED, DirectDebitMandateStatus.CANCELED))
+        assertNotNull(mandateRepository.findById(oldId).get().revokedAt)
+        awaitUntil("the cancellation of the replaced mandate") { status(oldId) == DirectDebitMandateStatus.CANCELED }
+        assertEquals(1, count(oldId, "CANCEL"))
+        assertEquals(DirectDebitMandateStatus.APPROVED, status(newId))
+        assertNotNull(documentRepository.findByMandateId(newId), "the replacement has its own PDF")
+        assertFalse(standingService.standing(associationId).collectSuspended)
+        assertTrue(standingService.standing(associationId).canPublish)
+    }
+
+    @Test
+    fun `revocation - the signed mandate canceled at Qonto, revoked, collection suspended until a new signature`() {
+        connect()
+        val (userId, associationId) = association()
+        val (mandateId, _) = signedDemoMandate(associationId)
+
+        mandateService.revoke(userId)
+
+        val revoked = mandateRepository.findById(mandateId).get()
+        assertEquals(DirectDebitMandateStatus.CANCELED, revoked.status)
+        assertNotNull(revoked.revokedAt)
+        assertTrue(standingService.standing(associationId).collectSuspended)
+        assertFalse(standingService.standing(associationId).canPublish)
+
+        signedDemoMandate(associationId)
+        assertFalse(standingService.standing(associationId).collectSuspended)
+    }
+
+    @Test
+    fun `findReplaced - a REPLACED row is accepted by the V112 CHECK and found by the reconciler's query`() {
+        val replaced = row(DirectDebitMandateStatus.REPLACED, qontoMandateId = "q-replaced")
+        row(DirectDebitMandateStatus.APPROVED, qontoMandateId = "q-approved")
+
+        assertEquals(listOf(replaced.id), mandateRepository.findReplaced().map { it.id })
     }
 }

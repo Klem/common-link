@@ -232,6 +232,28 @@ class DirectDebitMandateSignatureServiceTest {
     }
 
     @Test
+    fun `replacement - with a signed mandate, a new mandate is created at Qonto, the signed one untouched`() {
+        every { mandateRepository.existsByAssociationIdAndStatus(associationId, APPROVED) } returns true
+
+        val link = service.requestSignature(userId, " Marie Dupont ", "Trésorière", " Poitiers ", true, "203.0.113.7", replacement = true)
+
+        assertEquals(pendingUrl, link.signUrl)
+        verify { traceService.recordSignatureRequest(userId, "Marie Dupont", "Trésorière", "Poitiers", true, "203.0.113.7") }
+        verify { sync.create(newMandateId, "cl-1", "at") }
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+    }
+
+    @Test
+    fun `replacement - without a signed mandate, 409 NO_ACTIVE_MANDATE before any trace`() {
+        val code = conflictCode {
+            service.requestSignature(userId, " Marie Dupont ", "Trésorière", " Poitiers ", true, "203.0.113.7", replacement = true)
+        }
+
+        assertEquals(DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE, code)
+        verify(exactly = 0) { traceService.recordSignatureRequest(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `a recent request in flight - 409 SIGNATURE_ALREADY_IN_PROGRESS, the cutoff is 5 minutes ago`() {
         val inFlight = mandate(REQUESTED)
         every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, any()) } returns inFlight

@@ -1,20 +1,29 @@
 package org.commonlink.service
 
+import org.commonlink.entity.DirectDebitMandateStatus
+import org.commonlink.event.DirectDebitMandateReplacedEvent
+import org.commonlink.exception.DirectDebitMandateConflictException
+import org.commonlink.exception.DirectDebitMandateErrorCode
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoNotConfiguredException
+import org.commonlink.exception.UserNotFoundException
+import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
 import java.util.UUID
 
 /**
- * Operations on an existing SEPA direct debit mandate, by its id (SEPA mandate sprint S3): the re-read at Qonto that
- * follows a webhook or the reconciler, and the cancellation (its endpoint comes with S6.1, which checks who may cancel).
+ * Operations on an existing SEPA direct debit mandate: the re-read at Qonto that follows a webhook or the reconciler,
+ * the cancellation (SEPA mandate sprint S3), the revocation by the association and the end of a replacement (S6.1).
  *
  * Not transactional on purpose, like [DirectDebitMandateSignatureService]: the access token is renewed under a row lock
  * that must not join a caller's transaction, no HTTP call runs inside a transaction, and each write goes through its own
@@ -23,11 +32,19 @@ import java.util.UUID
 @Service
 class DirectDebitMandateService(
     private val mandateRepository: DirectDebitMandateRepository,
+    private val profileRepository: AssociationProfileRepository,
     private val tokenManager: QontoTokenManager,
     private val sync: DirectDebitMandateQontoSync,
     private val technicalAlerts: ObjectProvider<TechnicalAlertService>,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        private val IN_FLIGHT = listOf(DirectDebitMandateStatus.REQUESTED, DirectDebitMandateStatus.PENDING_SIGNATURE)
+
+        /** Statuses in which a mandate is still in force at Qonto after a cancellation that did not take. */
+        private val STILL_IN_FORCE = setOf(DirectDebitMandateStatus.PENDING_SIGNATURE, DirectDebitMandateStatus.APPROVED)
+    }
 
     /**
      * Re-reads mandate [mandateId] at Qonto and applies what Qonto says (the only way a mandate changes state after its
@@ -49,7 +66,7 @@ class DirectDebitMandateService(
 
     /**
      * Cancels mandate [mandateId] at Qonto (answer kept), then re-reads it for its status (decision 28). Checks no
-     * ownership: the caller (S6.1 endpoint) does.
+     * ownership: the caller ([revoke], a replacement) does.
      *
      * @return the transition of the re-read (`CANCELED` when Qonto took the cancellation).
      * @throws NotFoundException when the mandate does not exist.
@@ -76,6 +93,99 @@ class DirectDebitMandateService(
                 ex.message,
             )
             throw DirectDebitMandateUpstreamException("Qonto refused or did not answer the cancellation of the mandate")
+        }
+    }
+
+    /**
+     * Revokes the SEPA direct debit mandate of the association of user [userId] (decisions 17 and 28): cancels at Qonto
+     * what is not final, the mandate awaiting its signature first (a first signature or a replacement), then the signed
+     * one, whose re-read moves it to `CANCELED` (`revoked_at` set) and suspends the collection.
+     *
+     * Not atomic across both: when Qonto cancels the pending mandate and then refuses the signed one, the signed mandate
+     * stays in force, the error is returned, and a new revocation resumes from there.
+     *
+     * @throws UserNotFoundException when [userId] has no association profile (404).
+     * @throws DirectDebitMandateConflictException `NO_ACTIVE_MANDATE` when there is nothing to revoke, or
+     *   `SIGNATURE_ALREADY_IN_PROGRESS` while a request is being created at Qonto (409).
+     * @throws DirectDebitMandateNotCancelableException when Qonto refuses (422 `MANDATE_NOT_CANCELABLE`, decision 28).
+     * @throws QontoNotConfiguredException when Qonto is not connected (503).
+     * @throws DirectDebitMandateVanishedException when Qonto does not know the signed mandate (502).
+     * @throws DirectDebitMandateUpstreamException when Qonto refuses otherwise, does not answer, or still shows the
+     *   mandate in force (502).
+     */
+    fun revoke(userId: UUID) {
+        val profile = profileRepository.findByUserId(userId)
+            .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }
+        val associationId = profile.id!!
+        val inFlight = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, IN_FLIGHT)
+        val active = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED))
+        if (inFlight == null && active == null) {
+            throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE,
+                "The association has no direct debit mandate to revoke",
+            )
+        }
+        if (inFlight?.status == DirectDebitMandateStatus.REQUESTED) {
+            throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS,
+                "A direct debit mandate signature request is being created",
+            )
+        }
+        inFlight?.let { pending ->
+            try {
+                requireCanceled(cancel(pending.id!!))
+            } catch (ex: DirectDebitMandateVanishedException) {
+                // Unknown at Qonto: closed by the re-read (UNRECOGNISED), nothing left to cancel.
+                if (!ex.closed) throw ex
+            }
+        }
+        active?.let { requireCanceled(cancel(it.id!!)) }
+        log.info("Direct debit mandate of association {} revoked", associationId)
+    }
+
+    /**
+     * Ends the replacement of mandate [mandateId] (`REPLACED`): re-reads it at Qonto, and cancels it there when Qonto
+     * still shows it signed. Its re-read moves it out of `REPLACED` (`CANCELED`, or `EXPIRED`, `DECLINED`,
+     * `UNRECOGNISED` when Qonto closed it otherwise). Run after the commit of the replacement ([onReplaced]) and by the
+     * mandate reconciler while it stays `REPLACED`.
+     *
+     * @return the last transition.
+     * @throws DirectDebitMandateNotCancelableException when Qonto refuses to cancel it (a debit being processed).
+     * @throws QontoNotConfiguredException when Qonto is not connected.
+     * @throws DirectDebitMandateVanishedException when Qonto does not know it (alert raised).
+     * @throws QontoException when the re-read fails.
+     * @throws DirectDebitMandateUpstreamException when the cancellation fails otherwise (alert raised).
+     */
+    fun finishReplacement(mandateId: UUID): DirectDebitMandateTransition {
+        val reRead = reRead(mandateId)
+        if (reRead.to != DirectDebitMandateStatus.REPLACED) return reRead
+        return cancel(mandateId)
+    }
+
+    /**
+     * After the commit of a replacement, cancels the replaced mandate at Qonto ([finishReplacement]), asynchronously.
+     * Never throws: a failure is logged (class only) and, when Qonto refuses the cancellation, raised as a technical
+     * alert (other failures raise theirs on the way); the mandate reconciler tries again every hour.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onReplaced(event: DirectDebitMandateReplacedEvent) {
+        runCatching { finishReplacement(event.mandateId) }.onFailure {
+            log.warn("Replaced direct debit mandate {} not canceled at Qonto: {}", event.mandateId, it.javaClass.simpleName)
+            if (it is DirectDebitMandateNotCancelableException) {
+                technicalAlerts.ifAvailable?.reportForSubject(
+                    TechnicalAlertKind.QONTO_MANDATE_FAILURE,
+                    "direct debit mandate ${event.mandateId}",
+                    "replaced mandate not cancelable at Qonto yet",
+                )
+            }
+        }
+    }
+
+    /** 502 when a cancellation left the mandate in force: Qonto answered without canceling it. */
+    private fun requireCanceled(transition: DirectDebitMandateTransition) {
+        if (transition.to in STILL_IN_FORCE) {
+            throw DirectDebitMandateUpstreamException("Qonto still shows the direct debit mandate in force")
         }
     }
 

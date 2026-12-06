@@ -52,8 +52,19 @@ interface DirectDebitMandateRepository : Repository<DirectDebitMandate, UUID> {
     fun findInFlight(): List<DirectDebitMandate>
 
     /**
+     * Every `REPLACED` mandate, still to cancel at Qonto: the mandate reconciler's sweep (partial index
+     * `idx_direct_debit_mandates_replaced`, V112).
+     */
+    @Query(
+        "SELECT m FROM DirectDebitMandate m WHERE m.status = " +
+            "org.commonlink.entity.DirectDebitMandateStatus.REPLACED",
+    )
+    fun findReplaced(): List<DirectDebitMandate>
+
+    /**
      * The association's mandate in one of [statuses], if any. Used with the in-flight statuses (`REQUESTED`,
-     * `PENDING_SIGNATURE`), of which `uq_direct_debit_mandates_in_flight` allows one row at most.
+     * `PENDING_SIGNATURE`), of which `uq_direct_debit_mandates_in_flight` allows one row at most, and with `APPROVED`,
+     * of which `uq_direct_debit_mandates_approved` allows one row at most.
      */
     fun findFirstByAssociationIdAndStatusIn(
         associationId: UUID,
