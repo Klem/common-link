@@ -48,6 +48,18 @@ class QontoUnavailableException(operation: String, val status: Int? = null, resp
 class QontoOAuthStateInvalidException(message: String) : RuntimeException(message)
 
 /**
+ * "Connecter Qonto" was authorized on a Qonto organization that is not CommonLink's (`app.qonto.expected-organization-id`),
+ * or Qonto's answer named no organization (audit M1). Nothing was stored. Never reaches an HTTP answer: the public
+ * callback turns it into a redirect to the curator page (`reason=wrong-organization&organization=<id>`).
+ *
+ * @param receivedOrganizationId Id of the organization Qonto returned, shown to the curator; null when Qonto gave none.
+ *   Never in the message, never written to the application logs; it reaches the curator page in the redirect's
+ *   query string.
+ */
+class QontoWrongOrganizationException(val receivedOrganizationId: String?) :
+    RuntimeException("The authorized Qonto organization is not the expected one")
+
+/**
  * Machine-readable reasons a Qonto action of the curator space is refused (`code` of the Problem Detail). A contract
  * with the front: never rename a value.
  */

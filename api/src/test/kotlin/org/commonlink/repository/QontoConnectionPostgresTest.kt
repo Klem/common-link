@@ -22,8 +22,9 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * V107 on a real PostgreSQL (real Flyway, `ddl-auto: validate`): the single-row index, the state CHECK, the encrypted
- * round trip, the `FOR UPDATE` read, and the CSRF state queries (single use, expiry, purge).
+ * V107 and V113 on a real PostgreSQL (real Flyway, `ddl-auto: validate`): the single-row index, the state CHECK, the
+ * encrypted round trip, the organization columns, the `FOR UPDATE` read, and the CSRF state queries (single use,
+ * expiry, purge).
  */
 class QontoConnectionPostgresTest : RealPostgresTest() {
 
@@ -68,7 +69,25 @@ class QontoConnectionPostgresTest : RealPostgresTest() {
         assertEquals("webhook offline_access", reloaded.grantedScopes)
         assertEquals(now, reloaded.connectedAt)
         assertNull(reloaded.webhookSubscriptionId)
+        assertNull(reloaded.organizationId)
+        assertNull(reloaded.organizationLegalName)
         assertNotNull(connectionRepository.findSingle())
+    }
+
+    @Test
+    fun `round trip - organization id and legal name (V113) read back`() {
+        val legalName = "É".repeat(QontoConnection.ORGANIZATION_LEGAL_NAME_LENGTH)
+        connectionRepository.saveAndFlush(
+            connection().apply {
+                organizationId = "cb47875a-9b12-416e-aa9a-265b9dfaeee7"
+                organizationLegalName = legalName
+            },
+        )
+
+        val reloaded = connectionRepository.findSingle()!!
+
+        assertEquals("cb47875a-9b12-416e-aa9a-265b9dfaeee7", reloaded.organizationId)
+        assertEquals(legalName, reloaded.organizationLegalName)
     }
 
     @Test

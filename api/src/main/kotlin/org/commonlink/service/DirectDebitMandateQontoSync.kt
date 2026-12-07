@@ -19,7 +19,8 @@ import java.util.UUID
  * ([QontoMandateResponseStore], `REQUIRES_NEW`), before any lock on the mandate.
  *
  * An error answer is kept too when Qonto sent a body (with its HTTP status), then the [QontoException] is rethrown.
- * A re-read with a status Qonto does not document raises a technical alert. A 404 on a re-read or a cancellation is
+ * A re-read with a status Qonto does not document raises a technical alert, and so does a signed mandate read with a
+ * status it cannot move to (it stays signed). A 404 on a re-read or a cancellation is
  * no step of a mandate's life (decided 04/12): see [vanished].
  */
 @Service
@@ -119,18 +120,33 @@ class DirectDebitMandateQontoSync(
      */
     fun adopt(mandateId: UUID, qonto: QontoMandate): DirectDebitMandateTransition = applyAndWatch(mandateId, qonto)
 
-    /** Applies [qonto]; alerts when it closed the mandate on a status Qonto does not document. */
+    /**
+     * Applies [qonto]; alerts ([TechnicalAlertKind.QONTO_MANDATE_STATUS_UNRECOGNISED]) when it closed the mandate on a
+     * status Qonto does not document, and when a signed (`APPROVED`) mandate is read with a status it cannot move to
+     * (`pending_signature`, `declined`, an undocumented one: audit B1): the mandate stays `APPROVED`, a human reads the
+     * stored response. Throttled per mandate by [TechnicalAlertService.reportForSubject] (cooldown only, nothing stored).
+     */
     private fun applyAndWatch(mandateId: UUID, qonto: QontoMandate): DirectDebitMandateTransition {
         val transition = applier.apply(mandateId, qonto)
         if (transition.changed && transition.to == DirectDebitMandateStatus.UNRECOGNISED) {
             log.warn("Direct debit mandate {} closed: Qonto status not documented", mandateId)
-            technicalAlerts.ifAvailable?.reportForSubject(
-                TechnicalAlertKind.QONTO_MANDATE_STATUS_UNRECOGNISED,
-                "direct debit mandate $mandateId",
-                "Qonto status: ${qonto.status}",
-            )
+            reportStatus(mandateId, "Qonto status: ${qonto.status}")
+        }
+        val target = DirectDebitMandateStateApplier.statusOf(qonto.status)
+        if (!transition.changed && transition.from == DirectDebitMandateStatus.APPROVED && target != DirectDebitMandateStatus.APPROVED) {
+            log.warn("Signed direct debit mandate {} kept APPROVED: Qonto status read as {} ignored", mandateId, target)
+            reportStatus(mandateId, "Qonto status: ${qonto.status}; signed mandate kept APPROVED")
         }
         return transition
+    }
+
+    /** Raises [TechnicalAlertKind.QONTO_MANDATE_STATUS_UNRECOGNISED] for mandate [mandateId] with [detail]. */
+    private fun reportStatus(mandateId: UUID, detail: String) {
+        technicalAlerts.ifAvailable?.reportForSubject(
+            TechnicalAlertKind.QONTO_MANDATE_STATUS_UNRECOGNISED,
+            "direct debit mandate $mandateId",
+            detail,
+        )
     }
 
     /**

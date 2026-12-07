@@ -27,7 +27,8 @@ import java.util.UUID
 /**
  * [DirectDebitMandateQontoSync] on mocks: every Qonto answer is stored before it is applied (decision 7), an error
  * body is stored with its status before the exception goes on, `mandate_not_cancelable` becomes its own exception,
- * the client's mandates are read page by page within the limit, an undocumented status raises an alert, and a 404
+ * the client's mandates are read page by page within the limit, an undocumented status raises an alert, so does a
+ * status a signed mandate cannot move to (audit B1: it stays `APPROVED`), and a 404
  * follows the rule decided on 04/12 (pending mandate closed, signed one kept, alert either way).
  */
 class DirectDebitMandateQontoSyncTest {
@@ -211,6 +212,42 @@ class DirectDebitMandateQontoSyncTest {
 
         assertEquals(PENDING_SIGNATURE, sync.adopt(mandateId, orphan).to)
         verify(exactly = 0) { store.record(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a signed mandate read with a status it cannot move to stays APPROVED and raises an alert`() {
+        listOf("declined", "pending_signature", "signed", "suspended").forEach { status ->
+            val read = qonto(status = status, signUrl = null)
+            every { gateway.getMandate("at", "q-1") } returns QontoMandateResult(QontoRawResponse(200, "{$status}"), read)
+            every { applier.apply(mandateId, read) } returns DirectDebitMandateTransition(mandateId, APPROVED, APPROVED)
+
+            assertFalse(sync.reRead(mandateId, "q-1", "at").second.changed)
+
+            verify(exactly = 1) {
+                alerts.reportForSubject(
+                    TechnicalAlertKind.QONTO_MANDATE_STATUS_UNRECOGNISED,
+                    "direct debit mandate $mandateId",
+                    "Qonto status: $status; signed mandate kept APPROVED",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a signed mandate read approved again, or canceled, raises no status alert`() {
+        val approved = qonto(status = "approved", signUrl = null)
+        val canceled = qonto(status = "canceled", signUrl = null)
+        every { gateway.getMandate("at", "q-1") } returnsMany listOf(
+            QontoMandateResult(QontoRawResponse(200, "{approved}"), approved),
+            QontoMandateResult(QontoRawResponse(200, "{canceled}"), canceled),
+        )
+        every { applier.apply(mandateId, approved) } returns DirectDebitMandateTransition(mandateId, APPROVED, APPROVED)
+        every { applier.apply(mandateId, canceled) } returns DirectDebitMandateTransition(mandateId, APPROVED, CANCELED)
+
+        sync.reRead(mandateId, "q-1", "at")
+        assertEquals(CANCELED, sync.reRead(mandateId, "q-1", "at").second.to)
+
+        verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
     }
 
     @Test

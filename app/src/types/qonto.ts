@@ -32,6 +32,10 @@ export interface QontoConnection {
   webhook: QontoWebhookStatus;
   webhookSubscribedAt: string | null;
   demoMode: boolean;
+  /** Qonto id of the connected organization, so that a curator can check it is CommonLink's; null when unknown. */
+  organizationId: string | null;
+  /** Registered name of the connected organization; null when unknown. */
+  organizationLegalName: string | null;
 }
 
 /** `POST /api/admin/qonto/connection/authorize`. */

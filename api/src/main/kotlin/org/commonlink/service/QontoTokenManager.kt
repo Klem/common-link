@@ -42,18 +42,22 @@ class QontoTokenManager(
     }
 
     /**
-     * Stores the token pair obtained by "Connecter Qonto": creates the single connection row, or updates it (state
-     * back to ACTIVE). The webhook fields are kept: [QontoConnectionService] decides whether the subscription is reused.
+     * Stores the token pair obtained by "Connecter Qonto" and the organization it gives access to: creates the single
+     * connection row, or updates it (state back to ACTIVE). The webhook fields are kept: [QontoConnectionService]
+     * decides whether the subscription is reused. The caller has already checked [organization] (audit M1).
      *
+     * @param organization Organization read with the new access token; its legal name is cut to the column length.
      * @param connectedBy Curator who started the authorization.
      * @return the scopes granted, as stored.
      */
     @Transactional
-    fun storeNewConnection(tokens: QontoTokens, connectedBy: UUID): String {
+    fun storeNewConnection(tokens: QontoTokens, organization: QontoOrganization, connectedBy: UUID): String {
         val now = now()
         val connection = connectionRepository.findForUpdate()
             ?: QontoConnection(connectedAt = now, createdAt = now, updatedAt = now)
         connection.state = QontoConnectionState.ACTIVE
+        connection.organizationId = organization.id
+        connection.organizationLegalName = organization.legalName?.take(QontoConnection.ORGANIZATION_LEGAL_NAME_LENGTH)
         connection.brokenAt = null
         connection.accessToken = tokens.accessToken
         connection.accessTokenExpiresAt = now.plusSeconds(tokens.expiresIn)

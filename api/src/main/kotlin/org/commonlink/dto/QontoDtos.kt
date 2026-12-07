@@ -35,6 +35,9 @@ enum class QontoWebhookStatus {
  * @param webhook Webhook subscription state.
  * @param webhookSubscribedAt When Qonto confirmed the subscription.
  * @param demoMode Whether this server runs Qonto's demo mode (no call to Qonto).
+ * @param organizationId Qonto id of the connected organization, shown so that a curator can check it is CommonLink's
+ *   (audit M1); null when not connected or connected before it was recorded.
+ * @param organizationLegalName Registered name of the connected organization; null when unknown.
  */
 data class QontoConnectionResponse(
     val status: QontoConnectionStatus,
@@ -47,7 +50,14 @@ data class QontoConnectionResponse(
     val webhook: QontoWebhookStatus,
     val webhookSubscribedAt: Instant?,
     val demoMode: Boolean,
-)
+    val organizationId: String?,
+    val organizationLegalName: String?,
+) {
+    /** Never prints the organization id (audit M1: the id is shown to the curator, never written to a log). */
+    override fun toString(): String =
+        "QontoConnectionResponse(status=$status, webhook=$webhook, demoMode=$demoMode, " +
+            "organizationLegalName=$organizationLegalName)"
+}
 
 /**
  * `POST /api/admin/qonto/connection/authorize`: where the curator's browser goes to authorize CommonLink at Qonto.

@@ -55,6 +55,8 @@ class AdminQontoControllerTest {
         webhook = QontoWebhookStatus.ABSENT,
         webhookSubscribedAt = null,
         demoMode = false,
+        organizationId = null,
+        organizationLegalName = null,
     )
 
     @Test
@@ -82,6 +84,20 @@ class AdminQontoControllerTest {
             .andExpect(jsonPath("$.status").value("NOT_CONNECTED"))
             .andExpect(jsonPath("$.webhook").value("ABSENT"))
             .andExpect(jsonPath("$.missingScopes[0]").value("webhook"))
+    }
+
+    @Test
+    fun `GET connection - the connected organization id and legal name are returned`() {
+        every { connectionService.status() } returns notConnected.copy(
+            status = QontoConnectionStatus.ACTIVE,
+            organizationId = "cb47875a-9b12-416e-aa9a-265b9dfaeee7",
+            organizationLegalName = "CommonLink SAS",
+        )
+
+        mockMvc.perform(get("/api/admin/qonto/connection").with(user(curatorId.toString()).roles("CURATOR")))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.organizationId").value("cb47875a-9b12-416e-aa9a-265b9dfaeee7"))
+            .andExpect(jsonPath("$.organizationLegalName").value("CommonLink SAS"))
     }
 
     @Test

@@ -87,6 +87,8 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
     /**
      * Qonto re-read a SEPA direct debit mandate with a status it does not document: the mandate is closed as
      * UNRECOGNISED and a new one is created at the next request (decision 27); a human reads the stored response.
+     * Also raised when a signed (APPROVED) mandate is read with a status it cannot move to (`pending_signature`,
+     * `declined`, an undocumented one; audit B1): the mandate stays APPROVED until a human looks at it.
      */
     QONTO_MANDATE_STATUS_UNRECOGNISED("Mandat de prélèvement : statut Qonto inconnu", "WARN"),
 

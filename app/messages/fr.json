@@ -175,6 +175,8 @@
       "connection": {
         "title": "Connexion",
         "status": "État",
+        "organization": "Organisation Qonto",
+        "organizationUnknown": "Non relevée : reconnectez Qonto pour l'afficher",
         "connectedAt": "Connectée le",
         "connectedBy": "Par",
         "lastRefreshAt": "Dernier renouvellement",
@@ -216,8 +218,10 @@
           "missing-params": "Qonto a renvoyé une réponse incomplète. Réessayez.",
           "state-invalid": "Cette demande de connexion a expiré ou a déjà servi. Relancez « Connecter Qonto ».",
           "exchange-failed": "Qonto a refusé la connexion. Réessayez dans quelques minutes.",
+          "wrong-organization": "Cette organisation Qonto n'est pas celle de CommonLink : rien n'a été enregistré, la connexion en place est conservée. Reconnectez Qonto avec un compte de l'organisation de CommonLink.",
           "unknown": "La connexion à Qonto a échoué. Réessayez."
-        }
+        },
+        "receivedOrganization": "Organisation reçue :"
       }
     }
   },

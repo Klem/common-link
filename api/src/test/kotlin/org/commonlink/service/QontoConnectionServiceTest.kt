@@ -15,9 +15,12 @@ import org.commonlink.entity.QontoConnectionState
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoOAuthStateInvalidException
 import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.exception.QontoWrongOrganizationException
 import org.commonlink.repository.QontoConnectionRepository
 import org.commonlink.repository.UserRepository
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -37,7 +40,15 @@ class QontoConnectionServiceTest {
     private val users = mockk<UserRepository>()
     private val curator = UUID.randomUUID()
 
-    private fun props(mock: Boolean = false, webhookUrl: String = this.webhookUrl, clientId: String = "client-abc") =
+    private val expectedOrganization = "cb47875a-9b12-416e-aa9a-265b9dfaeee7"
+    private val commonLinkOrganization = QontoOrganization(expectedOrganization, "CommonLink SAS")
+
+    private fun props(
+        mock: Boolean = false,
+        webhookUrl: String = this.webhookUrl,
+        clientId: String = "client-abc",
+        expectedOrganizationId: String = expectedOrganization,
+    ) =
         QontoProperties(
             authorizeUrl = "https://oauth-sandbox.staging.qonto.co/oauth2/auth",
             clientId = clientId,
@@ -45,6 +56,7 @@ class QontoConnectionServiceTest {
             redirectUri = "https://api.example.org/api/public/webhooks/qonto",
             webhookUrl = webhookUrl,
             mock = mock,
+            expectedOrganizationId = expectedOrganizationId,
         )
 
     private fun service(props: QontoProperties = props()) =
@@ -101,11 +113,14 @@ class QontoConnectionServiceTest {
     }
 
     @Test
-    fun `callback - exchanges the code, stores the tokens for the curator of the state, then subscribes`() {
+    fun `callback - exchanges the code, checks the organization, stores the tokens and the organization, then subscribes`() {
         val tokens = QontoTokens("at", "rt", 3600, QontoProperties.DEFAULT_SCOPES)
         every { stateStore.consume("state-1") } returns curator
         every { gateway.exchangeCode("code-1") } returns tokens
-        every { tokenManager.storeNewConnection(tokens, curator) } returns tokens.scope
+        // Upper case: a UUID compares case aside.
+        val organization = QontoOrganization(expectedOrganization.uppercase(), "CommonLink SAS")
+        every { gateway.getOrganization("at") } returns organization
+        every { tokenManager.storeNewConnection(tokens, organization, curator) } returns tokens.scope
         every { tokenManager.getValidAccessToken() } returns "at"
         every { gateway.listWebhookSubscriptions("at") } returns emptyList()
         every { repo.findSingle() } returns stored(subscriptionId = null, secret = null, callback = null)
@@ -114,8 +129,73 @@ class QontoConnectionServiceTest {
         val outcome = service().handleCallback("code-1", "state-1")
 
         assertEquals(QontoWebhookSubscriptionOutcome.SUBSCRIBED, outcome)
-        verify { tokenManager.storeNewConnection(tokens, curator) }
+        verifyOrder {
+            gateway.exchangeCode("code-1")
+            gateway.getOrganization("at")
+            tokenManager.storeNewConnection(tokens, organization, curator)
+        }
         verify { webhookStore.storeSubscriptionId("sub-new") }
+    }
+
+    @Test
+    fun `callback - another Qonto organization is refused, nothing stored, connection and subscription untouched`() {
+        val tokens = QontoTokens("at-other", "rt-other", 3600, QontoProperties.DEFAULT_SCOPES)
+        every { stateStore.consume("state-1") } returns curator
+        every { gateway.exchangeCode("code-1") } returns tokens
+        every { gateway.getOrganization("at-other") } returns QontoOrganization("0b5a1f0e-1111-4222-8333-444455556666", "Personal SAS")
+
+        val ex = assertThrows(QontoWrongOrganizationException::class.java) { service().handleCallback("code-1", "state-1") }
+
+        assertEquals("0b5a1f0e-1111-4222-8333-444455556666", ex.receivedOrganizationId)
+        assertFalse(ex.message!!.contains("0b5a1f0e"), "the organization id never goes into a message")
+        verify(exactly = 0) { tokenManager.storeNewConnection(any(), any(), any()) }
+        verify(exactly = 0) { tokenManager.getValidAccessToken() }
+        verify(exactly = 0) { webhookStore.storePendingSecret(any(), any()) }
+        verify(exactly = 0) { webhookStore.storeSubscriptionId(any()) }
+        verify(exactly = 0) { gateway.listWebhookSubscriptions(any()) }
+        verify(exactly = 0) { gateway.deleteWebhookSubscription(any(), any()) }
+        verify(exactly = 0) { gateway.createWebhookSubscription(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `callback - an answer without organization id is refused even when no organization is expected`() {
+        val tokens = QontoTokens("at", "rt", 3600, QontoProperties.DEFAULT_SCOPES)
+        every { stateStore.consume("state-1") } returns curator
+        every { gateway.exchangeCode("code-1") } returns tokens
+        every { gateway.getOrganization("at") } returns QontoOrganization(null, null)
+
+        val ex = assertThrows(QontoWrongOrganizationException::class.java) {
+            service(props(expectedOrganizationId = "")).handleCallback("code-1", "state-1")
+        }
+
+        assertNull(ex.receivedOrganizationId)
+        verify(exactly = 0) { tokenManager.storeNewConnection(any(), any(), any()) }
+    }
+
+    @Test
+    fun `callback - Qonto failing on the organization read stores nothing`() {
+        val tokens = QontoTokens("at", "rt", 3600, QontoProperties.DEFAULT_SCOPES)
+        every { stateStore.consume("state-1") } returns curator
+        every { gateway.exchangeCode("code-1") } returns tokens
+        every { gateway.getOrganization("at") } throws QontoUnavailableException("GET /v2/organization", 503)
+
+        assertThrows(QontoUnavailableException::class.java) { service().handleCallback("code-1", "state-1") }
+        verify(exactly = 0) { tokenManager.storeNewConnection(any(), any(), any()) }
+    }
+
+    @Test
+    fun `callback - no expected organization configured (local) accepts and records the organization read`() {
+        val tokens = QontoTokens("at", "rt", 3600, QontoProperties.DEFAULT_SCOPES)
+        val other = QontoOrganization("0b5a1f0e-1111-4222-8333-444455556666", "Sandbox SAS")
+        every { stateStore.consume("state-1") } returns curator
+        every { gateway.exchangeCode("code-1") } returns tokens
+        every { gateway.getOrganization("at") } returns other
+        every { tokenManager.storeNewConnection(tokens, other, curator) } returns tokens.scope
+
+        val outcome = service(props(webhookUrl = "", expectedOrganizationId = " ")).handleCallback("code-1", "state-1")
+
+        assertEquals(QontoWebhookSubscriptionOutcome.NOT_CONFIGURED, outcome)
+        verify { tokenManager.storeNewConnection(tokens, other, curator) }
     }
 
     @Test
@@ -187,17 +267,25 @@ class QontoConnectionServiceTest {
         assertEquals(QontoConnectionStatus.NOT_CONNECTED, status.status)
         assertEquals(QontoWebhookStatus.ABSENT, status.webhook)
         assertEquals(10, status.missingScopes.size)
+        assertNull(status.organizationId)
     }
 
     @Test
     fun `status - active, missing scopes listed, webhook active for the configured URL`() {
-        val connection = stored().apply { grantedScopes = "webhook offline_access"; connectedBy = curator }
+        val connection = stored().apply {
+            grantedScopes = "webhook offline_access"
+            connectedBy = curator
+            organizationId = commonLinkOrganization.id
+            organizationLegalName = commonLinkOrganization.legalName
+        }
         every { repo.findSingle() } returns connection
         every { users.findById(curator) } returns java.util.Optional.empty()
 
         val status = service().status()
 
         assertEquals(QontoConnectionStatus.ACTIVE, status.status)
+        assertEquals(expectedOrganization, status.organizationId)
+        assertEquals("CommonLink SAS", status.organizationLegalName)
         assertEquals(listOf("webhook", "offline_access"), status.grantedScopes)
         assertEquals(8, status.missingScopes.size)
         assertTrue("sepa_direct_debit.write" in status.missingScopes)

@@ -35,7 +35,8 @@ app:
   compliance:
     audit-chain-check:
       enabled: false
-  # The direct debit mandate reconciler is driven by its tests, never by the scheduler during a test run.
+  # The direct debit mandate reconciler (both sweeps share this initial delay) is driven by its tests, never by the
+  # scheduler during a test run.
   qonto:
     mandate-reconciler-initial-delay: PT1H
   # Unroutable on purpose: tests never call geo.api.gouv.fr (geocoding is best-effort or mocked).

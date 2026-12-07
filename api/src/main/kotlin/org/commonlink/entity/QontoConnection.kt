@@ -60,6 +60,18 @@ class QontoConnection(
     @Column(name = "connected_by")
     var connectedBy: UUID? = null,
 
+    /**
+     * Qonto id of the organization connected last (`organization.id` of `GET /v2/organization`), checked against
+     * `app.qonto.expected-organization-id` before the connection is stored (audit M1). Null on a row connected before
+     * V113. Shown to curators, never logged.
+     */
+    @Column(name = "organization_id", length = 64)
+    var organizationId: String? = null,
+
+    /** Registered name (`legal_name`) of that organization, cut to [ORGANIZATION_LEGAL_NAME_LENGTH]; null when unknown. */
+    @Column(name = "organization_legal_name", length = ORGANIZATION_LEGAL_NAME_LENGTH)
+    var organizationLegalName: String? = null,
+
     /** When Qonto was connected last (authorization code exchanged). */
     @Column(name = "connected_at", nullable = false)
     var connectedAt: Instant,
@@ -99,6 +111,11 @@ class QontoConnection(
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant = Instant.now(),
 ) {
-    /** Never prints a token nor the webhook secret. */
+    /** Never prints a token, the webhook secret nor the organization id. */
     override fun toString(): String = "QontoConnection(id=$id, state=$state, connectedAt=$connectedAt)"
+
+    companion object {
+        /** Length of `organization_legal_name` (V113). */
+        const val ORGANIZATION_LEGAL_NAME_LENGTH = 255
+    }
 }

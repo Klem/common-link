@@ -62,6 +62,17 @@ interface DirectDebitMandateRepository : Repository<DirectDebitMandate, UUID> {
     fun findReplaced(): List<DirectDebitMandate>
 
     /**
+     * Every `APPROVED` mandate, in no particular order: the mandate reconciler's daily re-read, which sees a signed
+     * mandate canceled at Qonto outside the platform (audit B1). Backed by the partial unique index
+     * `uq_direct_debit_mandates_approved` (V108), whose predicate is this condition: one row per association at most.
+     */
+    @Query(
+        "SELECT m FROM DirectDebitMandate m WHERE m.status = " +
+            "org.commonlink.entity.DirectDebitMandateStatus.APPROVED",
+    )
+    fun findApproved(): List<DirectDebitMandate>
+
+    /**
      * The association's mandate in one of [statuses], if any. Used with the in-flight statuses (`REQUESTED`,
      * `PENDING_SIGNATURE`), of which `uq_direct_debit_mandates_in_flight` allows one row at most, and with `APPROVED`,
      * of which `uq_direct_debit_mandates_approved` allows one row at most.

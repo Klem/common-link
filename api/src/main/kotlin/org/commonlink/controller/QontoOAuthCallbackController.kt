@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.commonlink.config.QontoProperties
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoOAuthStateInvalidException
+import org.commonlink.exception.QontoWrongOrganizationException
 import org.commonlink.service.QontoConnectionService
 import org.commonlink.service.QontoWebhookSubscriptionOutcome
 import org.slf4j.LoggerFactory
@@ -26,7 +27,9 @@ import java.net.URI
  * `state` (or `error`); the answer is always a 302 to the curator page `{app.qonto.redirect-base-url}/admin/qonto`:
  *
  * - `?qonto=connected&webhook=subscribed|not-configured|failed`;
- * - `?qonto=error&reason=denied|missing-params|state-invalid|exchange-failed`.
+ * - `?qonto=error&reason=denied|missing-params|state-invalid|exchange-failed`;
+ * - `?qonto=error&reason=wrong-organization&organization=<id>`: Qonto was authorized on an organization that is not
+ *   CommonLink's (audit M1); nothing stored, the id Qonto returned is shown to the curator (absent when Qonto gave none).
  *
  * Under `/api/public/`, hence `permitAll()`: the `state` (single use, 10 minutes, bound to the curator who clicked)
  * is what authenticates the callback. Never logs the code nor the state.
@@ -50,7 +53,10 @@ class QontoOAuthCallbackController(
     @GetMapping
     @Operation(
         summary = "Qonto OAuth callback (public)",
-        description = "Called by the curator's browser after the Qonto authorization. Always redirects to the curator page.",
+        description = "Called by the curator's browser after the Qonto authorization. Always redirects to the curator page: " +
+            "?qonto=connected&webhook=subscribed|not-configured|failed, or ?qonto=error&reason=denied|missing-params|" +
+            "state-invalid|exchange-failed|wrong-organization (wrong-organization: the authorized Qonto organization is " +
+            "not CommonLink's, nothing stored, its id in &organization=).",
     )
     @ApiResponses(
         ApiResponse(responseCode = "302", description = "Redirect to the curator Qonto page", content = [Content()]),
@@ -75,6 +81,14 @@ class QontoOAuthCallbackController(
             } catch (ex: QontoOAuthStateInvalidException) {
                 log.warn("Qonto callback refused: {}", ex.message)
                 mapOf("qonto" to "error", "reason" to "state-invalid")
+            } catch (ex: QontoWrongOrganizationException) {
+                // Already logged by the service (curator id only); the organization id goes to the curator page.
+                val received = ex.receivedOrganizationId?.let(::sanitizeOrganizationId)?.takeIf { it.isNotEmpty() }
+                buildMap {
+                    put("qonto", "error")
+                    put("reason", "wrong-organization")
+                    received?.let { put("organization", it) }
+                }
             } catch (ex: QontoException) {
                 log.warn("Qonto code exchange failed: {}", ex.javaClass.simpleName)
                 mapOf("qonto" to "error", "reason" to "exchange-failed")
@@ -92,8 +106,18 @@ class QontoOAuthCallbackController(
         QontoWebhookSubscriptionOutcome.FAILED -> "failed"
     }
 
+    /**
+     * A Qonto organization id (a UUID) reduced to ASCII letters, digits and hyphens, then cut, before it goes into the
+     * redirect URL: the value comes from Qonto and is put in a query string unencoded.
+     */
+    private fun sanitizeOrganizationId(id: String): String =
+        id.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }.take(MAX_ORGANIZATION_ID_LENGTH)
+
     private companion object {
         /** An OAuth error code is short; it is reduced to letters, digits and underscores, then cut, before logging. */
         const val MAX_ERROR_LENGTH = 64
+
+        /** Longest organization id sent back to the curator page (a UUID has 36 characters). */
+        const val MAX_ORGANIZATION_ID_LENGTH = 64
     }
 }

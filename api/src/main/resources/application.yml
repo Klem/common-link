@@ -321,9 +321,16 @@ app:
     # Mandate reconciler (DirectDebitMandateReconciler): interval between two re-reads of the mandates awaiting their
     # signature, in case a webhook was lost. Never runs in demo mode (QONTO_MOCK=true).
     mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
+    # Interval between two re-reads of every signed mandate (DirectDebitMandateReconciler.sweepApproved): a mandate
+    # canceled at Qonto or at the bank, outside the platform, is detected within this delay. Never in demo mode.
+    approved-mandate-sweep-delay: ${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}
     # HTTP timeouts of every call to Qonto (QontoRestClientConfig): a hung call must fail, not hold a request open.
     connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
     read-timeout: ${QONTO_READ_TIMEOUT:15s}
+    # Qonto id of CommonLink's own organization (organization.id of GET /v2/organization, shown in the curator space
+    # after a connection): "Connecter Qonto" refuses any other organization. Blank = no check (local only, WARN at
+    # startup); required in staging and prod.
+    expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID:}
 
 commonlink:
   compliance:

@@ -15,7 +15,13 @@ const ConnectError = { NOT_CONFIGURED: 'notConfigured', FAILED: 'failed' } as co
 type ConnectError = typeof ConnectError[keyof typeof ConnectError];
 
 /** Error reasons the public callback may send (`reason=`); anything else is shown as a generic failure. */
-const KNOWN_REASONS = ['denied', 'missing-params', 'state-invalid', 'exchange-failed'] as const;
+const KNOWN_REASONS = ['denied', 'missing-params', 'state-invalid', 'exchange-failed', 'wrong-organization'] as const;
+
+/**
+ * Shape of the organization id the callback sends with `reason=wrong-organization` (the API keeps ASCII letters, digits
+ * and hyphens, 64 at most); anything else is not shown.
+ */
+const ORGANIZATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 /** Webhook outcomes the public callback may send (`webhook=`). */
 const KNOWN_WEBHOOK_OUTCOMES = ['subscribed', 'not-configured', 'failed'] as const;
@@ -78,6 +84,11 @@ export default function QontoConnectionPanel() {
   const webhookOutcome = searchParams.get('webhook');
   const reasonKey = KNOWN_REASONS.find((r) => r === reason) ?? 'unknown';
   const webhookKey = KNOWN_WEBHOOK_OUTCOMES.find((w) => w === webhookOutcome);
+  const receivedOrganization = searchParams.get('organization');
+  const shownReceivedOrganization =
+    reasonKey === 'wrong-organization' && receivedOrganization && ORGANIZATION_ID_PATTERN.test(receivedOrganization)
+      ? receivedOrganization
+      : null;
 
   return (
     <div className="page">
@@ -97,6 +108,12 @@ export default function QontoConnectionPanel() {
       {result === CallbackResult.ERROR && (
         <div className="alert alert-error alert-spaced" role="alert">
           {t(`callback.error.${reasonKey}`)}
+          {shownReceivedOrganization && (
+            <>
+              {' '}{t('callback.receivedOrganization')}{' '}
+              <span className="mono" data-testid="qonto-received-organization">{shownReceivedOrganization}</span>
+            </>
+          )}
         </div>
       )}
 
@@ -116,6 +133,13 @@ export default function QontoConnectionPanel() {
               </dd>
               {connection.status !== QontoConnectionStatus.NOT_CONNECTED && (
                 <>
+                  <dt>{t('connection.organization')}</dt>
+                  <dd data-testid="qonto-organization">
+                    {connection.organizationLegalName && <span>{connection.organizationLegalName}</span>}
+                    {connection.organizationId
+                      ? <span className="mono">{connection.organizationId}</span>
+                      : !connection.organizationLegalName && t('connection.organizationUnknown')}
+                  </dd>
                   <dt>{t('connection.connectedAt')}</dt>
                   <dd>{formatDate(connection.connectedAt)}</dd>
                   <dt>{t('connection.connectedBy')}</dt>

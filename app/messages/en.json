@@ -175,6 +175,8 @@
       "connection": {
         "title": "Connection",
         "status": "State",
+        "organization": "Qonto organization",
+        "organizationUnknown": "Not recorded: reconnect Qonto to show it",
         "connectedAt": "Connected on",
         "connectedBy": "By",
         "lastRefreshAt": "Last renewal",
@@ -216,8 +218,10 @@
           "missing-params": "Qonto sent back an incomplete answer. Please try again.",
           "state-invalid": "This connection request expired or was already used. Click \"Connect Qonto\" again.",
           "exchange-failed": "Qonto refused the connection. Please try again in a few minutes.",
+          "wrong-organization": "This Qonto organization is not CommonLink's: nothing was saved and the current connection is kept. Reconnect Qonto with an account of CommonLink's organization.",
           "unknown": "The Qonto connection failed. Please try again."
-        }
+        },
+        "receivedOrganization": "Organization received:"
       }
     }
   },

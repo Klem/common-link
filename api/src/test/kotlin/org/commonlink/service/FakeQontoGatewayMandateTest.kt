@@ -26,6 +26,16 @@ class FakeQontoGatewayMandateTest {
     ).also { it.clock = Clock.fixed(Instant.parse("2026-12-03T15:00:00.789Z"), ZoneOffset.UTC) }
 
     @Test
+    fun `demo organization - the expected one when configured, the fixed demo id otherwise`() {
+        val expected = "cb47875a-9b12-416e-aa9a-265b9dfaeee7"
+        val configured = FakeQontoGateway(QontoProperties(mock = true, expectedOrganizationId = expected), mapper)
+
+        assertEquals(expected, configured.getOrganization("at").id)
+        assertEquals(FakeQontoGateway.DEMO_ORGANIZATION_ID, gateway.getOrganization("at").id)
+        assertEquals(FakeQontoGateway.DEMO_ORGANIZATION_LEGAL_NAME, gateway.getOrganization("at").legalName)
+    }
+
+    @Test
     fun `client created with the documented wrapper`() {
         val created = gateway.createClient("at", QontoClientDraft("Les Restos", "contact@asso.example", null))
 

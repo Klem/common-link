@@ -61,6 +61,21 @@ private data class QontoWebhookSubscriptionListJson(
     @field:JsonProperty("subscriptions") val subscriptions: List<QontoWebhookSubscriptionJson>?,
 )
 
+/**
+ * `GET /v2/organization`: `{"organization": {"id", "legal_name", …, "bank_accounts": […]}}`. Only the id and the legal
+ * name are mapped: the bank accounts (IBANs, balances) are never read.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+private data class QontoOrganizationEnvelopeJson(
+    @field:JsonProperty("organization") val organization: QontoOrganizationJson?,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+private data class QontoOrganizationJson(
+    @field:JsonProperty("id") val id: String?,
+    @field:JsonProperty("legal_name") val legalName: String?,
+)
+
 /** Body of `POST /v2/webhook_subscriptions`. */
 private data class QontoCreateWebhookSubscriptionJson(
     @field:JsonProperty("callback_url") val callbackUrl: String,
@@ -140,6 +155,23 @@ class QontoClient(
                 add("client_secret", properties.clientSecret)
             },
         )
+
+    /**
+     * `GET /v2/organization` (Qonto Business API, scope `organization.read`). A 2xx answer without `organization.id`
+     * gives a null [QontoOrganization.id] (the caller refuses it); a failure maps as in [api]. The body (which lists the
+     * organization's IBANs) is neither logged nor kept.
+     */
+    override fun getOrganization(accessToken: String): QontoOrganization {
+        val body = api("GET /v2/organization") {
+            restClient.get()
+                .uri("${properties.apiBaseUrl}/v2/organization")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .body(QontoOrganizationEnvelopeJson::class.java)
+        }
+        val organization = body.organization
+        return QontoOrganization(organization?.id?.takeIf { it.isNotBlank() }, organization?.legalName?.takeIf { it.isNotBlank() })
+    }
 
     /** `GET /v2/webhook_subscriptions` (first page of 100: only the subscriptions of this application and user). */
     override fun listWebhookSubscriptions(accessToken: String): List<QontoWebhookSubscription> {

@@ -10,6 +10,7 @@ import org.commonlink.entity.QontoOAuthState
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoOAuthStateInvalidException
+import org.commonlink.exception.QontoWrongOrganizationException
 import org.commonlink.repository.QontoConnectionRepository
 import org.commonlink.repository.QontoOAuthStateRepository
 import org.commonlink.repository.UserRepository
@@ -43,8 +44,9 @@ enum class QontoWebhookSubscriptionOutcome {
  * 1. [authorizationUrl]: a single-use `state` bound to the curator (10 minutes), then Qonto's authorization URL that
  *    the curator's **browser** opens (never the back). In demo mode, our own callback with a demo code instead.
  * 2. [handleCallback] (public callback `GET /api/public/webhooks/qonto`): consumes the state, exchanges the code (form
- *    body, staging header: [QontoClient]), stores the encrypted pair ([QontoTokenManager]), logs the granted scopes
- *    and warns about missing ones, then [ensureWebhookSubscription].
+ *    body, staging header: [QontoClient]), refuses any organization but CommonLink's (audit M1), stores the encrypted
+ *    pair and the organization ([QontoTokenManager]), logs the granted scopes and warns about missing ones, then
+ *    [ensureWebhookSubscription].
  *
  * No provider call runs inside a transaction: state and token writes go through their own transactional beans.
  */
@@ -103,20 +105,41 @@ class QontoConnectionService(
     }
 
     /**
-     * Completes the connection: consumes [state], exchanges [code], stores the tokens, then subscribes to the webhooks.
+     * Completes the connection: consumes [state], exchanges [code], reads the authorized organization and checks it
+     * ([checkOrganization]), stores the tokens with that organization, then subscribes to the webhooks.
      *
      * @return the outcome of the webhook subscription step (the connection itself succeeded).
      * @throws QontoOAuthStateInvalidException when the state is unknown, expired or already used (no call to Qonto).
+     * @throws QontoWrongOrganizationException when the organization is not CommonLink's or Qonto named none: nothing
+     *   stored, the connection in place and its webhook subscription untouched.
      * @throws QontoException when Qonto refuses the code or fails (nothing stored).
      */
     fun handleCallback(code: String, state: String): QontoWebhookSubscriptionOutcome {
         val curatorId = stateStore.consume(state)
         val tokens = gateway.exchangeCode(code)
-        val granted = tokenManager.storeNewConnection(tokens, curatorId)
+        val organization = gateway.getOrganization(tokens.accessToken)
+        checkOrganization(organization, curatorId)
+        val granted = tokenManager.storeNewConnection(tokens, organization, curatorId)
         val missing = missingScopes(granted)
         log.info("Qonto connected by curator {}; granted scopes: {}", curatorId, granted)
         if (missing.isNotEmpty()) log.warn("Qonto did not grant the configured scopes {}", missing)
         return ensureWebhookSubscription()
+    }
+
+    /**
+     * Refuses an [organization] without id, or whose id differs (case aside: a UUID) from
+     * `app.qonto.expected-organization-id` when that property is set (audit M1). Logs the curator only, never the
+     * organization id: the curator sees it on the curator page instead.
+     *
+     * @throws QontoWrongOrganizationException on refusal.
+     */
+    private fun checkOrganization(organization: QontoOrganization, curatorId: UUID) {
+        val received = organization.id
+        val expected = properties.expectedOrganizationId.trim()
+        if (received == null || (expected.isNotEmpty() && !received.equals(expected, ignoreCase = true))) {
+            log.warn("Qonto connection by curator {} refused: not CommonLink's Qonto organization; nothing stored", curatorId)
+            throw QontoWrongOrganizationException(received)
+        }
     }
 
     /**
@@ -175,6 +198,8 @@ class QontoConnectionService(
                 webhook = if (properties.webhookUrl.isBlank()) QontoWebhookStatus.NOT_CONFIGURED else QontoWebhookStatus.ABSENT,
                 webhookSubscribedAt = null,
                 demoMode = properties.mock,
+                organizationId = null,
+                organizationLegalName = null,
             )
         }
         return QontoConnectionResponse(
@@ -191,6 +216,8 @@ class QontoConnectionService(
             webhook = webhookStatus(connection),
             webhookSubscribedAt = connection.webhookSubscribedAt,
             demoMode = properties.mock,
+            organizationId = connection.organizationId,
+            organizationLegalName = connection.organizationLegalName,
         )
     }
 

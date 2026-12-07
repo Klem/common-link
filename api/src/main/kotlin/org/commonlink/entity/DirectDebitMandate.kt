@@ -1,6 +1,7 @@
 package org.commonlink.entity
 
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -21,8 +22,8 @@ import java.util.UUID
  * habilité(e)…" box, when, from which IP) is never updated; what Qonto returns is filled in afterwards. Rows are never deleted (kept for the whole contract, then 5
  * years); the raw Qonto responses are in [QontoMandateResponse].
  *
- * [iban] holds the IBAN as Qonto returns it, in clear (encryption: end-of-sprint audit), shown masked only. Never a
- * `data class`: [toString] prints neither the IBAN nor the trace.
+ * [iban] holds the IBAN as Qonto returns it, encrypted at rest with [ComplianceCryptoConverter] (audit 2026-12-06, M2),
+ * shown masked only. Never a `data class`: [toString] prints neither the IBAN nor the trace.
  */
 @Entity
 @Table(name = "direct_debit_mandates")
@@ -58,7 +59,11 @@ class DirectDebitMandate(
     @Column(name = "signed_at")
     var signedAt: Instant? = null,
 
-    /** IBAN as Qonto returns it (in clear, not encrypted in this sprint); displayed by its last 4 digits only. */
+    /**
+     * IBAN as Qonto returns it, encrypted at rest via [ComplianceCryptoConverter] (`v1:<iv>:<ciphertext>` in the column
+     * once `commonlink.compliance.encryption-key` is set): never filtered on in SQL. Displayed masked only.
+     */
+    @Convert(converter = ComplianceCryptoConverter::class)
     @Column(name = "iban", columnDefinition = "TEXT")
     var iban: String? = null,
 

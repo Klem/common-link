@@ -36,7 +36,9 @@ import java.util.UUID
  * `DirectDebitMandateWebhookPostgresTest`), a pending mandate is re-read, a
  * request is closed against the 5-minute cutoff, a failure on one mandate never stops the sweep, nothing runs without
  * an active Qonto connection, the interval is the bare configured property, and the bean is absent in demo mode. The
- * `REPLACED` mandates are ended one by one ([DirectDebitMandateService.finishReplacement], S6.1).
+ * `REPLACED` mandates are ended one by one ([DirectDebitMandateService.finishReplacement], S6.1). Audit B1: every
+ * `APPROVED` mandate is re-read by its own daily sweep, on its own configured interval, with the same rules (query and
+ * end-to-end cancellation on PostgreSQL in `DirectDebitMandateWebhookPostgresTest`).
  */
 class DirectDebitMandateReconcilerTest {
 
@@ -133,6 +135,45 @@ class DirectDebitMandateReconcilerTest {
 
         verify(exactly = 1) { mandateService.finishReplacement(refused.id!!) }
         verify(exactly = 1) { mandateService.finishReplacement(ended.id!!) }
+    }
+
+    @Test
+    fun `sweepApproved - each signed mandate re-read, a failure or a 404 on one never stops the others`() {
+        val failing = mandate(APPROVED)
+        val vanished = mandate(APPROVED)
+        val canceled = mandate(APPROVED)
+        every { mandateRepository.findApproved() } returns listOf(failing, vanished, canceled)
+        every { mandateService.reRead(failing.id!!) } throws QontoUnavailableException("GET /v2/sepa/direct_debit_mandates/{id}", 503)
+        every { mandateService.reRead(vanished.id!!) } throws DirectDebitMandateVanishedException(false, "gone")
+        every { mandateService.reRead(canceled.id!!) } returns DirectDebitMandateTransition(canceled.id!!, APPROVED, CANCELED)
+
+        reconciler.sweepApproved()
+
+        listOf(failing, vanished, canceled).forEach { m -> verify(exactly = 1) { mandateService.reRead(m.id!!) } }
+        verify(exactly = 0) { mandateRepository.findInFlight() }
+    }
+
+    @Test
+    fun `sweepApproved - nothing read without a connection or with a broken one`() {
+        listOf(null, QontoConnectionState.BROKEN).forEach { state ->
+            connected(state)
+            reconciler.sweepApproved()
+        }
+
+        verify(exactly = 0) { mandateRepository.findApproved() }
+        verify(exactly = 0) { mandateService.reRead(any()) }
+    }
+
+    @Test
+    fun `scheduler - the signed mandates sweep runs on its own configured interval, set in the 3 yml files`() {
+        val sweep = DirectDebitMandateReconciler::class.java.getMethod("sweepApproved").getAnnotation(Scheduled::class.java)
+
+        assertEquals("\${app.qonto.approved-mandate-sweep-delay:P1D}", sweep.fixedDelayString)
+        assertEquals("\${app.qonto.mandate-reconciler-initial-delay:PT2M}", sweep.initialDelayString)
+        listOf("application.yml", "application-staging.yml", "application-prod.yml").forEach { file ->
+            val yml = javaClass.classLoader.getResource(file)!!.readText()
+            assertTrue(yml.contains("approved-mandate-sweep-delay: \${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}"), file)
+        }
     }
 
     @Test

@@ -29,6 +29,8 @@ const connection = (overrides: Partial<QontoConnection> = {}): QontoConnection =
   webhook: QontoWebhookStatus.ABSENT,
   webhookSubscribedAt: null,
   demoMode: false,
+  organizationId: null,
+  organizationLegalName: null,
   ...overrides,
 });
 
@@ -75,6 +77,37 @@ describe('QontoConnectionPanel', () => {
     expect(screen.getByTestId('qonto-missing-scopes')).toHaveTextContent('offline_access');
     expect(screen.getByTestId('qonto-webhook')).toHaveTextContent('webhook.ACTIVE');
     expect(screen.getByRole('button', { name: 'reconnect' })).toBeInTheDocument();
+  });
+
+  it('active: shows the connected Qonto organization, legal name and id', async () => {
+    mockedGet.mockResolvedValue(connection({
+      status: QontoConnectionStatus.ACTIVE,
+      organizationId: 'cb47875a-9b12-416e-aa9a-265b9dfaeee7',
+      organizationLegalName: 'CommonLink SAS',
+    }));
+
+    render(<QontoConnectionPanel />);
+
+    const organization = await screen.findByTestId('qonto-organization');
+    expect(organization).toHaveTextContent('CommonLink SAS');
+    expect(organization).toHaveTextContent('cb47875a-9b12-416e-aa9a-265b9dfaeee7');
+  });
+
+  it('active, connected before the organization was recorded: says it is unknown', async () => {
+    mockedGet.mockResolvedValue(connection({ status: QontoConnectionStatus.ACTIVE }));
+
+    render(<QontoConnectionPanel />);
+
+    expect(await screen.findByTestId('qonto-organization')).toHaveTextContent('connection.organizationUnknown');
+  });
+
+  it('not connected: no organization row', async () => {
+    mockedGet.mockResolvedValue(connection());
+
+    render(<QontoConnectionPanel />);
+
+    await screen.findByTestId('qonto-status');
+    expect(screen.queryByTestId('qonto-organization')).not.toBeInTheDocument();
   });
 
   it('broken: warns that Qonto must be connected again', async () => {
@@ -127,6 +160,44 @@ describe('QontoConnectionPanel', () => {
     searchParams = new URLSearchParams('qonto=error&reason=<script>');
     render(<QontoConnectionPanel />);
     expect(await screen.findByText('callback.error.unknown')).toBeInTheDocument();
+  });
+
+  it('callback result: wrong organization, with the organization id received from Qonto', async () => {
+    searchParams = new URLSearchParams(
+      'qonto=error&reason=wrong-organization&organization=0b5a1f0e-1111-4222-8333-444455556666',
+    );
+    mockedGet.mockResolvedValue(connection({ status: QontoConnectionStatus.ACTIVE }));
+
+    render(<QontoConnectionPanel />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('callback.error.wrong-organization');
+    expect(alert).toHaveTextContent('callback.receivedOrganization');
+    expect(screen.getByTestId('qonto-received-organization')).toHaveTextContent('0b5a1f0e-1111-4222-8333-444455556666');
+  });
+
+  it('callback result: wrong organization without id, or with an id of an unexpected shape, shows no id', async () => {
+    searchParams = new URLSearchParams('qonto=error&reason=wrong-organization');
+    mockedGet.mockResolvedValue(connection());
+    const { unmount } = render(<QontoConnectionPanel />);
+    expect(await screen.findByText('callback.error.wrong-organization')).toBeInTheDocument();
+    expect(screen.queryByTestId('qonto-received-organization')).not.toBeInTheDocument();
+    unmount();
+
+    searchParams = new URLSearchParams('qonto=error&reason=wrong-organization&organization=<b>x</b>');
+    render(<QontoConnectionPanel />);
+    expect(await screen.findByText('callback.error.wrong-organization')).toBeInTheDocument();
+    expect(screen.queryByTestId('qonto-received-organization')).not.toBeInTheDocument();
+  });
+
+  it('callback result: an organization parameter is ignored for any other reason', async () => {
+    searchParams = new URLSearchParams('qonto=error&reason=state-invalid&organization=abc');
+    mockedGet.mockResolvedValue(connection());
+
+    render(<QontoConnectionPanel />);
+
+    expect(await screen.findByText('callback.error.state-invalid')).toBeInTheDocument();
+    expect(screen.queryByTestId('qonto-received-organization')).not.toBeInTheDocument();
   });
 
   it('load failure: shows an error', async () => {

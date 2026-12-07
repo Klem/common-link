@@ -242,6 +242,58 @@ class QontoClientTest {
         assertThrows(QontoUnauthorizedException::class.java) { client.listWebhookSubscriptions("at-1") }
     }
 
+    // ── Organization (audit M1) ──────────────────────────────────────────────────────────────────────────────
+    // Built from the documented example of GET /v2/organization (api-reference/business-api/organization-accounts/
+    // organizations/retrieve-the-authenticated-organization-and-list-bank-accounts.md, read on 2026-12-07): the
+    // `organization` wrapper, its id, slug and legal_name as in the documented example, and one bank account carrying
+    // the documented field names with illustrative values (IBAN of Qonto's mandate documentation example). Not captured
+    // from the sandbox.
+
+    private val organizationJson = """
+        {"organization":{"id":"cb47875a-9b12-416e-aa9a-265b9dfaeee7","name":"Elektro Tesla","slug":"elektro-tesla-gmbh-3066",
+          "legal_name":"Elektro Tesla GmbH","locale":"de","legal_country":"DE","legal_form":"GmbH",
+          "bank_accounts":[{"id":"0190b5e4-8a10-7c3c-a1e2-1b0a2e3f4a5b","slug":"elektro-tesla-gmbh-3066-bank-account-1",
+            "iban":"FR7630006000011234567890189","bic":"TRZOFR21XXX","currency":"EUR","balance":100.0,"balance_cents":10000,
+            "authorized_balance":100.0,"authorized_balance_cents":10000,"name":"Main account",
+            "updated_at":"2026-12-07T10:00:00.000Z","status":"active","main":true,"is_external_account":false,
+            "account_number":null}]}}
+    """.trimIndent()
+
+    @Test
+    fun `organization - bearer and staging header, id and legal name read from the organization wrapper`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/organization"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
+            .andRespond(withSuccess(organizationJson, MediaType.APPLICATION_JSON))
+
+        val organization = client.getOrganization("at-1")
+
+        server.verify()
+        assertEquals(QontoOrganization("cb47875a-9b12-416e-aa9a-265b9dfaeee7", "Elektro Tesla GmbH"), organization)
+        assertFalse(organization.toString().contains("cb47875a"), "toString never prints the organization id")
+    }
+
+    @Test
+    fun `organization - no id nor legal name gives nulls, the caller refuses it`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/organization"))
+            .andRespond(withSuccess("""{"organization":{"slug":"x","legal_name":null}}""", MediaType.APPLICATION_JSON))
+
+        assertEquals(QontoOrganization(null, null), client.getOrganization("at-1"))
+    }
+
+    @Test
+    fun `organization - 401 unauthorized, 5xx unavailable`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/organization")).andRespond(withStatus(HttpStatus.UNAUTHORIZED))
+        server.expect(requestTo("$apiBase/v2/organization")).andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+
+        assertThrows(QontoUnauthorizedException::class.java) { client.getOrganization("at-1") }
+        assertThrows(QontoUnavailableException::class.java) { client.getOrganization("at-1") }
+    }
+
     // ── SEPA direct debit mandates and clients (S3) ──────────────────────────────────────────────────────────
     // Mandate bodies captured from the Qonto sandbox on 2026-12-04 (qonto_mandate_responses): creation (201), re-read
     // once signed (its IBAN is a generated test IBAN, not an account), list of a client without mandates. Not captured (no stored answer): the `{"client": {…}}` wrapper of

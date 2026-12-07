@@ -21,12 +21,18 @@ import java.time.Clock
  * ends the replacements whose cancellation at Qonto failed after the commit (`REPLACED`, S6.1):
  * [DirectDebitMandateService.finishReplacement] re-reads each one, and cancels it when Qonto still shows it signed.
  *
+ * A second, slower sweep ([sweepApproved], once a day by default) re-reads every signed (`APPROVED`) mandate: Qonto
+ * notifies the signature only, so a mandate canceled at Qonto or at the association's bank, outside the platform, is
+ * seen there (audit B1). `APPROVED → CANCELED` sets `revoked_at`: the collection is suspended and the publication
+ * refused ([DirectDebitMandateStandingService]). A status Qonto may not give a signed mandate raises a technical alert
+ * ([DirectDebitMandateQontoSync]); a 404 keeps it signed and raises one too.
+ *
  * It decides nothing itself: re-reads go through [DirectDebitMandateService.reRead], closings through
  * [DirectDebitMandateStateApplier.closeIfStale]. Each mandate is handled independently: a failure on one never stops the
  * sweep. Skipped while CommonLink's Qonto connection is not `ACTIVE` (no token to call with).
  *
- * Absent in demo mode (`app.qonto.mock=true`, decided 04/12): no bean, so nothing is scheduled. A demo mandate is
- * signed through the demo signing endpoint, whose webhook is never lost.
+ * Absent in demo mode (`app.qonto.mock=true`, decided 04/12): no bean, so neither sweep is scheduled. A demo mandate is
+ * signed through the demo signing endpoint, whose webhook is never lost, and is never canceled outside the platform.
  */
 @Component
 @ConditionalOnProperty(prefix = "app.qonto", name = ["mock"], havingValue = "false", matchIfMissing = true)
@@ -51,11 +57,43 @@ class DirectDebitMandateReconciler(
         initialDelayString = "\${app.qonto.mandate-reconciler-initial-delay:PT2M}",
     )
     fun sweep() {
-        val connection = connectionRepository.findSingle()
-        if (connection == null || connection.state != QontoConnectionState.ACTIVE) return
+        if (!connected()) return
         sweepInFlight()
         sweepReplaced()
     }
+
+    /**
+     * Re-reads every `APPROVED` mandate at Qonto ([DirectDebitMandateService.reRead]), so that a signed mandate canceled
+     * outside the platform becomes `CANCELED` (audit B1): detected within one interval at most. Each mandate
+     * independently: a failure (404 included) is logged with its class only and the sweep goes on.
+     * Interval: `app.qonto.approved-mandate-sweep-delay` (`QONTO_APPROVED_MANDATE_SWEEP_DELAY`, 1 day by default);
+     * first run after `app.qonto.mandate-reconciler-initial-delay`, like [sweep], so a restart never postpones it.
+     * Skipped while CommonLink's Qonto connection is not `ACTIVE`.
+     */
+    @Scheduled(
+        fixedDelayString = "\${app.qonto.approved-mandate-sweep-delay:P1D}",
+        initialDelayString = "\${app.qonto.mandate-reconciler-initial-delay:PT2M}",
+    )
+    fun sweepApproved() {
+        if (!connected()) return
+        val approved = mandateRepository.findApproved()
+        if (approved.isEmpty()) return
+        var ended = 0
+        var failed = 0
+        approved.forEach { mandate ->
+            val mandateId = mandate.id!!
+            runCatching { mandateService.reRead(mandateId) }
+                .onSuccess { if (it.changed) ended++ }
+                .onFailure {
+                    failed++
+                    log.warn("Re-read of signed direct debit mandate {} failed: {}", mandateId, it.javaClass.simpleName)
+                }
+        }
+        log.info("Direct debit mandate reconciler: {} signed, {} ended, {} failed", approved.size, ended, failed)
+    }
+
+    /** Whether CommonLink's Qonto connection is `ACTIVE` (a token to call Qonto with). */
+    private fun connected(): Boolean = connectionRepository.findSingle()?.state == QontoConnectionState.ACTIVE
 
     /** Re-reads the `PENDING_SIGNATURE` mandates, closes the stale `REQUESTED` ones. */
     private fun sweepInFlight() {

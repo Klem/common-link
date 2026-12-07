@@ -5,6 +5,7 @@ import io.mockk.every
 import io.mockk.verify
 import org.commonlink.exception.QontoOAuthStateInvalidException
 import org.commonlink.exception.QontoUnauthorizedException
+import org.commonlink.exception.QontoWrongOrganizationException
 import org.commonlink.repository.UserRepository
 import org.commonlink.security.JwtAuthenticationFilter
 import org.commonlink.security.JwtService
@@ -78,6 +79,27 @@ class QontoOAuthCallbackControllerTest {
 
         mockMvc.perform(get("/api/public/webhooks/qonto").param("code", "c").param("state", "s"))
             .andExpect(redirectedUrl("$base?qonto=error&reason=state-invalid"))
+    }
+
+    @Test
+    fun `wrong organization - refused, the received organization id sent to the curator page`() {
+        every { connectionService.handleCallback(any(), any()) } throws
+            QontoWrongOrganizationException("0b5a1f0e-1111-4222-8333-444455556666")
+
+        mockMvc.perform(get("/api/public/webhooks/qonto").param("code", "c").param("state", "s"))
+            .andExpect(status().isFound)
+            .andExpect(redirectedUrl("$base?qonto=error&reason=wrong-organization&organization=0b5a1f0e-1111-4222-8333-444455556666"))
+    }
+
+    @Test
+    fun `wrong organization - no id from Qonto means no organization parameter, odd characters are dropped`() {
+        every { connectionService.handleCallback("c", "s") } throws QontoWrongOrganizationException(null)
+        every { connectionService.handleCallback("c2", "s") } throws QontoWrongOrganizationException("ab&x=<1>")
+
+        mockMvc.perform(get("/api/public/webhooks/qonto").param("code", "c").param("state", "s"))
+            .andExpect(redirectedUrl("$base?qonto=error&reason=wrong-organization"))
+        mockMvc.perform(get("/api/public/webhooks/qonto").param("code", "c2").param("state", "s"))
+            .andExpect(redirectedUrl("$base?qonto=error&reason=wrong-organization&organization=abx1"))
     }
 
     @Test

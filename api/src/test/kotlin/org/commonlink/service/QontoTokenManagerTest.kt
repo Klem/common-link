@@ -108,19 +108,36 @@ class QontoTokenManagerTest {
     }
 
     @Test
-    fun `storeNewConnection - creates the single row when none exists`() {
+    fun `storeNewConnection - creates the single row when none exists, with the organization`() {
         every { repo.findForUpdate() } returns null
         val saved = slot<QontoConnection>()
         every { repo.save(capture(saved)) } answers { saved.captured }
         val curator = UUID.randomUUID()
 
-        val scopes = manager.storeNewConnection(QontoTokens("a", "r", 3600, "webhook offline_access"), curator)
+        val scopes = manager.storeNewConnection(
+            QontoTokens("a", "r", 3600, "webhook offline_access"),
+            QontoOrganization("cb47875a-9b12-416e-aa9a-265b9dfaeee7", "CommonLink SAS"),
+            curator,
+        )
 
         assertEquals("webhook offline_access", scopes)
         assertEquals(QontoConnectionState.ACTIVE, saved.captured.state)
         assertEquals("r", saved.captured.refreshToken)
         assertEquals(curator, saved.captured.connectedBy)
         assertEquals(now, saved.captured.connectedAt)
+        assertEquals("cb47875a-9b12-416e-aa9a-265b9dfaeee7", saved.captured.organizationId)
+        assertEquals("CommonLink SAS", saved.captured.organizationLegalName)
+    }
+
+    @Test
+    fun `storeNewConnection - a legal name longer than its column is cut`() {
+        every { repo.findForUpdate() } returns null
+        val saved = slot<QontoConnection>()
+        every { repo.save(capture(saved)) } answers { saved.captured }
+
+        manager.storeNewConnection(QontoTokens("a", "r", 3600, ""), QontoOrganization("org-1", "N".repeat(300)), UUID.randomUUID())
+
+        assertEquals(QontoConnection.ORGANIZATION_LEGAL_NAME_LENGTH, saved.captured.organizationLegalName!!.length)
     }
 
     @Test
@@ -133,7 +150,7 @@ class QontoTokenManagerTest {
         every { repo.findForUpdate() } returns broken
         every { repo.save(broken) } returns broken
 
-        manager.storeNewConnection(QontoTokens("a", "r", 3600, "webhook"), UUID.randomUUID())
+        manager.storeNewConnection(QontoTokens("a", "r", 3600, "webhook"), QontoOrganization("org-1", null), UUID.randomUUID())
 
         assertEquals(QontoConnectionState.ACTIVE, broken.state)
         assertNull(broken.brokenAt)

@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
  * - Authorization: [QontoConnectionService] hands out our own callback with a code starting with [MOCK_CODE_PREFIX];
  *   any other code is refused like an expired one.
  * - Tokens: random values, 1 hour, every configured scope granted. A refresh token is single use, as at Qonto.
+ * - Organization: the expected one ([getOrganization]), so the organization check passes.
  * - Webhook subscriptions: kept in memory.
  * - Clients and SEPA direct debit mandates: kept in memory for the run, with bodies shaped like Qonto's documented
  *   ones. A created mandate is `pending_signature`; its `sign_url` is [devSignUrl], the demo endpoint that signs it
@@ -67,6 +68,12 @@ class FakeQontoGateway(
         /** IBAN of every signed demo mandate: the example of Qonto's mandate documentation. */
         const val DEMO_IBAN = "FR7630006000011234567890189"
 
+        /** Organization id of the demo when `app.qonto.expected-organization-id` is blank (local). */
+        const val DEMO_ORGANIZATION_ID = "00000000-0000-4000-8000-00000000c0de"
+
+        /** Legal name of the demo organization. */
+        const val DEMO_ORGANIZATION_LEGAL_NAME = "CommonLink (demo)"
+
         /** Qonto statuses from which a mandate can no longer be canceled. */
         private val FINAL_STATUSES = setOf("canceled", "expired", "declined")
     }
@@ -86,6 +93,13 @@ class FakeQontoGateway(
         if (!refreshToken.startsWith(MOCK_REFRESH_PREFIX) || !usedRefreshTokens.add(refreshToken)) throw QontoUnauthorizedException("token refresh_token", 400, "invalid_grant")
         return issue()
     }
+
+    /**
+     * The demo organization: its id is `app.qonto.expected-organization-id`, so the demo connection always passes the
+     * organization check, or [DEMO_ORGANIZATION_ID] when that property is blank.
+     */
+    override fun getOrganization(accessToken: String): QontoOrganization =
+        QontoOrganization(properties.expectedOrganizationId.trim().ifEmpty { DEMO_ORGANIZATION_ID }, DEMO_ORGANIZATION_LEGAL_NAME)
 
     /** The subscriptions created in this run. */
     override fun listWebhookSubscriptions(accessToken: String): List<QontoWebhookSubscription> = subscriptions.values.toList()

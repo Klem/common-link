@@ -14,6 +14,18 @@ data class QontoTokens(val accessToken: String, val refreshToken: String, val ex
 }
 
 /**
+ * The Qonto organization a token gives access to (`organization` object of `GET /v2/organization`), reduced to what
+ * the curator space shows. Its bank accounts (IBANs) are never read.
+ *
+ * @param id Qonto id of the organization (a UUID); null when Qonto's answer has none. Never logged.
+ * @param legalName Registered name (`legal_name`); null when Qonto has none.
+ */
+data class QontoOrganization(val id: String?, val legalName: String?) {
+    /** Never prints the organization id (it is shown to curators, never written to a log). */
+    override fun toString(): String = "QontoOrganization(legalName=$legalName)"
+}
+
+/**
  * A Qonto webhook subscription as listed by Qonto (the secret is never returned after creation).
  *
  * @param id Qonto id of the subscription.
@@ -95,6 +107,12 @@ interface QontoGateway {
 
     /** Renews the token pair; the refresh token passed becomes unusable at once. */
     fun refreshTokens(refreshToken: String): QontoTokens
+
+    /**
+     * The organization [accessToken] gives access to (`GET /v2/organization`, scope `organization.read`): read right
+     * after the code exchange, before anything is stored, to refuse any organization but CommonLink's (audit M1).
+     */
+    fun getOrganization(accessToken: String): QontoOrganization
 
     /** Webhook subscriptions created with this OAuth application by the connected user. */
     fun listWebhookSubscriptions(accessToken: String): List<QontoWebhookSubscription>

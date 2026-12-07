@@ -55,7 +55,9 @@ import javax.crypto.spec.SecretKeySpec
  * on real SQL. S6.1 (V112): a signed replacement against `uq_direct_debit_mandates_approved` (the previous mandate
  * `REPLACED` in the same transaction, then canceled at Qonto, never two `APPROVED`), the revocation suspending the
  * collection, and `findReplaced` executed. S6.2: the revoked mandate shown in the tab with its PDF, and the resumed
- * signature (pending link reopened, expired once canceled).
+ * signature (pending link reopened, expired once canceled). Audit B1: a signed mandate canceled at Qonto outside the
+ * platform, seen by the reconciler's daily sweep (`findApproved` executed), becomes `CANCELED` with `revoked_at`, and
+ * the collection is suspended.
  */
 @TestPropertySource(properties = ["app.qonto.mock=true"])
 class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
@@ -314,6 +316,39 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         reconciler.sweep()
 
         assertEquals(DirectDebitMandateStatus.REQUESTED, status(stale))
+    }
+
+    @Test
+    fun `reconciler - a signed mandate canceled at Qonto outside the platform becomes CANCELED, collection suspended`() {
+        connect()
+        val (_, associationId) = association()
+        val (mandateId, qontoId) = signedDemoMandate(associationId)
+        row(DirectDebitMandateStatus.REPLACED, qontoMandateId = "q-replaced-b1")
+        row(DirectDebitMandateStatus.PENDING_SIGNATURE, qontoMandateId = "q-pending-b1")
+        assertEquals(listOf(mandateId), mandateRepository.findApproved().map { it.id })
+        assertTrue(standingService.standing(associationId).canPublish)
+
+        fake.cancelMandate("at", qontoId)
+        reconciler.sweepApproved()
+
+        val canceled = mandateRepository.findById(mandateId).get()
+        assertEquals(DirectDebitMandateStatus.CANCELED, canceled.status)
+        assertNotNull(canceled.revokedAt)
+        assertTrue(standingService.standing(associationId).collectSuspended)
+        assertFalse(standingService.standing(associationId).canPublish)
+        assertTrue(mandateRepository.findApproved().isEmpty())
+    }
+
+    @Test
+    fun `reconciler - signed mandates are not re-read while the Qonto connection is not active`() {
+        connect(QontoConnectionState.BROKEN)
+        val (_, associationId) = association()
+        val mandateId = row(DirectDebitMandateStatus.APPROVED, qontoMandateId = "q-approved-b1", associationId = associationId).id!!
+
+        reconciler.sweepApproved()
+
+        assertEquals(DirectDebitMandateStatus.APPROVED, status(mandateId))
+        assertTrue(kinds(mandateId).isEmpty(), "no call to Qonto")
     }
 
     @Test

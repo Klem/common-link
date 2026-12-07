@@ -509,9 +509,8 @@ autorise CommonLink à prélever ses factures : signature sur la page de Qonto, 
 conservée avant tout appel, réponses de Qonto gardées telles quelles, notifications vérifiées puis
 relues, PDF et copie par courrier électronique, verrous de publication et de collecte (section 5.3),
 caducité, changement de compte, révocation et conservation. Elle déclare ce qui reste ouvert, notamment :
-la facturation et les prélèvements ne sont pas livrés, l'IBAN est conservé en clair en base, aucune
-suppression n'intervient à l'échéance de conservation, et un mandat signé annulé directement chez
-Qonto n'est pas détecté. Non encore déployée à cette date. Elle n'est pas comptée parmi les seize fiches
+la facturation et les prélèvements ne sont pas livrés, et aucune
+suppression n'intervient à l'échéance de conservation. *(Complément du 7 décembre 2026, non encore déployé : l'IBAN du mandat et les réponses de Qonto sont désormais chiffrés en base, avec la clé des données de conformité ; en préproduction, seulement si cette clé est définie. Un mandat signé annulé directement chez Qonto ou auprès de la banque est désormais détecté par une relecture quotidienne des mandats signés (délai réglable) : il est révoqué et la collecte suspendue, au plus un jour après l'annulation par défaut ; rien n'est relu en mode démonstration.)* Non encore déployée à cette date. Elle n'est pas comptée parmi les seize fiches
 du dispositif. Aucune conclusion sur le dispositif LCB-FT ne peut en être tirée.
 
 La saisie des représentants légaux comme bénéficiaires effectifs faisait initialement l'objet d'une fiche séparée, rédigée dans un registre technique. Elle est intégrée à la fiche *Filtrage à l'entrée en relation d'affaires*, dont elle constitue le périmètre d'application : le contrôle de gel porte sur les personnes physiques identifiées au dossier, et les conditions de leur identification ne se lisent pas utilement séparément du contrôle qu'elles alimentent.

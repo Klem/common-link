@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.TestPropertySource
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -32,7 +33,13 @@ import java.util.concurrent.TimeUnit
  * lock executed, what [DirectDebitMandateStateApplier] writes read back, and two concurrent applies of the same
  * signature giving exactly one move even when the second request loaded the row before the first committed
  * (open-in-view: the refresh after the lock).
+ *
+ * Runs with a test-only compliance key (32 zero bytes, Base64), as in production: the IBAN written by the applier is
+ * stored encrypted and read back in clear, also through the native lock query (audit 2026-12-06, M2).
  */
+@TestPropertySource(
+    properties = ["commonlink.compliance.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+)
 class DirectDebitMandateSyncPostgresTest : RealPostgresTest() {
 
     @Autowired private lateinit var userRepository: UserRepository
@@ -167,6 +174,9 @@ class DirectDebitMandateSyncPostgresTest : RealPostgresTest() {
         assertEquals(Instant.parse("2026-12-03T10:05:00Z"), signed.signedAt)
         assertEquals("FR7630006000011234567890189", signed.iban)
         assertNull(signed.revokedAt)
+        val rawIban = jdbc.queryForObject("SELECT iban FROM direct_debit_mandates WHERE id = ?", String::class.java, id)!!
+        assertTrue(rawIban.startsWith("v1:") && !rawIban.contains("FR76"), "the IBAN is stored encrypted")
+        assertEquals("FR7630006000011234567890189", transactionTemplate.execute { mandateRepository.lockById(id) }!!.iban)
 
         assertTrue(applier.apply(id, QontoMandate("q-1", "cl-1", "RUM-1", "canceled", null, null, null)).changed)
         val revoked = mandateRepository.findById(id).get()

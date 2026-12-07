@@ -33,6 +33,10 @@ import java.time.Duration
  *   interval keeps the connection alive even when nothing else calls Qonto.
  * @param connectTimeout Connection timeout of every call to Qonto ([QontoRestClientConfig]).
  * @param readTimeout Read timeout of every call to Qonto: a hung call fails instead of holding a request open.
+ * @param expectedOrganizationId Qonto id of CommonLink's own organization (`organization.id` of `GET /v2/organization`).
+ *   "Connecter Qonto" stores a connection only when the authorized organization has this id (audit M1). Blank = no
+ *   check (local only: [QontoMockGuard] warns at startup, and refuses to start under `staging` or `prod`). Not in
+ *   [toString]: the organization id is never logged.
  */
 @ConfigurationProperties(prefix = "app.qonto")
 data class QontoProperties(
@@ -51,6 +55,7 @@ data class QontoProperties(
     val tokenRefreshInterval: Duration = Duration.ofDays(7),
     val connectTimeout: Duration = Duration.ofSeconds(5),
     val readTimeout: Duration = Duration.ofSeconds(15),
+    val expectedOrganizationId: String = "",
 ) {
     /** [scopes] as a list, blanks removed. */
     val scopeList: List<String> get() = scopes.split(' ').map { it.trim() }.filter { it.isNotEmpty() }
