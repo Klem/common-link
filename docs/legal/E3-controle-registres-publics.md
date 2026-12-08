@@ -11,7 +11,7 @@
 | **Lien de suivi** | https://app.asana.com/1/1213718564226627/project/1213723193546726/task/1216210976716067 |
 | **Priorité assignée** | P1 |
 | **Date d'établissement** | 7 août 2026 — état décrit arrêté au 26 novembre 2026 |
-| **État** | Réalisé et vérifié par contrôles automatisés. Non encore déployé — la mise en production de la plateforme est conditionnée à l'achèvement de l'ensemble du dispositif. Un défaut de lecture du numéro RNA, constaté et corrigé dans le code le 26 novembre 2026, est décrit au point 4.2 quater ; la correction n'est pas encore déployée. |
+| **État** | Réalisé et vérifié par contrôles automatisés. Non encore déployé — la mise en production de la plateforme est conditionnée à l'achèvement de l'ensemble du dispositif. Un défaut de lecture du numéro RNA, constaté et corrigé dans le code le 26 novembre 2026, est décrit au point 4.2 quater ; la correction n'est pas encore déployée. Le complément du 8 décembre 2026 (point 4.2 quinquies — numéro SIREN ajouté depuis le profil) n'est pas encore déployé. |
 | **Rédacteur** | Équipe technique CommonLink |
 
 ---
@@ -281,7 +281,7 @@ instruit suppose une nouvelle consultation déclenchée par le curateur.
 compte avec son numéro SIREN, le serveur — et non le navigateur — interroge le registre national
 des entreprises, ne retient que l'enregistrement portant exactement ce numéro SIREN et en lit le
 numéro RNA, s'il en a la forme. Ce numéro devient l'identifiant principal du dossier ; le numéro
-SIREN est conservé dans son emplacement propre. La consultation est limitée à deux secondes et
+SIREN est conservé dans son emplacement propre. La consultation est limitée à deux secondes pour la connexion et deux pour la réponse, et
 n'est jamais bloquante : en cas d'échec ou d'absence de numéro RNA, le numéro SIREN reste
 l'identifiant principal, comme auparavant. Les dossiers existants ne sont pas modifiés. Cette
 consultation ne vérifie rien : elle ne fait que compléter l'identifiant, la vérification restant
@@ -301,6 +301,43 @@ assurée par le logiciel et non par une contrainte de la base de données. **Ell
 le refus porte sur l'identifiant principal des dossiers existants. Un dossier dont l'identifiant
 principal est resté le numéro SIREN — créé avant le 26 novembre 2026, ou créé alors que le registre
 était injoignable — n'empêche pas la même association de s'inscrire ensuite par son numéro RNA.
+
+### 4.2 quinquies Complément du 8 décembre 2026 — le numéro SIREN ajouté par l'association depuis son profil
+
+*Non encore déployé.* La facturation de la commission de CommonLink par l'intermédiaire de Qonto,
+en cours de réalisation, transmettra à Qonto le numéro SIREN de l'association lorsqu'il est connu,
+son numéro RNA à défaut : le service qui prépare ces données existe, il n'est pas encore appelé.
+Une association inscrite par son numéro RNA n'a de numéro SIREN dans son dossier que si elle l'a
+saisi elle-même dans son profil : il n'est pas demandé à l'inscription, et le numéro SIREN retrouvé
+par la consultation du curateur reste dans la ligne de contrôle sans être reporté dans le dossier
+(point 4.1). Le champ SIREN de l'écran « Informations » du profil, qui existait déjà, est intitulé
+désormais « SIREN, si votre association en a un » et reste facultatif. Les règles qui l'encadrent
+sont désormais les suivantes :
+
+- **Format.** Exactement neuf chiffres, contrôlé à l'écran et par le serveur. La règle antérieure
+  admettait neuf caractères alphanumériques.
+- **Ajout possible après la vérification, modification impossible ensuite.** Le champ était
+  verrouillé dès la vérification du dossier par le curateur. Une association vérifiée qui n'a pas de
+  numéro SIREN peut désormais en ajouter un ; une fois un numéro enregistré sur un dossier vérifié, il
+  ne peut plus être modifié. Avant la vérification, il reste modifiable.
+- **Un numéro n'est jamais effacé.** Un champ vidé laisse le numéro enregistré en place ; la règle
+  antérieure l'effaçait tant que le dossier n'était pas vérifié.
+- **Unicité.** Un numéro déjà porté par une autre association — comme numéro SIREN ou comme
+  identifiant principal — est refusé, ce que la création de compte faisait déjà (point 4.2 bis). Ce
+  refus est assuré par le logiciel et non par une contrainte de la base de données ; un index non
+  unique (migration **V115**) sert seulement à accélérer la recherche. Il ne couvre pas un numéro
+  inscrit par un autre chemin (reprise de données, intervention directe en base).
+- **Cohérence avec le numéro RNA, sans garantie.** Pour une association identifiée par son numéro
+  RNA, le serveur interroge le registre national des entreprises (consultation limitée à deux
+  secondes pour la connexion et deux pour la réponse), ne retient que l'enregistrement portant exactement le numéro SIREN saisi et refuse ce
+  numéro si cet enregistrement porte un **autre** numéro RNA. Si l'enregistrement ne porte aucun
+  numéro RNA, s'il n'est pas trouvé ou si le registre est injoignable, le numéro est accepté. Cette
+  consultation ne vérifie pas le dossier et ne se substitue pas à celle du curateur.
+
+**Ce que ce complément ne couvre pas.** Un numéro SIREN ajouté après la vérification du dossier ne
+déclenche aucune nouvelle consultation du curateur et n'est examiné par lui qu'à sa prochaine
+consultation, s'il en déclenche une. Les numéros déjà enregistrés ne sont pas revérifiés et aucune
+reprise de données n'est effectuée.
 
 ### 4.3 Deux caractéristiques à souligner devant la commission
 
@@ -453,5 +490,5 @@ qu'une évolution ultérieure ne puisse pas les remettre en cause par inadvertan
 
 ---
 
-*Document établi le 7 août 2026, état arrêté au 13 août 2026, complété le 21 août 2026 (point 4.2 bis — entrée par un numéro SIREN auto-déclaré) et le 26 novembre 2026 (point 4.2 quater — lecture du numéro RNA corrigée, numéro RNA retrouvé à la création de compte, unicité du numéro RNA). Une fiche de même nature est produite
+*Document établi le 7 août 2026, état arrêté au 13 août 2026, complété le 21 août 2026 (point 4.2 bis — entrée par un numéro SIREN auto-déclaré) et le 26 novembre 2026 (point 4.2 quater — lecture du numéro RNA corrigée, numéro RNA retrouvé à la création de compte, unicité du numéro RNA) et le 8 décembre 2026 (point 4.2 quinquies — numéro SIREN ajouté depuis le profil). Une fiche de même nature est produite
 pour chaque contrôle du dispositif LCB-FT au fur et à mesure de sa réalisation.*

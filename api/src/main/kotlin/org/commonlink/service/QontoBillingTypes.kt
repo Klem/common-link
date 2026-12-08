@@ -35,7 +35,9 @@ data class QontoAddress(val streetAddress: String, val city: String, val zipCode
 
 /**
  * The fields of a Qonto client CommonLink changes (`PATCH /v2/clients/{id}`). Qonto changes only the fields sent: a
- * null field is not sent, so it stays as it is at Qonto. At least one field must be set.
+ * null field is not sent, so it stays as it is at Qonto. A field named in [clear] is sent as JSON `null`, which erases
+ * it at Qonto (sandbox, 2026-12-08, R3: `null` and `""` both erase `vat_number` and `e_invoicing_address`). At least
+ * one field must be set or cleared.
  *
  * @param name Name of the association, at most 250 characters.
  * @param email Contact e-mail of the association (where Qonto would write; CommonLink never asks Qonto to).
@@ -45,6 +47,7 @@ data class QontoAddress(val streetAddress: String, val city: String, val zipCode
  * @param eInvoicingAddress E-invoicing address (`siren`, `siren_siret`… format); must exist in the Annuaire.
  * @param currency ISO 4217 currency, `EUR` (needed by an invoice that carries none).
  * @param locale Language of the client's documents (`fr`).
+ * @param clear JSON names of fields to erase, among [CLEARABLE_FIELDS]; none of them may also be set.
  */
 class QontoClientUpdate(
     val name: String? = null,
@@ -55,9 +58,21 @@ class QontoClientUpdate(
     val eInvoicingAddress: String? = null,
     val currency: String? = null,
     val locale: String? = null,
+    val clear: Set<String> = emptySet(),
 ) {
+    companion object {
+        /**
+         * The fields CommonLink may erase: the e-invoicing address, set only for an association with a SIREN and erased
+         * otherwise, so that a stale address never survives at Qonto (tried in the sandbox, R3). `vat_number` is never
+         * sent nor erased (Julian, J16).
+         */
+        val CLEARABLE_FIELDS = setOf("e_invoicing_address")
+    }
+
     init {
-        require(fields().isNotEmpty()) { "a client update needs at least one field" }
+        require(fields().isNotEmpty() || clear.isNotEmpty()) { "a client update needs at least one field" }
+        require(CLEARABLE_FIELDS.containsAll(clear)) { "only $CLEARABLE_FIELDS can be cleared" }
+        require(clear.none { it in fields() }) { "a field cannot be both set and cleared" }
         require(name == null || name.length in 1..250) { "name must be 1 to 250 characters" }
         require(taxIdentificationNumber == null || taxIdentificationNumber.length in 1..20) {
             "tax_identification_number must be 1 to 20 characters"
@@ -77,8 +92,8 @@ class QontoClientUpdate(
         eInvoicingAddress?.let { "e_invoicing_address" },
     )
 
-    /** The names of the fields set only: no e-mail, no address, no identifier. */
-    override fun toString(): String = "QontoClientUpdate(fields=${fields()})"
+    /** The names of the fields set and cleared only: no e-mail, no address, no identifier. */
+    override fun toString(): String = "QontoClientUpdate(fields=${fields()}, clear=${clear.sorted()})"
 }
 
 /**

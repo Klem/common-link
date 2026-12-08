@@ -213,6 +213,81 @@ class AssociationControllerTest {
     }
 
     @Test
+    fun `updateProfile - 422 when the SIREN has letters, even 9 alphanumerics (billing sprint F2)`() {
+        mockMvc.perform(
+            patch("/api/association/me")
+                .with(user(userId.toString()).roles("ASSOCIATION"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"siren":"12345678A"}""")
+        )
+            .andExpect(status().`is`(422))
+            .andExpect(jsonPath("$.errors", org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("siren"))))
+        verify(exactly = 0) { associationService.updateProfile(any(), any()) }
+    }
+
+    @Test
+    fun `updateProfile - 422 with code SIREN_RNA_MISMATCH from the service`() {
+        every { associationService.updateProfile(userId, any()) } throws org.commonlink.exception.AssociationSirenException(
+            org.commonlink.exception.AssociationSirenErrorCode.SIREN_RNA_MISMATCH, "The SIREN does not belong to this association",
+        )
+
+        mockMvc.perform(
+            patch("/api/association/me")
+                .with(user(userId.toString()).roles("ASSOCIATION"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"siren":"404833048"}""")
+        )
+            .andExpect(status().`is`(422))
+            .andExpect(jsonPath("$.code").value("SIREN_RNA_MISMATCH"))
+    }
+
+    @Test
+    fun `updateProfile - an empty SIREN passes validation and reaches the service as a no-change`() {
+        val req = slot<org.commonlink.dto.UpdateAssociationProfileRequest>()
+        every { associationService.updateProfile(userId, capture(req)) } returns sampleProfile
+
+        mockMvc.perform(
+            patch("/api/association/me")
+                .with(user(userId.toString()).roles("ASSOCIATION"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"siren":""}""")
+        )
+            .andExpect(status().isOk)
+        assertEquals("", req.captured.siren)
+    }
+
+    @Test
+    fun `updateProfile - 409 with code SIREN_ALREADY_REGISTERED from the service`() {
+        every { associationService.updateProfile(userId, any()) } throws org.commonlink.exception.SirenAlreadyRegisteredException()
+
+        mockMvc.perform(
+            patch("/api/association/me")
+                .with(user(userId.toString()).roles("ASSOCIATION"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"siren":"404833048"}""")
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("SIREN_ALREADY_REGISTERED"))
+    }
+
+    @Test
+    fun `updateProfile - 422 when the city exceeds 50 characters or the address 250`() {
+        listOf(
+            """{"city":"${"C".repeat(51)}"}""" to "city",
+            """{"addressLine1":"${"A".repeat(251)}"}""" to "addressLine1",
+        ).forEach { (body, field) ->
+            mockMvc.perform(
+                patch("/api/association/me")
+                    .with(user(userId.toString()).roles("ASSOCIATION"))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body)
+            )
+                .andExpect(status().`is`(422))
+                .andExpect(jsonPath("$.errors", org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString(field))))
+        }
+    }
+
+    @Test
     fun `updateProfile - 400 when creation year out of range`() {
         mockMvc.perform(
             patch("/api/association/me")

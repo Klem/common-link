@@ -441,7 +441,9 @@
       "rateLimitExceeded": "Trop de requêtes. Veuillez attendre {seconds} secondes.",
       "receiptDownloadFailed": "Impossible de télécharger le reçu.",
       "serverError": "Une erreur est survenue. Veuillez réessayer.",
-      "sessionExpired": "Votre session a expiré. Veuillez vous reconnecter."
+      "sessionExpired": "Votre session a expiré. Veuillez vous reconnecter.",
+      "sirenAlreadyRegistered": "Ce SIREN est déjà rattaché à une autre association sur CommonLink. Contactez-nous si vous pensez qu'il s'agit d'une erreur.",
+      "sirenRnaMismatch": "D'après le registre des entreprises, ce SIREN appartient à une autre association que votre numéro RNA. Vérifiez-le, ou contactez-nous."
     },
     "landingConfigSaved": "Landing page mise à jour.",
     "landingLogoSaved": "Logo enregistré.",
@@ -1178,7 +1180,9 @@
           "phoneFormat": "Veuillez saisir un numéro de téléphone valide (6–20 caractères).",
           "postalCodeFormat": "Le code postal doit contenir 5 chiffres.",
           "rnaFormat": "Le N° RNA doit être au format W suivi de 9 chiffres (ex. W123456789).",
-          "sirenFormat": "Le SIREN doit contenir exactement 9 caractères alphanumériques."
+          "sirenFormat": "Le SIREN doit contenir exactement 9 chiffres.",
+          "cityMax": "La ville ne peut pas dépasser 50 caractères.",
+          "addressMax": "L'adresse ne peut pas dépasser 250 caractères."
         },
         "identifier": "N° RNA",
         "infos": {
@@ -1346,7 +1350,7 @@
         "signerRole": "Fonction du signataire",
         "signerRolePlaceholder": "Trésorier",
         "signerRoleTip": "Fonction de la personne qui apparaîtra sur les reçus fiscaux.",
-        "siren": "SIREN",
+        "siren": "SIREN, si votre association en a un",
         "subtitle": "Gérez les informations et la vérification de votre association.",
         "setupNotice": {
           "title": "Aucune de ces étapes n'est requise pour créer vos campagnes.",
@@ -1502,7 +1506,8 @@
             "notCancelable": "Ce mandat de prélèvement ne peut pas être annulé en raison d'un prélèvement en cours de traitement. Veuillez réessayer plus tard.",
             "generic": "Une erreur est survenue. Réessayez dans quelques instants."
           }
-        }
+        },
+        "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },
       "profileCompletion": {
         "fields": {

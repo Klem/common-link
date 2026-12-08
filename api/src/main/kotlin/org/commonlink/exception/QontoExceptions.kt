@@ -87,6 +87,14 @@ object QontoApiErrors {
      * and on `mark_as_paid` for a date in the future or a `draft` / `canceled` invoice.
      */
     const val INVALID = "invalid"
+
+    /**
+     * HTTP 422 on `POST /v2/client_invoices` when the client lacks a field the invoice needs (sandbox, 2026-12-08, R2):
+     * « `billing_address` must have a value » (`source.pointer` `/data/attributes/customer/billing_address`), then, once
+     * the address is set, « `tin_number` must have a value » (`/data/attributes/customer/tin_number`), the client's
+     * `tax_identification_number`.
+     */
+    const val REQUIRED = "required"
 }
 
 /**

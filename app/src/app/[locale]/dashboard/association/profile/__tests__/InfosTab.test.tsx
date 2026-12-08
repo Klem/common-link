@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => ({ get: () => null }),
 }));
 
-const mockUpdateProfile = vi.fn().mockResolvedValue(undefined);
+const mockUpdateProfile = vi.fn().mockResolvedValue(true);
 const mockProfile: AssociationProfileDto = {
   id: 'uuid-1',
   name: 'Les Petits Écoliers',
@@ -41,9 +41,12 @@ const mockProfile: AssociationProfileDto = {
   gtmContainerId: null,
 };
 
+/** The profile the mocked hook returns; a test may swap it (e.g. a verified association). */
+let currentProfile: AssociationProfileDto = mockProfile;
+
 vi.mock('@/hooks/dashboard/useAssociationProfile', () => ({
   useAssociationProfile: () => ({
-    profile: mockProfile,
+    profile: currentProfile,
     isLoading: false,
     error: null,
     isSuccess: false,
@@ -113,6 +116,7 @@ describe('Onglet Informations — profile/page.tsx', () => {
   beforeEach(() => {
     mockUpdateProfile.mockClear();
     mockRefreshMandate.mockClear();
+    currentProfile = mockProfile;
   });
 
   it('affiche les champs read-only Nom et SIRET désactivés', () => {
@@ -206,6 +210,81 @@ describe('Onglet Informations — profile/page.tsx', () => {
     await waitFor(() => {
       expect(mockUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ postalCode: '75009', city: 'Paris' }));
     });
+  });
+
+  // ── SIREN, si votre association en a un (billing sprint F2) ─────────────────
+
+  describe('SIREN field', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const sirenInput = () => screen.getByLabelText('association.profile.siren');
+
+    it('a verified association with a SIREN cannot change it', () => {
+      currentProfile = { ...mockProfile, verificationStatus: 'VERIFIED' };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).toBeDisabled();
+      expect(screen.getAllByText('association.profile.readOnly.verified').length).toBeGreaterThan(0);
+      expect(screen.queryByText('association.profile.sirenFinalOnceSaved')).not.toBeInTheDocument();
+    });
+
+    it('a verified association without SIREN may add one, warned that it is final, and it is autosaved', async () => {
+      currentProfile = { ...mockProfile, verificationStatus: 'VERIFIED', siren: null };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).not.toBeDisabled();
+      expect(screen.getByText('association.profile.sirenFinalOnceSaved')).toBeInTheDocument();
+
+      fireEvent.change(sirenInput(), { target: { value: '404833048' } });
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(800); });
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({ siren: '404833048' }, true);
+    });
+
+    it('a SIREN refused by the API stays unsaved: the form stays dirty, the Save button available', async () => {
+      currentProfile = { ...mockProfile, siren: null };
+      mockUpdateProfile.mockResolvedValueOnce(false);
+      render(<AssociationProfilePage />);
+
+      fireEvent.change(sirenInput(), { target: { value: '404833048' } });
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(800); });
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({ siren: '404833048' }, true);
+      expect(screen.getByRole('button', { name: /association\.profile\.save/i })).not.toBeDisabled();
+    });
+
+    it.each(['12345678A', '12345678', '404 833 048'])('refuses %s (9 digits only) and sends nothing', async (value) => {
+      currentProfile = { ...mockProfile, siren: null };
+      render(<AssociationProfilePage />);
+
+      fireEvent.change(sirenInput(), { target: { value } });
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(800); });
+
+      expect(screen.getByText('dashboard.association.profile.errors.sirenFormat')).toBeInTheDocument();
+      expect(mockUpdateProfile).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['association.profile.city', 'C'.repeat(51), 'dashboard.association.profile.errors.cityMax'],
+    ['association.profile.addressLine1', 'A'.repeat(251), 'dashboard.association.profile.errors.addressMax'],
+  ])('refuses %s over the Qonto limit (mirror of the backend @Size)', async (label, value, error) => {
+    render(<AssociationProfilePage />);
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /association\.profile\.save/i })); });
+
+    await waitFor(() => expect(screen.getByText(error)).toBeInTheDocument());
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
   });
 
   // ── Debounced autosave ──────────────────────────────────────────────────────

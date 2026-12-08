@@ -227,6 +227,18 @@ par aucune des sources consultées — aucune des cinq annonces anciennes éprou
 2026 n'a pu être résolue. Cette restriction est en tension avec le point 2 ci-dessus, qui inclut les
 dossiers identifiés par leur seul numéro RNA ; elle est portée à l'arbitrage en section 7.3.
 
+**Complément du 8 décembre 2026 — le numéro SIREN ajouté depuis le profil** *(non encore déployé)*
+
+Une association inscrite par son numéro RNA peut désormais donner son numéro SIREN dans le champ
+facultatif « SIREN, si votre association en a un » de son profil, y compris après la vérification de
+son dossier tant qu'aucun numéro n'est enregistré ; un numéro enregistré sur un dossier vérifié ne
+peut plus être modifié, et un champ vidé ne l'efface jamais. Le numéro doit compter neuf chiffres ;
+il est refusé s'il est déjà porté par une autre association (par le logiciel, sans contrainte de la
+base de données) ou si le registre national des entreprises le rattache à un autre numéro RNA — sans
+garantie : un registre muet ou injoignable laisse passer le numéro. Ce numéro n'est pas revu par le
+curateur avant sa prochaine consultation des registres. Voir le point 4.2 quinquies de la fiche E3 —
+Contrôle des registres publics.
+
 **Complément du 12 octobre 2026 — suivi du dossier chez le prestataire de paiement**
 
 Le parcours d'ouverture du compte bancaire a été refondu le 12 octobre 2026. Trois points sont

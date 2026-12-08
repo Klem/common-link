@@ -570,7 +570,43 @@ class QontoClientTest {
 
         server.verify()
         assertEquals(QontoClientInfo("01a2408c-766e-7eed-9b87-93805455224c", false), info)
-        assertEquals("QontoClientUpdate(fields=[email, currency, billing_address])", update.toString())
+        assertEquals("QontoClientUpdate(fields=[email, currency, billing_address], clear=[])", update.toString())
+    }
+
+    @Test
+    fun `update client - the e-invoicing address alone, as the second PATCH of billing sprint F2`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients/cl-1"))
+            .andExpect(method(HttpMethod.PATCH))
+            .andExpect(content().json("""{"e_invoicing_address":"404833048"}""", true))
+            .andRespond(withSuccess(fixture("client.json"), MediaType.APPLICATION_JSON))
+
+        client.updateClient("at-1", "cl-1", QontoClientUpdate(eInvoicingAddress = "404833048"))
+
+        server.verify()
+    }
+
+    @Test
+    fun `update client - the cleared e-invoicing address sent as JSON null (sandbox R3), never both set and cleared`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients/cl-1"))
+            .andExpect(method(HttpMethod.PATCH))
+            .andExpect(content().json("""{"currency":"EUR","e_invoicing_address":null}""", true))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("\"e_invoicing_address\":null")))
+            .andRespond(withSuccess(fixture("client.json"), MediaType.APPLICATION_JSON))
+        val update = QontoClientUpdate(currency = "EUR", clear = setOf("e_invoicing_address"))
+
+        client.updateClient("at-1", "cl-1", update)
+
+        server.verify()
+        assertEquals("QontoClientUpdate(fields=[currency], clear=[e_invoicing_address])", update.toString())
+        // Clearing alone is an update; vat_number (never erased, J16), another field or a set field cannot be cleared.
+        QontoClientUpdate(clear = setOf("e_invoicing_address"))
+        assertThrows(IllegalArgumentException::class.java) { QontoClientUpdate(clear = setOf("vat_number")) }
+        assertThrows(IllegalArgumentException::class.java) { QontoClientUpdate(clear = setOf("billing_address")) }
+        assertThrows(IllegalArgumentException::class.java) {
+            QontoClientUpdate(eInvoicingAddress = "404833048", clear = setOf("e_invoicing_address"))
+        }
     }
 
     @Test

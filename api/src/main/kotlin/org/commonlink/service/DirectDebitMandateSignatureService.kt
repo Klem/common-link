@@ -1,5 +1,6 @@
 package org.commonlink.service
 
+import org.commonlink.dto.SIREN_REGEX
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.QontoConnectionState
@@ -74,7 +75,7 @@ class DirectDebitMandateSignatureService(
         val STALE_REQUEST_AFTER: Duration = Duration.ofMinutes(5)
 
         /** A SIREN: 9 digits. Never the RNA identifier, which is not one. */
-        private val SIREN = Regex("^[0-9]{9}$")
+        private val SIREN = Regex(SIREN_REGEX)
 
         private val IN_FLIGHT = listOf(DirectDebitMandateStatus.REQUESTED, DirectDebitMandateStatus.PENDING_SIGNATURE)
     }

@@ -441,7 +441,9 @@
       "rateLimitExceeded": "Too many requests. Please wait {seconds} seconds.",
       "receiptDownloadFailed": "Unable to download the receipt.",
       "serverError": "An error occurred. Please try again.",
-      "sessionExpired": "Your session has expired. Please log in again."
+      "sessionExpired": "Your session has expired. Please log in again.",
+      "sirenAlreadyRegistered": "This SIREN is already linked to another association on CommonLink. Contact us if you think this is a mistake.",
+      "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us."
     },
     "landingConfigSaved": "Landing page updated.",
     "landingLogoSaved": "Logo saved.",
@@ -1178,7 +1180,9 @@
           "phoneFormat": "Please enter a valid phone number (6–20 characters).",
           "postalCodeFormat": "Postal code must be 5 digits.",
           "rnaFormat": "RNA must be W followed by 9 digits (e.g. W123456789).",
-          "sirenFormat": "SIREN must be exactly 9 alphanumeric characters."
+          "sirenFormat": "The SIREN must be exactly 9 digits.",
+          "cityMax": "The city cannot exceed 50 characters.",
+          "addressMax": "The address cannot exceed 250 characters."
         },
         "identifier": "N° RNA",
         "infos": {
@@ -1346,7 +1350,7 @@
         "signerRole": "Signer role / title",
         "signerRolePlaceholder": "Treasurer",
         "signerRoleTip": "Role of the person who will appear on tax receipts.",
-        "siren": "SIREN",
+        "siren": "SIREN, if your association has one",
         "subtitle": "Manage your association's information and verification.",
         "setupNotice": {
           "title": "None of these steps is required to start creating campaigns.",
@@ -1502,7 +1506,8 @@
             "notCancelable": "This direct debit mandate cannot be canceled because a direct debit is being processed. Please try again later.",
             "generic": "Something went wrong. Please try again in a moment."
           }
-        }
+        },
+        "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },
       "profileCompletion": {
         "fields": {

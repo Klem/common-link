@@ -45,7 +45,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   `unpaid` invoices numbered `DEMO-<year>-NNNN` whose PDF id appears after creation and whose PDF is generated on
  *   the spot, one-off direct debits on an approved mandate with one collection each, cancellation as documented, and
  *   [settleCollection] to play the bank's answer. No dev route yet (F5 adds it with the webhooks). Its refusals
- *   include those the sandbox answered on 2026-12-08 (`customer_not_found`, `issue_date_in_future`, 400 `invalid`
+ *   include those the sandbox answered on 2026-12-08 (`customer_not_found`, `issue_date_in_future`, 422 `required` for
+ *   a client without billing address or `tax_identification_number`, 400 `invalid`
  *   « mandate status not allowed » on a canceled mandate, 404 « Subscription not found », `subscription_not_cancelable`);
  *   the others are marked as assumed where thrown.
  */
@@ -69,14 +70,37 @@ class FakeQontoGateway(
     private val collections = ConcurrentHashMap<String, FakeCollection>()
 
     /**
-     * A client of the demo run. [updateClient] merges into it, as Qonto's `PATCH` does, the fields it reads back: `name`,
-     * `email` and `eInvoicingAddress` (the others are accepted and not kept).
+     * A client of the demo run. [updateClient] merges every field sent into it, as Qonto's `PATCH` does, and erases the
+     * fields cleared (sandbox R3).
      */
     private class FakeClient(
         @Volatile var name: String,
         @Volatile var email: String?,
+        @Volatile var taxIdentificationNumber: String? = null,
         @Volatile var eInvoicingAddress: String? = null,
+        @Volatile var billingAddress: QontoAddress? = null,
+        @Volatile var vatNumber: String? = null,
+        @Volatile var currency: String? = null,
+        @Volatile var locale: String? = null,
     )
+
+    /**
+     * What a client of the demo run holds, for tests that check what CommonLink sent. Holds an e-mail and an address:
+     * [toString] prints neither.
+     */
+    class ClientSnapshot(
+        val name: String,
+        val email: String?,
+        val taxIdentificationNumber: String?,
+        val eInvoicingAddress: String?,
+        val billingAddress: QontoAddress?,
+        val vatNumber: String?,
+        val currency: String?,
+        val locale: String?,
+    ) {
+        /** Currency and locale only: the other fields carry the association's identity and address. */
+        override fun toString(): String = "ClientSnapshot(currency=$currency, locale=$locale)"
+    }
 
     /** A client invoice of the demo run; its PDF id is hidden from the creation answer only. */
     private class FakeInvoice(
@@ -156,6 +180,13 @@ class FakeQontoGateway(
         /** Scheme and path of the demo attachment links: no network behind them. */
         const val DEMO_ATTACHMENT_URL = "demo://attachments/"
 
+        /**
+         * An e-invoicing address the demo treats as absent from the Annuaire: kept, with `e_invoicing_reachable: false`,
+         * as Qonto answered for such a SIREN in the sandbox (2026-12-08, R1: accepted, never refused). Any other address
+         * is reachable in the demo, so that F4 can try both the network and the e-mail path.
+         */
+        const val DEMO_UNLISTED_E_INVOICING_ADDRESS = "000000000"
+
         /** Page size of the demo lists, as [QontoClient.BILLING_PER_PAGE]. */
         private const val PAGE_SIZE = 100
 
@@ -206,10 +237,17 @@ class FakeQontoGateway(
         subscriptions.remove(subscriptionId)
     }
 
-    /** Records the client and returns `{"client": {…}}` with a random id. */
+    /**
+     * Records the client (name, e-mail, SIREN, locale) and returns `{"client": {…}}` with a random id, HTTP 200 as in the
+     * sandbox (2026-12-08).
+     */
     override fun createClient(accessToken: String, client: QontoClientDraft): QontoCreatedClient {
         val id = UUID.randomUUID().toString()
-        clients[id] = FakeClient(client.name, client.email)
+        clients[id] = FakeClient(
+            client.name, client.email,
+            taxIdentificationNumber = client.taxIdentificationNumber,
+            locale = QontoClient.CLIENT_LOCALE,
+        )
         val body = json(mapOf("client" to mapOf("id" to id, "kind" to "company", "name" to client.name)))
         return QontoCreatedClient(QontoRawResponse(200, body), id)
     }
@@ -286,17 +324,40 @@ class FakeQontoGateway(
         clientInfoOf(clientId, clientOf("GET /v2/clients/{id}", clientId))
 
     /**
-     * Merges the fields sent into the client of this run (unknown → HTTP 404 `not_found`, assumed, not tried in the
-     * sandbox). Demo rule, so that F4 can
-     * try both paths: `e_invoicing_reachable` is true once an `e_invoicing_address` was sent, false otherwise (Qonto
-     * checks the Annuaire and Peppol).
+     * Merges every field sent into the client of this run and erases the fields of [QontoClientUpdate.clear], as Qonto
+     * does (sandbox R3, 2026-12-08); unknown client → HTTP 404 `not_found` (assumed, not tried in the sandbox). No
+     * field is checked: Qonto checks neither the VAT number's key (R4) nor the e-invoicing address against the Annuaire
+     * (R1: kept, answered unreachable). Demo rule, so that F4 can try both paths: `e_invoicing_reachable` is true once an
+     * `e_invoicing_address` is set, except [DEMO_UNLISTED_E_INVOICING_ADDRESS] (kept, unreachable); false without one
+     * (never set, or cleared). [QontoBillingClientService] sets it only for an association with a SIREN, so in the demo
+     * an association known by its RNA alone is reached by e-mail, one with a SIREN by the network.
      */
     override fun updateClient(accessToken: String, clientId: String, update: QontoClientUpdate): QontoClientInfo {
         val client = clientOf("PATCH /v2/clients/{id}", clientId)
         update.name?.let { client.name = it }
         update.email?.let { client.email = it }
+        update.locale?.let { client.locale = it }
+        update.currency?.let { client.currency = it }
+        update.billingAddress?.let { client.billingAddress = it }
+        update.taxIdentificationNumber?.let { client.taxIdentificationNumber = it }
+        update.vatNumber?.let { client.vatNumber = it }
         update.eInvoicingAddress?.let { client.eInvoicingAddress = it }
+        if ("e_invoicing_address" in update.clear) client.eInvoicingAddress = null
         return clientInfoOf(clientId, client)
+    }
+
+    /** What the client [clientId] of this run holds; null when unknown. For tests only. */
+    fun clientSnapshot(clientId: String): ClientSnapshot? = clients[clientId]?.let {
+        ClientSnapshot(
+            name = it.name,
+            email = it.email,
+            taxIdentificationNumber = it.taxIdentificationNumber,
+            eInvoicingAddress = it.eInvoicingAddress,
+            billingAddress = it.billingAddress,
+            vatNumber = it.vatNumber,
+            currency = it.currency,
+            locale = it.locale,
+        )
     }
 
     /**
@@ -308,14 +369,27 @@ class FakeQontoGateway(
     /**
      * A new `unpaid` invoice numbered `DEMO-<issue year>-NNNN`; totals computed on the line (`quantity × unit_price`,
      * then VAT, each rounded half-up to the cent). As in the sandbox: unknown client → HTTP 404 `customer_not_found`;
-     * an issue date after today ([clock]) → HTTP 422 `issue_date_in_future`; a second invoice for the same client and
+     * a client without `billing_address`, then without `tax_identification_number` → HTTP 422 `required` with the
+     * sandbox's `source.pointer` (R2, 2026-12-08); an issue date after today ([clock]) → HTTP 422 `issue_date_in_future`; a second invoice for the same client and
      * period is accepted. A payment IBAN that is not the demo account's → HTTP 422 `invalid` (assumed: Qonto requires an
      * IBAN of the organization's own accounts, not tried in the sandbox). Its `attachment_id` is absent from this answer
      * and present from the next read, as Qonto generates the PDF asynchronously; the BIC read back is the demo account's.
      */
     override fun createInvoice(accessToken: String, draft: QontoInvoiceDraft): QontoInvoice {
         val operation = "POST /v2/client_invoices"
-        if (!clients.containsKey(draft.clientId)) throw refusal(operation, 404, QontoApiErrors.CUSTOMER_NOT_FOUND, null)
+        val client = clients[draft.clientId] ?: throw refusal(operation, 404, QontoApiErrors.CUSTOMER_NOT_FOUND, null)
+        if (client.billingAddress == null) {
+            throw refusal(
+                operation, 422, QontoApiErrors.REQUIRED, "`billing_address` must have a value",
+                "/data/attributes/customer/billing_address",
+            )
+        }
+        if (client.taxIdentificationNumber == null) {
+            throw refusal(
+                operation, 422, QontoApiErrors.REQUIRED, "`tin_number` must have a value",
+                "/data/attributes/customer/tin_number",
+            )
+        }
         if (draft.issueDate.isAfter(LocalDate.now(clock))) {
             throw refusal(operation, 422, QontoApiErrors.ISSUE_DATE_IN_FUTURE, "Issue date cannot be later than today")
         }
@@ -504,8 +578,11 @@ class FakeQontoGateway(
     private fun clientOf(operation: String, clientId: String): FakeClient =
         clients[clientId] ?: throw refusal(operation, 404, "not_found", "Object not found")
 
-    /** [client] as the gateway returns it. */
-    private fun clientInfoOf(id: String, client: FakeClient) = QontoClientInfo(id, client.eInvoicingAddress != null)
+    /** [client] as the gateway returns it, `e_invoicing_reachable` following [updateClient]'s demo rule. */
+    private fun clientInfoOf(id: String, client: FakeClient) = QontoClientInfo(
+        id,
+        client.eInvoicingAddress.let { it != null && it != DEMO_UNLISTED_E_INVOICING_ADDRESS },
+    )
 
     /** The invoice of this run, or HTTP 404 `not_found`. */
     private fun invoiceOf(operation: String, invoiceId: String): FakeInvoice =

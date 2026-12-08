@@ -170,6 +170,8 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var directDebitMandateWebhookService: org.commonlink.service.DirectDebitMandateWebhookService
     @MockkBean private lateinit var monthlyInvoiceService: org.commonlink.service.MonthlyInvoiceService
     @MockkBean private lateinit var monthlyInvoiceWriter: org.commonlink.service.MonthlyInvoiceWriter
+    @MockkBean private lateinit var qontoBillingClientService: org.commonlink.service.QontoBillingClientService
+    @MockkBean private lateinit var associationSirenRules: org.commonlink.service.AssociationSirenRules
     @MockkBean private lateinit var objectMapper: ObjectMapper
 
     @Test

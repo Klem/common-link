@@ -193,6 +193,13 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
      * the next sweep retries it.
      */
     BILLING_INVOICE_PASS_FAILED("Facture mensuelle : passage du 1er en échec", "ERROR"),
+
+    /**
+     * Qonto refused the e-invoicing address (the SIREN) of the client of an association that has a SIREN
+     * ([QontoBillingClientService], billing sprint F2). The rest of the client is complete; its invoices go as a PDF by
+     * e-mail until the address is accepted. The sandbox never refused one (R1, 2026-12-08): this covers an answer Qonto documents only loosely.
+     */
+    QONTO_E_INVOICING_ADDRESS_REFUSED("Client Qonto : adresse de facturation électronique refusée", "WARN"),
 }
 
 /**

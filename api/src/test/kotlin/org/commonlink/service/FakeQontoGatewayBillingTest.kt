@@ -36,7 +36,16 @@ class FakeQontoGatewayBillingTest {
 
     private val december = LocalDate.parse("2026-12-01") to LocalDate.parse("2026-12-31")
 
-    private fun newClient(): String = gateway.createClient("at", QontoClientDraft("Les Restos", "c@asso.example", null)).id
+    /** A client as created at the mandate signature: no SIREN, no address (Qonto refuses to invoice it, R2). */
+    private fun newBareClient(): String = gateway.createClient("at", QontoClientDraft("Les Restos", "c@asso.example", null)).id
+
+    /** A client Qonto can invoice: address and identifier set, as [QontoBillingClientService] does before an invoice. */
+    private fun newClient(): String = newBareClient().also {
+        gateway.updateClient(
+            "at", it,
+            QontoClientUpdate(billingAddress = QontoAddress("42 RUE DE CLICHY", "PARIS", "75009", "FR"), taxIdentificationNumber = "W751234567"),
+        )
+    }
 
     private fun approvedMandate(clientId: String): QontoMandate {
         val mandate = gateway.createMandate("at", clientId).mandate
@@ -78,6 +87,79 @@ class FakeQontoGatewayBillingTest {
         val ex = assertThrows(QontoRequestRefusedException::class.java) { gateway.getClient("at", "unknown") }
         assertEquals(404, ex.status)
         assertEquals(QontoApiErrors.NOT_FOUND, ex.errorCode)
+    }
+
+    @Test
+    fun `client update - every field merged, readable through clientSnapshot, the SIREN of the creation kept`() {
+        val clientId = gateway.createClient("at", QontoClientDraft("Les Restos", "c@asso.example", "404833048")).id
+        val address = QontoAddress("42 RUE DE CLICHY", "PARIS", "75009", "FR")
+
+        gateway.updateClient(
+            "at", clientId,
+            QontoClientUpdate(
+                name = "Les Restos du Coeur", email = "new@asso.example", billingAddress = address,
+                vatNumber = "FR83404833048", currency = "EUR", locale = "fr",
+            ),
+        )
+
+        val snapshot = gateway.clientSnapshot(clientId)!!
+        assertEquals("Les Restos du Coeur", snapshot.name)
+        assertEquals("new@asso.example", snapshot.email)
+        assertEquals("404833048", snapshot.taxIdentificationNumber)
+        assertEquals(address, snapshot.billingAddress)
+        assertEquals("FR83404833048", snapshot.vatNumber)
+        assertEquals("EUR", snapshot.currency)
+        assertEquals("fr", snapshot.locale)
+        assertNull(snapshot.eInvoicingAddress)
+        assertNull(gateway.clientSnapshot("unknown"))
+    }
+
+    @Test
+    fun `client update - the e-invoicing address cleared is erased, as Qonto does with null (R3), then unreachable`() {
+        val clientId = newClient()
+        val reachable = gateway.updateClient("at", clientId, QontoClientUpdate(eInvoicingAddress = "404833048"))
+        assertEquals(QontoClientInfo(clientId, true), reachable)
+
+        val info = gateway.updateClient(
+            "at", clientId, QontoClientUpdate(currency = "EUR", clear = setOf("e_invoicing_address")),
+        )
+
+        assertEquals(QontoClientInfo(clientId, false), info)
+        assertNull(gateway.clientSnapshot(clientId)!!.eInvoicingAddress)
+        assertEquals("EUR", gateway.clientSnapshot(clientId)!!.currency)
+    }
+
+    @Test
+    fun `client update - an e-invoicing address absent from the Annuaire is kept and unreachable (R1), no VAT key check (R4)`() {
+        val clientId = newClient()
+
+        val info = gateway.updateClient(
+            "at", clientId,
+            QontoClientUpdate(eInvoicingAddress = FakeQontoGateway.DEMO_UNLISTED_E_INVOICING_ADDRESS, vatNumber = "FR00000000000"),
+        )
+
+        assertEquals(QontoClientInfo(clientId, false), info)
+        assertEquals(FakeQontoGateway.DEMO_UNLISTED_E_INVOICING_ADDRESS, gateway.clientSnapshot(clientId)!!.eInvoicingAddress)
+        assertEquals("FR00000000000", gateway.clientSnapshot(clientId)!!.vatNumber)
+    }
+
+    @Test
+    fun `invoice - a client without billing address, then without identifier, refused 422 required as in the sandbox (R2)`() {
+        val clientId = newBareClient()
+
+        val noAddress = assertThrows(QontoRequestRefusedException::class.java) { gateway.createInvoice("at", draft(clientId, "80.00")) }
+        assertEquals(422, noAddress.status)
+        assertEquals(QontoApiErrors.REQUIRED, noAddress.errorCode)
+        assertEquals("/data/attributes/customer/billing_address", noAddress.errorPointer)
+
+        gateway.updateClient("at", clientId, QontoClientUpdate(billingAddress = QontoAddress("42 RUE DE CLICHY", "PARIS", "75009", "FR")))
+        val noTin = assertThrows(QontoRequestRefusedException::class.java) { gateway.createInvoice("at", draft(clientId, "80.00")) }
+        assertEquals(422, noTin.status)
+        assertEquals(QontoApiErrors.REQUIRED, noTin.errorCode)
+        assertEquals("/data/attributes/customer/tin_number", noTin.errorPointer)
+
+        gateway.updateClient("at", clientId, QontoClientUpdate(taxIdentificationNumber = "W751234567"))
+        assertEquals("unpaid", gateway.createInvoice("at", draft(clientId, "80.00")).status)
     }
 
     @Test

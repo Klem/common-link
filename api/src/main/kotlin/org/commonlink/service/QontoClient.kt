@@ -353,11 +353,12 @@ class QontoClient(
 
     /**
      * `PATCH /v2/clients/{id}` with a bare body holding only the fields set in [update] (`billing_address` as an object,
-     * never the deprecated root address fields); Qonto answers `{"client": {…}}`.
+     * never the deprecated root address fields), then each field of [QontoClientUpdate.clear] as JSON `null` (erases it,
+     * sandbox R3 of 2026-12-08); Qonto answers `{"client": {…}}`.
      */
     override fun updateClient(accessToken: String, clientId: String, update: QontoClientUpdate): QontoClientInfo {
         val operation = "PATCH /v2/clients/{id}"
-        val payload = linkedMapOf<String, Any>()
+        val payload = linkedMapOf<String, Any?>()
         update.name?.let { payload["name"] = it }
         update.email?.let { payload["email"] = it }
         update.locale?.let { payload["locale"] = it }
@@ -370,6 +371,7 @@ class QontoClient(
         update.taxIdentificationNumber?.let { payload["tax_identification_number"] = it }
         update.vatNumber?.let { payload["vat_number"] = it }
         update.eInvoicingAddress?.let { payload["e_invoicing_address"] = it }
+        update.clear.sorted().forEach { payload[it] = null }
         return read(operation, {
             restClient.patch()
                 .uri("${properties.apiBaseUrl}/v2/clients/{id}", clientId)

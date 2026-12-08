@@ -13,14 +13,17 @@ import java.time.Duration
  * Finds the RNA the Recherche d'entreprises registry associates with a SIREN.
  *
  * Used when an association signs up with its SIREN: the RNA, when the registry knows one, becomes its primary
- * identifier, so later checks that rely on the RNA (HelloAsso link, JOAFE step of the curator scan) can run.
+ * identifier, so later checks that rely on the RNA (HelloAsso link, JOAFE step of the curator scan) can run. Also used
+ * when an association identified by its RNA adds or changes its SIREN on the profile ([AssociationSirenRules]), to
+ * refuse a SIREN the registry ties to another RNA.
  *
  * **Best effort, never blocking**: any failure (timeout, HTTP error, unparsable body, no exact SIREN match, value not
- * shaped like a RNA) returns null and the sign-up keeps the SIREN. Called inside the sign-up transaction, hence its
- * own short timeouts ([TIMEOUT]) instead of the shared, timeout-less RestTemplate.
+ * shaped like a RNA) returns null and the caller keeps the SIREN. Called inside the sign-up or profile-update
+ * transaction, hence its own short timeouts ([TIMEOUT], for the connection and again for the response) instead of
+ * the shared, timeout-less RestTemplate.
  *
  * Server-side on purpose (project rule 8): the legal identifier is resolved by CommonLink, never taken from the
- * browser. One call per profile creation, so the shared server IP stays far below the registry quota.
+ * browser. One call per profile creation or SIREN change, so the shared server IP stays far below the registry quota.
  */
 @Service
 class RnaBySirenResolver(

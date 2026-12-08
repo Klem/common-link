@@ -71,7 +71,19 @@ class AssociationController(
         ),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "404", description = "Association profile not found", content = [Content()]),
-        ApiResponse(responseCode = "409", description = "Setting a widget destination campaign requires a completed bank account (Mollie)", content = [Content()])
+        ApiResponse(
+            responseCode = "409",
+            description = "Setting a widget destination campaign requires a completed bank account (Mollie); creation " +
+                "year changed once verified; SIREN changed once set on a verified association; or `code` " +
+                "SIREN_ALREADY_REGISTERED (another profile has this SIREN)",
+            content = [Content()],
+        ),
+        ApiResponse(
+            responseCode = "422",
+            description = "Validation errors (`errors`: SIREN not 9 digits, city over 50, address over 250…), or " +
+                "`code` SIREN_RNA_MISMATCH (the registry ties the SIREN to another RNA)",
+            content = [Content()],
+        ),
     )
     fun updateProfile(
         @AuthenticationPrincipal principal: UserDetails,

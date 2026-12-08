@@ -49,9 +49,9 @@ const profileSchema = z.object({
   siren: z
     .string()
     .optional()
-    // 9 alphanumeric characters — mirror of the backend @Pattern (Mollie refuses
-    // the client-link with a 422 if the registrationNumber does not have this format).
-    .refine((v) => !v || /^[A-Za-z0-9]{9}$/.test(v), 'dashboard.association.profile.errors.sirenFormat'),
+    // Optional, exactly 9 digits — mirror of the backend `SIREN_REGEX` (billing sprint F2: the SIREN is the
+    // Qonto client's identifier and e-invoicing address). Empty = no change: the API never erases a SIREN.
+    .refine((v) => !v || /^[0-9]{9}$/.test(v), 'dashboard.association.profile.errors.sirenFormat'),
   creationYear: z
     .number()
     .int()
@@ -67,13 +67,14 @@ const profileSchema = z.object({
     .string()
     .optional()
     .refine((v) => !v || /^[0-9 +().\-]{6,20}$/.test(v), 'dashboard.association.profile.errors.phoneFormat'),
-  addressLine1: z.string().max(255).optional(),
+  // Qonto's billing address limits (street 250, city 50), mirrored by the backend @Size (rule 8).
+  addressLine1: z.string().max(250, 'dashboard.association.profile.errors.addressMax').optional(),
   // Mirrors of the backend `UpdateAssociationProfileRequest` constraints (rule 8).
   postalCode: z
     .string()
     .optional()
     .refine((v) => !v || /^\d{5}$/.test(v), 'dashboard.association.profile.errors.postalCodeFormat'),
-  city: z.string().max(255).optional(),
+  city: z.string().max(50, 'dashboard.association.profile.errors.cityMax').optional(),
   legalObject: z.string().max(2000).optional(),
 });
 
@@ -203,6 +204,8 @@ export default function AssociationProfilePage() {
   // Each tab unlocks once its DIRECT prerequisite is done (= the condition of the
   // prerequisite's "ok" badge, so that lock and badge never diverge).
   const verifDone = (verifStatus ?? profile?.verificationStatus) === VerificationStatus.VERIFIED;
+  /** The SIREN is frozen once set on a verified association (mirror of `AssociationSirenRules`). */
+  const sirenLocked = verifDone && !!profile?.siren;
   const mandateDone = mandateState?.signed === true;
   // Contact name and email are frozen as soon as the Mollie KYC is *started* — they are sent to Mollie
   // when the client-link is created, before the OAuth callback (which alone creates the MollieConnection). A
@@ -345,9 +348,11 @@ export default function AssociationProfilePage() {
 
   const { schedule, cancel } = useDebouncedPatchSave<UpdateAssociationProfileRequest>(
     async (patch) => {
-      await updateProfile(patch, true);
-      if (Object.keys(errorsRef.current).length === 0) reset(getValues());
-      addToast('success', 'profileUpdated');
+      const saved = await updateProfile(patch, true);
+      // A refused save (e.g. a SIREN already registered) already shows its own error toast: the refused value must
+      // neither become the clean baseline nor be announced as saved.
+      if (saved && Object.keys(errorsRef.current).length === 0) reset(getValues());
+      if (saved) addToast('success', 'profileUpdated');
       await refreshMandate();
     },
   );
@@ -377,7 +382,7 @@ export default function AssociationProfilePage() {
 
   const onSubmit = handleSubmit(async (data) => {
     cancel();
-    await updateProfile({
+    const saved = await updateProfile({
       contactName: data.contactName || undefined,
       siren: data.siren || undefined,
       creationYear: data.creationYear,
@@ -388,7 +393,8 @@ export default function AssociationProfilePage() {
       city: data.city || undefined,
       legalObject: data.legalObject || undefined,
     });
-    reset(data);
+    // A refused save keeps the form dirty, so the Save button stays available.
+    if (saved) reset(data);
     await refreshMandate();
   });
 
@@ -558,12 +564,18 @@ export default function AssociationProfilePage() {
                           id="siren"
                           type="text"
                           className="fi"
+                          inputMode="numeric"
+                          maxLength={9}
                           placeholder="123456789"
-                          disabled={verifDone}
+                          // A verified association may add its SIREN while it has none; once set, it is locked.
+                          disabled={sirenLocked}
                           {...autosave('siren')}
                         />
-                        {verifDone && (
+                        {sirenLocked && (
                           <p className="fhint">{t('association.profile.readOnly.verified')}</p>
+                        )}
+                        {verifDone && !sirenLocked && (
+                          <p className="fhint">{t('association.profile.sirenFinalOnceSaved')}</p>
                         )}
                         {errors.siren && (
                           <p className="fhint error">{t(errors.siren.message as Parameters<typeof t>[0])}</p>
@@ -671,9 +683,13 @@ export default function AssociationProfilePage() {
                           id="addressLine1"
                           type="text"
                           className="fi"
+                          maxLength={250}
                           placeholder={t('association.profile.addressLine1Placeholder')}
                           {...autosave('addressLine1')}
                         />
+                        {errors.addressLine1 && (
+                          <p className="fhint error">{t(errors.addressLine1.message as Parameters<typeof t>[0])}</p>
+                        )}
                       </div>
                     </div>
 
@@ -704,10 +720,13 @@ export default function AssociationProfilePage() {
                           id="city"
                           type="text"
                           className="fi"
-                          maxLength={255}
+                          maxLength={50}
                           placeholder="Paris"
                           {...autosave('city')}
                         />
+                        {errors.city && (
+                          <p className="fhint error">{t(errors.city.message as Parameters<typeof t>[0])}</p>
+                        )}
                       </div>
                     </div>
 

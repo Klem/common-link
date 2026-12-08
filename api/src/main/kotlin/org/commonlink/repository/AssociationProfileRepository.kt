@@ -25,8 +25,20 @@ interface AssociationProfileRepository : JpaRepository<AssociationProfile, UUID>
      */
     fun existsByIdentifier(identifier: String): Boolean
 
-    /** Whether any profile already carries this SIREN in the secondary [AssociationProfile.siren] column. */
+    /**
+     * Whether any profile already carries this SIREN in the secondary [AssociationProfile.siren] column. Backed by the
+     * partial index `association_profiles_siren_not_null_idx` (V115).
+     */
     fun existsBySiren(siren: String): Boolean
+
+    /**
+     * Whether a profile other than [id] carries this SIREN in [AssociationProfile.siren]: the duplicate SIREN refusal of
+     * the profile screen (billing sprint F2, `AssociationSirenRules`), which must not count the profile itself.
+     */
+    fun existsBySirenAndIdNot(siren: String, id: UUID): Boolean
+
+    /** Whether a profile other than [id] has [identifier] as its primary identifier (same refusal, identifier side). */
+    fun existsByIdentifierAndIdNot(identifier: String, id: UUID): Boolean
     fun findByVerificationStatus(status: VerificationStatus, pageable: Pageable): Page<AssociationProfile>
     fun findByWidgetToken(widgetToken: String): Optional<AssociationProfile>
 

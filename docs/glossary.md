@@ -52,7 +52,7 @@ The UI element displayed in the public discovery grid (landing page). Each card 
 `functional`
 
 ### Association Profile
-The extended profile attached to an association account. Contains: legal name, SIREN, city, postal code, contact person, description, and verification status. Pre-filled from the Annuaire des Entreprises during signup.
+The extended profile attached to an association account. Contains: legal name, SIREN, city, postal code, contact person, description, and verification status. Pre-filled from the Annuaire des Entreprises during signup. The SIREN is optional (« SIREN, si votre association en a un », see SIREN): an association signed up with its RNA has none until it adds one.
 `functional`
 
 ### Autosave
@@ -688,7 +688,12 @@ The single OAuth 2.0 connection of CommonLink's own Qonto organization (Qonto is
 `technical` `security`
 
 ### Qonto client
-An association as a client of CommonLink in CommonLink's Qonto organization (`POST /v2/clients`: name, e-mail, SIREN when it has one, never the RNA identifier; locale `fr`), created once, the first time the association asks to sign its SEPA direct debit mandate, and kept on its profile (`association_profiles.qonto_client_id`, unique). A Qonto mandate always belongs to a Qonto client; before creating one, CommonLink reads the client's mandates at Qonto to take over a mandate awaiting its signature that it lost track of.
+An association as a client of CommonLink in CommonLink's Qonto organization (at creation, `POST /v2/clients`: name, e-mail, SIREN when it has one, never the RNA identifier; locale `fr`), created once, the first time the association asks to sign its SEPA direct debit mandate, and kept on its profile (`association_profiles.qonto_client_id`, unique). A Qonto mandate always belongs to a Qonto client; before creating one, CommonLink reads the client's mandates at Qonto to take over a mandate awaiting its signature that it lost track of.
+Before each invoice, the client is to be completed from the profile of the day by `QontoBillingClientService` (billing sprint F2; built, called by F4, not yet wired), since Qonto refuses an invoice whose client lacks a billing address or a `tax_identification_number`: name, contact e-mail, locale, currency `EUR`, billing address (street without the trailing postal code and city, city, postal code, country `FR`) and `tax_identification_number` = the SIREN, otherwise the RNA. With a SIREN, a second update sets the E-invoicing address; without one, the address is erased. `vat_number` is never sent. An incomplete or too long address (street over 250 characters, city over 50) sends nothing. Nothing is stored on CommonLink's side.
+`technical`
+
+### E-invoicing address (Qonto client)
+The `e_invoicing_address` of a Qonto client: where Qonto sends an electronic invoice on the e-invoicing network (Annuaire, Peppol). CommonLink sets it to the association's SIREN (format `siren`) when the association has one, and erases it otherwise. Qonto answers `e_invoicing_reachable`, computed from this address only (not from `tax_identification_number`): the invoice goes by the network when it is true, as a PDF by e-mail otherwise. A refused address does not block the rest of the client update and raises the technical alert `QONTO_E_INVOICING_ADDRESS_REFUSED`. In demo mode, reachable is true once an address is set, except the reserved `000000000` (kept, unreachable).
 `technical`
 
 ### Qonto webhook subscription
@@ -837,7 +842,7 @@ The sentence the association user must tick each time it saves the authorised re
 `functional` `compliance` `association`
 
 ### SIREN
-A 9-digit identification number assigned to each French company or association (Business Directory Identification System). Used on CommonLink to identify associations during registration (via the Business Directory) and to identify beneficiaries when added by an association (via the INSEE Sirene API).
+A 9-digit identification number assigned to each French company or association (Business Directory Identification System). Used on CommonLink to identify associations during registration (via the Business Directory) and to identify beneficiaries when added by an association (via the INSEE Sirene API). An association signed up with its RNA can add its SIREN on its profile (« SIREN, si votre association en a un », billing sprint F2): exactly 9 digits, never erased by an empty field, addable after verification while none is set and frozen once set on a verified association, refused when another association already carries it, and refused when the Recherche d'entreprises registry ties it to another RNA (best effort: no answer accepts it). It becomes the Qonto client's `tax_identification_number` and E-invoicing address.
 `business` `technical`
 
 ### SIREN-only Signup (Inscription sans RNA)
