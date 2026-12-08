@@ -1,0 +1,131 @@
+package org.commonlink.repository
+
+import org.commonlink.entity.BillingInvoice
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.UUID
+
+/** A donation the monthly invoice may take: its id and amount, nothing copied. */
+interface BillableDonationRow {
+    fun getId(): UUID
+    fun getAmount(): BigDecimal
+}
+
+/** Donations collected, not billed, older than the billing floor, of one association. */
+interface UnbilledBelowFloorRow {
+    fun getAssociationId(): UUID
+    fun getDonationCount(): Long
+}
+
+/**
+ * CommonLink's monthly invoices (billing sprint F3) and the donation reads of the pass of the 1st.
+ *
+ * Eligibility (plan F3.1): a donation collected (`confirmedAt` set), of a campaign of the association whatever the
+ * campaign's or the association's status, with `confirmedAt` in `[from, to)` (Europe/Paris month bounds computed by
+ * [org.commonlink.service.BillingPeriod]), and linked to no invoice yet. Portable JPQL with `Instant` bounds: the H2
+ * repository test runs the same query shape. No new index on `donations`: these reads run only while a month is open
+ * (once a month, plus the retries of a failed association); the billing reads cover a bounded window of two months and
+ * `idx_donations_campaign_confirmed` (V27) serves the per-association read; [findUnbilledBelowFloor] scans the whole
+ * collected history, accepted at that frequency.
+ */
+interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
+
+    /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
+    fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
+
+    /** The invoice of [associationId] for [periodMonth], if any. */
+    fun findByAssociationIdAndPeriodMonth(associationId: UUID, periodMonth: YearMonth): BillingInvoice?
+
+    /**
+     * Associations with at least one eligible donation in `[from, to)` and no invoice for [periodMonth] yet: the
+     * associations the pass of [periodMonth] still has to invoice.
+     */
+    @Query("""
+        SELECT DISTINCT c.association.id
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE d.confirmedAt IS NOT NULL
+          AND d.confirmedAt >= :from
+          AND d.confirmedAt < :to
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+          AND NOT EXISTS (
+              SELECT i.id FROM BillingInvoice i
+              WHERE i.associationId = c.association.id AND i.periodMonth = :periodMonth
+          )
+    """)
+    fun findAssociationsToBill(
+        @Param("periodMonth") periodMonth: YearMonth,
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<UUID>
+
+    /** Eligible donations of [associationId] in `[from, to)`, oldest first: what its next invoice takes. */
+    @Query("""
+        SELECT d.id AS id, d.amount AS amount
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND d.confirmedAt >= :from
+          AND d.confirmedAt < :to
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+        ORDER BY d.confirmedAt ASC, d.id ASC
+    """)
+    fun findBillableDonations(
+        @Param("associationId") associationId: UUID,
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<BillableDonationRow>
+
+    /**
+     * Donations collected, linked to no invoice, with `confirmedAt` before [floor], per association: never billed
+     * automatically (decision Q2 of F3), reported by an alert at each monthly pass.
+     */
+    @Query("""
+        SELECT c.association.id AS associationId, COUNT(d.id) AS donationCount
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE d.confirmedAt IS NOT NULL
+          AND d.confirmedAt < :floor
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+        GROUP BY c.association.id
+    """)
+    fun findUnbilledBelowFloor(@Param("floor") floor: Instant): List<UnbilledBelowFloorRow>
+
+    /**
+     * Inserts an invoice in status `CALCULATED` unless the association already has one for [periodMonth]. Native
+     * `ON CONFLICT (association_id, period_month) DO NOTHING`: returns 0 when another instance made it (or is making
+     * it: PostgreSQL waits for its commit), never a raw unique violation. Must run inside the caller's transaction.
+     *
+     * @param periodMonth First day of the billed month.
+     */
+    @Modifying
+    @Query(
+        value = """
+            INSERT INTO billing_invoices (id, association_id, period_month, base_amount, fee_rate, net_amount, vat_rate,
+                                          vat_amount, total_amount, status, created_at, updated_at)
+            VALUES (:id, :associationId, :periodMonth, :base, :feeRate, :net, :vatRate, :vat, :total, 'CALCULATED',
+                    :now, :now)
+            ON CONFLICT (association_id, period_month) DO NOTHING
+        """,
+        nativeQuery = true,
+    )
+    fun insertIfAbsent(
+        @Param("id") id: UUID,
+        @Param("associationId") associationId: UUID,
+        @Param("periodMonth") periodMonth: LocalDate,
+        @Param("base") base: BigDecimal,
+        @Param("feeRate") feeRate: BigDecimal,
+        @Param("net") net: BigDecimal,
+        @Param("vatRate") vatRate: BigDecimal,
+        @Param("vat") vat: BigDecimal,
+        @Param("total") total: BigDecimal,
+        @Param("now") now: Instant,
+    ): Int
+}

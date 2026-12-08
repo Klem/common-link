@@ -58,7 +58,8 @@ data class DirectDebitMandatePendingRequest(
  * @param signerRole Signer's role declared at the request.
  * @param signaturePlace Place of signature declared at the request.
  * @param lapsesOn First day on which the signed mandate is lapsed, without a debit before (36 months).
- * @param lastDebitOn Date of the last debit presented on the mandate; null while none was (filled by the billing run).
+ * @param lastDebitOn Date of the last debit presented on the mandate; null while none was (written when debits are
+ *   presented, not implemented yet).
  * @param revokedOn Date of revocation of the mandate shown, when it is the revoked one.
  * @param pdfAvailable Whether the PDF of the mandate shown is stored (download at `GET .../pdf`).
  * @param collectSuspended Whether donation collection is suspended by a revocation: with [DirectDebitMandateTabState.REVOKED],

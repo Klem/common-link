@@ -335,6 +335,19 @@ app:
     # the IBAN and BIC printed on invoices are read at Qonto for this same account. Blank = the main account (local
     # only, WARN at startup); required in staging and prod (QontoMockGuard).
     bank-account-id: ${QONTO_BANK_ACCOUNT_ID:}
+  billing:
+    # CommonLink's monthly invoices (BillingProperties, billing sprint F3): the pass of the 1st calculates one invoice
+    # per association for the previous month (Europe/Paris). No external call; safe defaults, no secret.
+    invoice-sweep:
+      # false = no scheduler (MonthlyInvoiceScheduler); the tests drive the pass themselves.
+      enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
+      # Interval between two sweeps; once the month is billed, a sweep reads one row and stops.
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      # First sweep after startup: a start on the 2nd catches up the 1st.
+      initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
+      # The previous month is billed this long after midnight (Paris) on the 1st: a payment of 23:59 is re-read by
+      # the HelloAsso reconciler within the hour.
+      grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
 
 commonlink:
   compliance:

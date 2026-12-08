@@ -299,6 +299,13 @@ app:
     approved-mandate-sweep-delay: ${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}
     expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID}
     bank-account-id: ${QONTO_BANK_ACCOUNT_ID}
+  billing:
+    # Monthly invoices (pass of the 1st). See application.yml for the role of each key; same safe defaults.
+    invoice-sweep:
+      enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
+      grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
 
 
 commonlink:

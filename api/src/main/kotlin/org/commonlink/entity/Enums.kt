@@ -803,3 +803,12 @@ enum class QontoMandateResponseKind {
     /** Response to a cancellation (`POST /v2/sepa/direct_debit_mandates/{id}/cancel`). */
     CANCEL,
 }
+
+/**
+ * Status of a CommonLink monthly invoice ([BillingInvoice], billing sprint F3). CHECK constraint in V114, identical to
+ * these entries. Later sub-sprints (issue at Qonto, debits, rejections) add their values by replacing that CHECK.
+ */
+enum class BillingInvoiceStatus {
+    /** Calculated by the pass of the 1st, not yet issued at Qonto. Shown nowhere. */
+    CALCULATED,
+}

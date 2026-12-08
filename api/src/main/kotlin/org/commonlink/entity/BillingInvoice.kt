@@ -1,0 +1,103 @@
+package org.commonlink.entity
+
+import jakarta.persistence.Column
+import jakarta.persistence.Convert
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.UUID
+
+/**
+ * CommonLink's monthly invoice of one association (billing sprint F3, table `billing_invoices`, V114): 8 % excl. VAT of
+ * the donations collected ("dons encaissés") that it took, VAT 20 %, calculated once on the line by
+ * [org.commonlink.service.BillingCalculator]. One per association and per month, guaranteed by the database
+ * (`uq_billing_invoices_association_period`). Written by [org.commonlink.service.MonthlyInvoiceWriter] through a native
+ * `INSERT … ON CONFLICT DO NOTHING`; the donations it took are in [BillingInvoiceDonation].
+ *
+ * Rates are frozen on the row: a later rate change never rewrites a past invoice. The Qonto columns, the dates and
+ * [paidAt] stay empty in F3: issue at Qonto (F4), debits (F5) and settlement (F6) fill them.
+ */
+@Entity
+@Table(
+    name = "billing_invoices",
+    uniqueConstraints = [
+        UniqueConstraint(name = "uq_billing_invoices_association_period", columnNames = ["association_id", "period_month"]),
+        UniqueConstraint(name = "uq_billing_invoices_qonto_invoice_id", columnNames = ["qonto_invoice_id"]),
+    ],
+)
+class BillingInvoice(
+
+    /** Generated in Kotlin before the native insert. */
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    val id: UUID,
+
+    @Column(name = "association_id", nullable = false, updatable = false)
+    val associationId: UUID,
+
+    /** Billed month, Europe/Paris; stored as its first day. */
+    @Convert(converter = YearMonthDateConverter::class)
+    @Column(name = "period_month", nullable = false, updatable = false)
+    val periodMonth: YearMonth,
+
+    /** Sum of the amounts of the linked donations, scale 2. */
+    @Column(name = "base_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    val baseAmount: BigDecimal,
+
+    /** Fee rate applied, frozen on the row (0.0800). */
+    @Column(name = "fee_rate", nullable = false, updatable = false, precision = 5, scale = 4)
+    val feeRate: BigDecimal,
+
+    /** Amount excluding VAT: `base × fee rate`, rounded HALF_UP to the cent on the line. */
+    @Column(name = "net_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    val netAmount: BigDecimal,
+
+    /** VAT rate applied, frozen on the row (0.2000). */
+    @Column(name = "vat_rate", nullable = false, updatable = false, precision = 5, scale = 4)
+    val vatRate: BigDecimal,
+
+    /** VAT: `net × VAT rate`, rounded HALF_UP to the cent. */
+    @Column(name = "vat_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    val vatAmount: BigDecimal,
+
+    /** Amount including VAT: `net + VAT` (CHECK in V114). */
+    @Column(name = "total_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    val totalAmount: BigDecimal,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 32)
+    var status: BillingInvoiceStatus = BillingInvoiceStatus.CALCULATED,
+
+    /** Qonto id of the issued invoice (F4); unique. */
+    @Column(name = "qonto_invoice_id", length = 64)
+    var qontoInvoiceId: String? = null,
+
+    /** Number Qonto gave the invoice (`F-AAAA-NNN`, F4). */
+    @Column(name = "qonto_invoice_number", length = 40)
+    var qontoInvoiceNumber: String? = null,
+
+    /** Issue date sent to Qonto (F4): the 1st, or the day of a catch-up. */
+    @Column(name = "issue_date")
+    var issueDate: LocalDate? = null,
+
+    /** Due date = date of the first debit, the 15th (F4). */
+    @Column(name = "due_date")
+    var dueDate: LocalDate? = null,
+
+    /** When the funds reached CommonLink's Qonto account (F5/F6); cleared again if the debit is refunded. */
+    @Column(name = "paid_at")
+    var paidAt: Instant? = null,
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    val createdAt: Instant,
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant,
+)

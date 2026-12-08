@@ -1,5 +1,6 @@
 package org.commonlink
 
+import org.commonlink.config.BillingProperties
 import org.commonlink.config.BridgeProperties
 import org.commonlink.config.DonationCapProperties
 import org.commonlink.config.HelloAssoProperties
@@ -32,6 +33,7 @@ import org.springframework.boot.runApplication
     HelloAssoProperties::class,
     QontoProperties::class,
     SepaCreditorProperties::class,
+    BillingProperties::class,
 )
 class CommonLinkApplication
 

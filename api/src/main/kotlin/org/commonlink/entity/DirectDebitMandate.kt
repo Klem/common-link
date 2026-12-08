@@ -106,7 +106,10 @@ class DirectDebitMandate(
     @Column(name = "revoked_at")
     var revokedAt: Instant? = null,
 
-    /** Date of the last debit presented under this mandate, even rejected or refunded (36-month lapse); billing run. */
+    /**
+     * Date of the last debit presented under this mandate, even rejected or refunded (36-month lapse); to be written
+     * when debits are presented (not implemented yet).
+     */
     @Column(name = "last_debit_presented_at")
     var lastDebitPresentedAt: Instant? = null,
 

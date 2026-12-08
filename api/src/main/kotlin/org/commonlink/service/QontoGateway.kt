@@ -84,7 +84,7 @@ class QontoMandatePage(val response: QontoRawResponse, val mandates: List<QontoM
 
 /**
  * What CommonLink sends to create an association as a Qonto client (`kind: company`, the only fields agreed on
- * 03/12; the address waits for the billing run).
+ * 03/12; the address and invoicing fields are to be completed before invoicing, not implemented yet).
  *
  * @param name Name of the association.
  * @param email Contact e-mail; null when the association has none.

@@ -173,6 +173,26 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
      * nobody reads.
      */
     PAYOUT_PARTIALLY_EXECUTED("Virement partiellement exécuté (PART)", "ERROR"),
+
+    /**
+     * The monthly invoice of one association could not be calculated or written by the pass of the 1st
+     * ([MonthlyInvoiceService]). The other associations are invoiced; the month stays open and the association is
+     * retried at the next pass.
+     */
+    BILLING_INVOICE_CALCULATION_FAILED("Facture mensuelle : calcul en échec pour une association", "ERROR"),
+
+    /**
+     * Donations collected and never billed are older than the floor of the pass of the 1st (start of the month before
+     * the billed one): an outage of more than a month, or a payment confirmed very late with its original date. They
+     * are never billed automatically (decision Q2 of billing sprint F3): a human decides case by case.
+     */
+    BILLING_DONATION_BELOW_FLOOR("Dons encaissés non facturés antérieurs au mois qui précède le mois facturé", "WARN"),
+
+    /**
+     * The whole pass of the 1st failed (for instance the read of the associations to bill): no invoice was calculated;
+     * the next sweep retries it.
+     */
+    BILLING_INVOICE_PASS_FAILED("Facture mensuelle : passage du 1er en échec", "ERROR"),
 }
 
 /**
