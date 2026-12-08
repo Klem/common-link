@@ -37,6 +37,11 @@ import java.time.Duration
  *   "Connecter Qonto" stores a connection only when the authorized organization has this id (audit M1). Blank = no
  *   check (local only: [QontoMockGuard] warns at startup, and refuses to start under `staging` or `prod`). Not in
  *   [toString]: the organization id is never logged.
+ * @param bankAccountId Qonto id of CommonLink's account that receives the direct debits (`bank_account_id` of a
+ *   subscription, `bank_accounts[].id` of `GET /v2/organization`); the IBAN and BIC printed on invoices are read at
+ *   Qonto for this same account, so both can never diverge (decision 28 of the billing sprint). Blank = the `main`
+ *   account (local only: [QontoMockGuard] warns at startup, and refuses to start under `staging` or `prod`). Not in
+ *   [toString].
  */
 @ConfigurationProperties(prefix = "app.qonto")
 data class QontoProperties(
@@ -56,6 +61,7 @@ data class QontoProperties(
     val connectTimeout: Duration = Duration.ofSeconds(5),
     val readTimeout: Duration = Duration.ofSeconds(15),
     val expectedOrganizationId: String = "",
+    val bankAccountId: String = "",
 ) {
     /** [scopes] as a list, blanks removed. */
     val scopeList: List<String> get() = scopes.split(' ').map { it.trim() }.filter { it.isNotEmpty() }

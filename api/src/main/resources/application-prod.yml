@@ -298,6 +298,7 @@ app:
     mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
     approved-mandate-sweep-delay: ${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}
     expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID}
+    bank-account-id: ${QONTO_BANK_ACCOUNT_ID}
 
 
 commonlink:

@@ -9,7 +9,8 @@ import org.springframework.core.env.Environment
 
 /**
  * [QontoMockGuard]: demo mode and sandbox staging token are refused under the `prod` profile only; a blank expected
- * organization id is refused under `staging` and `prod`, only warned about elsewhere.
+ * organization id or a blank receiving bank account id is refused under `staging` and `prod`, only warned about
+ * elsewhere.
  */
 class QontoMockGuardTest {
 
@@ -18,11 +19,17 @@ class QontoMockGuardTest {
         mock: Boolean = false,
         stagingToken: String = "",
         expectedOrganizationId: String = "cb47875a-9b12-416e-aa9a-265b9dfaeee7",
+        bankAccountId: String = "0190b5e4-8a10-7c3c-a1e2-1b0a2e3f4a5b",
     ): QontoMockGuard {
         val env = mockk<Environment>()
         every { env.activeProfiles } returns profiles
         return QontoMockGuard(
-            QontoProperties(mock = mock, stagingToken = stagingToken, expectedOrganizationId = expectedOrganizationId),
+            QontoProperties(
+                mock = mock,
+                stagingToken = stagingToken,
+                expectedOrganizationId = expectedOrganizationId,
+                bankAccountId = bankAccountId,
+            ),
             env,
         )
     }
@@ -50,5 +57,13 @@ class QontoMockGuardTest {
         assertThrows(IllegalStateException::class.java) { guard(arrayOf("staging"), expectedOrganizationId = " ").check() }
         assertDoesNotThrow { guard(arrayOf("local"), expectedOrganizationId = "").check() }
         assertDoesNotThrow { guard(arrayOf("test"), expectedOrganizationId = "").check() }
+    }
+
+    @Test
+    fun `refuses a blank receiving bank account id under prod and staging, accepts it locally and in tests`() {
+        assertThrows(IllegalStateException::class.java) { guard(arrayOf("prod"), bankAccountId = "").check() }
+        assertThrows(IllegalStateException::class.java) { guard(arrayOf("staging"), bankAccountId = "  ").check() }
+        assertDoesNotThrow { guard(arrayOf("local"), bankAccountId = "").check() }
+        assertDoesNotThrow { guard(arrayOf("test"), bankAccountId = "").check() }
     }
 }

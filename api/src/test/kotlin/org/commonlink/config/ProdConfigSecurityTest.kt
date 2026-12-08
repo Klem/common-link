@@ -156,6 +156,7 @@ class ProdConfigSecurityTest {
         assertEquals("\${QONTO_REDIRECT_BASE_URL}", prop("app.qonto.redirect-base-url"))
         assertEquals("\${QONTO_WEBHOOK_URL}", prop("app.qonto.webhook-url"))
         assertEquals("\${QONTO_EXPECTED_ORGANIZATION_ID}", prop("app.qonto.expected-organization-id"))
+        assertEquals("\${QONTO_BANK_ACCOUNT_ID}", prop("app.qonto.bank-account-id"))
     }
 
     @Test
@@ -171,6 +172,7 @@ class ProdConfigSecurityTest {
             "redirect-base-url" to "QONTO_REDIRECT_BASE_URL",
             "webhook-url" to "QONTO_WEBHOOK_URL",
             "expected-organization-id" to "QONTO_EXPECTED_ORGANIZATION_ID",
+            "bank-account-id" to "QONTO_BANK_ACCOUNT_ID",
         ).forEach { (key, env) -> assertEquals("\${$env}", effectiveStagingProps["app.qonto.$key"], key) }
     }
 

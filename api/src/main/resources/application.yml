@@ -331,6 +331,10 @@ app:
     # after a connection): "Connecter Qonto" refuses any other organization. Blank = no check (local only, WARN at
     # startup); required in staging and prod.
     expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID:}
+    # Qonto id of CommonLink's account that receives the direct debits (bank_accounts[].id of GET /v2/organization);
+    # the IBAN and BIC printed on invoices are read at Qonto for this same account. Blank = the main account (local
+    # only, WARN at startup); required in staging and prod (QontoMockGuard).
+    bank-account-id: ${QONTO_BANK_ACCOUNT_ID:}
 
 commonlink:
   compliance:

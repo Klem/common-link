@@ -21,25 +21,73 @@ class QontoUnauthorizedException(operation: String, status: Int, val oauthError:
     QontoException("Qonto refused the credentials ($operation, HTTP $status${oauthError?.let { ", $it" } ?: ""})")
 
 /**
- * Qonto refused the request itself (HTTP 400, 403, 404, 422).
+ * Qonto refused the request itself (HTTP 400, 403, 404, 409, 412, 422): sending it again unchanged gives the same answer.
+ * 409 (`invoice_number_already_exists`, `client_invoice_conflict`) and 412 (`invalid_kyc_status`, `direct_debit_*`) are
+ * refusals too, not an uncertain outcome (billing sprint F1).
  *
  * @param status HTTP status Qonto answered.
- * @param errorCode First `errors[].code` of Qonto's answer, when present (e.g. `mandate_not_cancelable`).
+ * @param errorCode First `errors[].code` of Qonto's answer, when present (e.g. `mandate_not_cancelable`); see
+ *   [QontoApiErrors].
+ * @param errorPointer `errors[0].source.pointer` of Qonto's answer (a JSON pointer naming the refused field, e.g.
+ *   `/payment_methods/direct_debit/mandate_id`), when present. A field name, never a value: safe to log.
  */
 class QontoRequestRefusedException(
     operation: String,
     val status: Int,
     val errorCode: String? = null,
     responseBody: String? = null,
+    val errorPointer: String? = null,
 ) : QontoException("Qonto refused $operation (HTTP $status${errorCode?.let { ", $it" } ?: ""})", responseBody)
 
 /**
  * Qonto unreachable, answering 5xx / 429, or with an unreadable or incomplete body.
  *
+ * On a call that **writes** (invoice creation, direct debit subscription creation or cancellation, "mark as paid"), this
+ * means an **uncertain outcome**: Qonto may have done it. The caller first looks for the result at Qonto
+ * ([org.commonlink.service.QontoGateway.findInvoicesForPeriod], [org.commonlink.service.QontoGateway.findSubscriptions],
+ * or a re-read) and only then decides on a new attempt; never a blind retry, which could bill or debit twice.
+ *
  * @param status HTTP status Qonto answered; null when no answer came back.
  */
 class QontoUnavailableException(operation: String, val status: Int? = null, responseBody: String? = null) :
     QontoException("Qonto unavailable for $operation${status?.let { " (HTTP $it)" } ?: ""}", responseBody)
+
+/**
+ * Error codes Qonto documents (`errors[].code`) that CommonLink tells apart, compared with
+ * [QontoRequestRefusedException.errorCode].
+ */
+object QontoApiErrors {
+    /** HTTP 404: the object does not exist (or is not visible to this organization). */
+    const val NOT_FOUND = "not_found"
+
+    /** HTTP 422 on `POST …/direct_debit_subscriptions/{id}/cancel`: already canceled, or no longer cancelable. */
+    const val SUBSCRIPTION_NOT_CANCELABLE = "subscription_not_cancelable"
+
+    /** HTTP 409 on `POST /v2/client_invoices`: the invoice number is taken (CommonLink never sends one). */
+    const val INVOICE_NUMBER_ALREADY_EXISTS = "invoice_number_already_exists"
+
+    /** HTTP 409 on `POST /v2/client_invoices`: conflicting invoice. */
+    const val CLIENT_INVOICE_CONFLICT = "client_invoice_conflict"
+
+    /** HTTP 412 on `POST /v2/client_invoices`: the organization's KYC status does not allow it. */
+    const val INVALID_KYC_STATUS = "invalid_kyc_status"
+
+    /** HTTP 404 on `POST /v2/client_invoices`: the `client_id` is unknown (sandbox, 2026-12-08; not `not_found`). */
+    const val CUSTOMER_NOT_FOUND = "customer_not_found"
+
+    /** HTTP 422 on `POST /v2/client_invoices`: the `issue_date` is after today (sandbox, 2026-12-08). */
+    const val ISSUE_DATE_IN_FUTURE = "issue_date_in_future"
+
+    /**
+     * The request breaks a rule. Seen in the sandbox (2026-12-08) as HTTP 400 on
+     * `POST /v2/sepa/direct_debit_subscriptions`: with a `source.pointer` when a field is at fault (a reference over 140
+     * characters), and without one, detail « mandate status not allowed », for a **canceled** mandate (the only status
+     * tried). The demo mode also answers it, assumed: 400 for a mandate pending signature, unknown or of another client,
+     * or a foreign receiving account; HTTP 422 on `POST /v2/client_invoices` for an IBAN that is not the organization's
+     * and on `mark_as_paid` for a date in the future or a `draft` / `canceled` invoice.
+     */
+    const val INVALID = "invalid"
+}
 
 /**
  * The callback of "Connecter Qonto" carries a `state` that is unknown, expired or already used. Never reaches an HTTP

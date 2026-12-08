@@ -1,14 +1,27 @@
 package org.commonlink.service
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.lowagie.text.Document
+import com.lowagie.text.PageSize
+import com.lowagie.text.Paragraph
+import com.lowagie.text.pdf.PdfWriter
 import org.commonlink.config.QontoProperties
+import org.commonlink.exception.QontoApiErrors
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnauthorizedException
+import org.commonlink.exception.QontoUnavailableException
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Profile
+import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
+import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -28,6 +41,13 @@ import java.util.concurrent.atomic.AtomicLong
  *   ones. A created mandate is `pending_signature`; its `sign_url` is [devSignUrl], the demo endpoint that signs it
  *   ([sign]: `approved`, signature date, demo IBAN). Cancellation follows Qonto's rule (`mandate_not_cancelable`, HTTP
  *   422, once in a final state).
+ * - Billing (billing sprint F1), in memory for the run: client updates, one receiving account ([getBankAccounts]),
+ *   `unpaid` invoices numbered `DEMO-<year>-NNNN` whose PDF id appears after creation and whose PDF is generated on
+ *   the spot, one-off direct debits on an approved mandate with one collection each, cancellation as documented, and
+ *   [settleCollection] to play the bank's answer. No dev route yet (F5 adds it with the webhooks). Its refusals
+ *   include those the sandbox answered on 2026-12-08 (`customer_not_found`, `issue_date_in_future`, 400 `invalid`
+ *   « mandate status not allowed » on a canceled mandate, 404 « Subscription not found », `subscription_not_cancelable`);
+ *   the others are marked as assumed where thrown.
  */
 @Component
 @Profile("!prod")
@@ -40,9 +60,53 @@ class FakeQontoGateway(
 
     private val usedRefreshTokens = ConcurrentHashMap.newKeySet<String>()
     private val subscriptions = ConcurrentHashMap<String, QontoWebhookSubscription>()
-    private val clients = ConcurrentHashMap<String, QontoClientDraft>()
+    private val clients = ConcurrentHashMap<String, FakeClient>()
     private val mandates = ConcurrentHashMap<String, FakeMandate>()
     private val references = AtomicLong()
+    private val invoices = ConcurrentHashMap<String, FakeInvoice>()
+    private val invoiceNumbers = AtomicLong()
+    private val directDebits = ConcurrentHashMap<String, FakeSubscription>()
+    private val collections = ConcurrentHashMap<String, FakeCollection>()
+
+    /**
+     * A client of the demo run. [updateClient] merges into it, as Qonto's `PATCH` does, the fields it reads back: `name`,
+     * `email` and `eInvoicingAddress` (the others are accepted and not kept).
+     */
+    private class FakeClient(
+        @Volatile var name: String,
+        @Volatile var email: String?,
+        @Volatile var eInvoicingAddress: String? = null,
+    )
+
+    /** A client invoice of the demo run; its PDF id is hidden from the creation answer only. */
+    private class FakeInvoice(
+        val id: String,
+        val number: String,
+        val clientId: String,
+        val draft: QontoInvoiceDraft,
+        val vatAmount: BigDecimal,
+        val totalAmount: BigDecimal,
+        val attachmentId: String,
+        val createdAt: Instant,
+        @Volatile var status: String = "unpaid",
+        @Volatile var paidAt: String? = null,
+    )
+
+    /** A one-off direct debit of the demo run. */
+    private class FakeSubscription(val id: String, val draft: QontoDirectDebitDraft, val createdAt: Instant, @Volatile var status: String)
+
+    /**
+     * The single collection of a one-off direct debit of the demo run; [statusReason] is set by a cancellation only
+     * (`user_requested`, as in the sandbox).
+     */
+    private class FakeCollection(
+        val id: String,
+        val subscriptionId: String,
+        val uniqueMandateReference: String,
+        @Volatile var status: String = "pending",
+        @Volatile var statusReason: String? = null,
+        @Volatile var statusReasonGroup: String? = null,
+    )
 
     /** Clock of the simulated signature dates; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -76,6 +140,27 @@ class FakeQontoGateway(
 
         /** Qonto statuses from which a mandate can no longer be canceled. */
         private val FINAL_STATUSES = setOf("canceled", "expired", "declined")
+
+        /** Id of the demo receiving account when `app.qonto.bank-account-id` is blank (local). */
+        const val DEMO_BANK_ACCOUNT_ID = "00000000-0000-4000-8000-0000000ba000"
+
+        /** IBAN of the demo receiving account: Qonto's bank code (16958), valid check digits, not a real account. */
+        const val DEMO_SETTLEMENT_IBAN = "FR7616958000010000000000140"
+
+        /** BIC of Qonto. */
+        const val DEMO_SETTLEMENT_BIC = "QNTOFRP1XXX"
+
+        /** `beneficiary_name` of the demo invoices' payment method. */
+        private const val DEMO_BENEFICIARY = "CommonLink (demo)"
+
+        /** Scheme and path of the demo attachment links: no network behind them. */
+        const val DEMO_ATTACHMENT_URL = "demo://attachments/"
+
+        /** Page size of the demo lists, as [QontoClient.BILLING_PER_PAGE]. */
+        private const val PAGE_SIZE = 100
+
+        /** Statuses from which a subscription can be canceled, as documented. */
+        private val CANCELABLE_SUBSCRIPTION_STATUSES = setOf("pending_mandate_signature", "scheduled", "in_progress")
     }
 
     init {
@@ -124,7 +209,7 @@ class FakeQontoGateway(
     /** Records the client and returns `{"client": {…}}` with a random id. */
     override fun createClient(accessToken: String, client: QontoClientDraft): QontoCreatedClient {
         val id = UUID.randomUUID().toString()
-        clients[id] = client
+        clients[id] = FakeClient(client.name, client.email)
         val body = json(mapOf("client" to mapOf("id" to id, "kind" to "company", "name" to client.name)))
         return QontoCreatedClient(QontoRawResponse(200, body), id)
     }
@@ -190,6 +275,314 @@ class FakeQontoGateway(
      */
     fun devSignUrl(mandateId: String): String =
         "${properties.redirectUri.substringBefore("/api/public/")}/api/public/dev/qonto/mandates/$mandateId/sign"
+
+    // ── Billing (billing sprint F1) ─────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * The client of this run; unknown → HTTP 404 `not_found` (assumed, not tried in the sandbox). `e_invoicing_reachable`
+     * follows [updateClient]'s rule.
+     */
+    override fun getClient(accessToken: String, clientId: String): QontoClientInfo =
+        clientInfoOf(clientId, clientOf("GET /v2/clients/{id}", clientId))
+
+    /**
+     * Merges the fields sent into the client of this run (unknown → HTTP 404 `not_found`, assumed, not tried in the
+     * sandbox). Demo rule, so that F4 can
+     * try both paths: `e_invoicing_reachable` is true once an `e_invoicing_address` was sent, false otherwise (Qonto
+     * checks the Annuaire and Peppol).
+     */
+    override fun updateClient(accessToken: String, clientId: String, update: QontoClientUpdate): QontoClientInfo {
+        val client = clientOf("PATCH /v2/clients/{id}", clientId)
+        update.name?.let { client.name = it }
+        update.email?.let { client.email = it }
+        update.eInvoicingAddress?.let { client.eInvoicingAddress = it }
+        return clientInfoOf(clientId, client)
+    }
+
+    /**
+     * One demo account: `main`, `active`, EUR, Qonto's BIC, [DEMO_SETTLEMENT_IBAN]; its id is
+     * `app.qonto.bank-account-id`, or [DEMO_BANK_ACCOUNT_ID] when that property is blank.
+     */
+    override fun getBankAccounts(accessToken: String): List<QontoBankAccount> = listOf(demoAccount())
+
+    /**
+     * A new `unpaid` invoice numbered `DEMO-<issue year>-NNNN`; totals computed on the line (`quantity × unit_price`,
+     * then VAT, each rounded half-up to the cent). As in the sandbox: unknown client → HTTP 404 `customer_not_found`;
+     * an issue date after today ([clock]) → HTTP 422 `issue_date_in_future`; a second invoice for the same client and
+     * period is accepted. A payment IBAN that is not the demo account's → HTTP 422 `invalid` (assumed: Qonto requires an
+     * IBAN of the organization's own accounts, not tried in the sandbox). Its `attachment_id` is absent from this answer
+     * and present from the next read, as Qonto generates the PDF asynchronously; the BIC read back is the demo account's.
+     */
+    override fun createInvoice(accessToken: String, draft: QontoInvoiceDraft): QontoInvoice {
+        val operation = "POST /v2/client_invoices"
+        if (!clients.containsKey(draft.clientId)) throw refusal(operation, 404, QontoApiErrors.CUSTOMER_NOT_FOUND, null)
+        if (draft.issueDate.isAfter(LocalDate.now(clock))) {
+            throw refusal(operation, 422, QontoApiErrors.ISSUE_DATE_IN_FUTURE, "Issue date cannot be later than today")
+        }
+        if (draft.iban != demoAccount().iban) {
+            throw refusal(operation, 422, QontoApiErrors.INVALID, "IBAN is not a Qonto account of the organization", "/payment_methods/iban")
+        }
+        val net = draft.item.quantity.multiply(draft.item.unitPrice).setScale(2, RoundingMode.HALF_UP)
+        val vat = net.multiply(draft.item.vatRate).setScale(2, RoundingMode.HALF_UP)
+        val invoice = FakeInvoice(
+            id = UUID.randomUUID().toString(),
+            number = "DEMO-%d-%04d".format(draft.issueDate.year, invoiceNumbers.incrementAndGet()),
+            clientId = draft.clientId,
+            draft = draft,
+            vatAmount = vat,
+            totalAmount = net.add(vat),
+            attachmentId = UUID.randomUUID().toString(),
+            createdAt = clock.instant(),
+        )
+        invoices[invoice.id] = invoice
+        log.info("Qonto DEMO MODE: invoice {} created", invoice.number)
+        return invoiceOf(invoice, withAttachment = false)
+    }
+
+    /** The invoice of this run, its `attachment_id` present; unknown → HTTP 404 `not_found` (assumed, not tried in the sandbox). */
+    override fun getInvoice(accessToken: String, invoiceId: String): QontoInvoice =
+        invoiceOf(invoiceOf("GET /v2/client_invoices/{id}", invoiceId), withAttachment = true)
+
+    /** The invoices of this run created since [createdFrom], newest first, 100 per page. */
+    override fun listInvoices(accessToken: String, createdFrom: Instant, page: Int): QontoInvoicePage {
+        val all = invoices.values.filter { !it.createdAt.isBefore(createdFrom) }.sortedByDescending { it.createdAt }
+        val (items, next) = pageOf(all, page)
+        return QontoInvoicePage(items.map { invoiceOf(it, withAttachment = true) }, next)
+    }
+
+    /**
+     * `unpaid` → `paid` on [paidAt]; an invoice already paid gets its `paid_at` updated (replayable, as documented).
+     * A `paid_at` in the future, or a `draft` / `canceled` invoice → HTTP 422 `invalid` (assumed, not tried in the
+     * sandbox).
+     */
+    override fun markInvoiceAsPaid(accessToken: String, invoiceId: String, paidAt: LocalDate): QontoInvoice {
+        val operation = "POST /v2/client_invoices/{id}/mark_as_paid"
+        val invoice = invoiceOf(operation, invoiceId)
+        if (invoice.status !in setOf("unpaid", "paid") || paidAt.isAfter(LocalDate.now(clock))) {
+            throw refusal(operation, 422, QontoApiErrors.INVALID, "Invoice cannot be marked as paid")
+        }
+        invoice.status = "paid"
+        invoice.paidAt = paidAt.atStartOfDay(ZoneOffset.UTC).toInstant().toString()
+        return invoiceOf(invoice, withAttachment = true)
+    }
+
+    /**
+     * The PDF of an invoice of this run: `application/pdf`, link `demo://attachments/{id}`; unknown → HTTP 404
+     * `not_found` (assumed, not tried in the sandbox).
+     */
+    override fun getAttachment(accessToken: String, attachmentId: String): QontoAttachment {
+        val invoice = invoiceByAttachment(attachmentId)
+            ?: throw refusal("GET /v2/attachments/{id}", 404, "not_found", "Object not found")
+        return QontoAttachment(attachmentId, "${invoice.number}.pdf", MediaType.APPLICATION_PDF_VALUE, "$DEMO_ATTACHMENT_URL$attachmentId")
+    }
+
+    /**
+     * A small PDF generated on the spot (OpenPDF) naming the invoice, no network; a link this run did not hand out →
+     * [QontoUnavailableException], as the real client does for an unusable link.
+     */
+    override fun downloadAttachment(attachment: QontoAttachment): ByteArray {
+        val invoice = attachment.url?.takeIf { it.startsWith(DEMO_ATTACHMENT_URL) }
+            ?.let { invoiceByAttachment(it.removePrefix(DEMO_ATTACHMENT_URL)) }
+            ?: throw QontoUnavailableException("GET attachment download")
+        val output = ByteArrayOutputStream()
+        val document = Document(PageSize.A4)
+        PdfWriter.getInstance(document, output)
+        document.open()
+        document.add(Paragraph("Facture ${invoice.number} (démonstration, sans valeur)"))
+        document.add(Paragraph("Total TTC : ${invoice.totalAmount} EUR"))
+        document.close()
+        return output.toByteArray()
+    }
+
+    /**
+     * A one-off subscription, `scheduled`, with one `pending` collection on its date. A canceled (or any final) mandate
+     * → HTTP 400 `invalid` « mandate status not allowed », no pointer, as in the sandbox. The same answer for a mandate
+     * pending signature is assumed (Qonto's documented example answers a `pending_mandate_signature` subscription
+     * instead), and for a mandate unknown or of another client (assumed, not tried). A receiving account that is not the
+     * demo one → HTTP 400 `invalid` with its pointer (assumed, shaped like the sandbox's refusal of a too long
+     * reference).
+     */
+    override fun createDirectDebitSubscription(accessToken: String, draft: QontoDirectDebitDraft): QontoDirectDebitSubscription {
+        val operation = "POST /v2/sepa/direct_debit_subscriptions"
+        val mandate = mandates[draft.mandateId]
+        if (mandate == null || mandate.status != "approved" || mandate.clientId != draft.clientId) {
+            throw refusal(operation, 400, QontoApiErrors.INVALID, "mandate status not allowed")
+        }
+        if (draft.bankAccountId != demoBankAccountId()) {
+            throw refusal(operation, 400, QontoApiErrors.INVALID, "Bank account not found", "/direct_debit_subscription/bank_account_id")
+        }
+        val subscription = FakeSubscription(UUID.randomUUID().toString(), draft, clock.instant(), "scheduled")
+        directDebits[subscription.id] = subscription
+        val collection = FakeCollection(UUID.randomUUID().toString(), subscription.id, mandate.reference)
+        collections[collection.id] = collection
+        log.info("Qonto DEMO MODE: direct debit {} scheduled", subscription.id)
+        return subscriptionOf(subscription)
+    }
+
+    /** The subscription of this run; unknown → HTTP 404 `not_found` « Subscription not found », as in the sandbox. */
+    override fun getDirectDebitSubscription(accessToken: String, subscriptionId: String): QontoDirectDebitSubscription =
+        subscriptionOf(subscriptionOf("GET /v2/sepa/direct_debit_subscriptions/{id}", subscriptionId))
+
+    /**
+     * The subscriptions of this run in [statuses], newest first, 100 per page; a filter Qonto cannot apply is refused
+     * before anything, as [QontoClient] does ([QontoDirectDebitSubscription.requireListable]).
+     */
+    override fun listDirectDebitSubscriptions(
+        accessToken: String,
+        statuses: List<String>,
+        page: Int,
+    ): QontoDirectDebitSubscriptionPage {
+        QontoDirectDebitSubscription.requireListable(statuses)
+        val all = directDebits.values.filter { it.status in statuses }.sortedByDescending { it.createdAt }
+        val (items, next) = pageOf(all, page)
+        return QontoDirectDebitSubscriptionPage(items.map { subscriptionOf(it) }, next)
+    }
+
+    /**
+     * `pending_mandate_signature`, `scheduled` or `in_progress` → `canceled`, its `pending` collection canceled too
+     * (`status_reason` `user_requested`, group `undisclosed`, as in the sandbox); otherwise HTTP 422
+     * `subscription_not_cancelable` « subscription status does not allow cancellation », as in the sandbox.
+     */
+    override fun cancelDirectDebitSubscription(accessToken: String, subscriptionId: String): QontoDirectDebitSubscription {
+        val operation = "POST /v2/sepa/direct_debit_subscriptions/{id}/cancel"
+        val subscription = subscriptionOf(operation, subscriptionId)
+        if (subscription.status !in CANCELABLE_SUBSCRIPTION_STATUSES) {
+            throw refusal(operation, 422, QontoApiErrors.SUBSCRIPTION_NOT_CANCELABLE, "subscription status does not allow cancellation")
+        }
+        subscription.status = "canceled"
+        collections.values.filter { it.subscriptionId == subscriptionId && it.status == "pending" }.forEach {
+            it.status = "canceled"
+            it.statusReason = "user_requested"
+            it.statusReasonGroup = "undisclosed"
+        }
+        return subscriptionOf(subscription)
+    }
+
+    /** The collection of this run; unknown → HTTP 404 `not_found` (assumed, not tried in the sandbox). */
+    override fun getDirectDebitCollection(accessToken: String, collectionId: String): QontoDirectDebitCollection {
+        val collection = collections[collectionId]
+            ?: throw refusal("GET /v2/sepa/direct_debit_collections/{id}", 404, "not_found", "Object not found")
+        return collectionOf(collection)
+    }
+
+    /** The collections of subscription [subscriptionId] in this run (one per one-off subscription). */
+    override fun listDirectDebitCollections(accessToken: String, subscriptionId: String, page: Int): QontoDirectDebitCollectionPage {
+        val (items, next) = pageOf(collections.values.filter { it.subscriptionId == subscriptionId }, page)
+        return QontoDirectDebitCollectionPage(items.map { collectionOf(it) }, next)
+    }
+
+    /**
+     * Demo outcome of collection [collectionId] (what the debtor's bank would do), for tests and, from F5, a dev route:
+     * sets its [status] (`on_hold`, `completed`, `declined`, `rejected`, `returned`, `refunded`…) and
+     * [statusReasonGroup]. Its one-off subscription follows: `pending` → `scheduled`, `on_hold` → `in_progress`,
+     * `canceled` → `canceled`, any other → `completed` (the schedule has run). Assumed, to align on the sandbox (Q1).
+     *
+     * @return false when the collection is unknown.
+     */
+    fun settleCollection(collectionId: String, status: String, statusReasonGroup: String? = null): Boolean {
+        val collection = collections[collectionId] ?: return false
+        collection.status = status
+        collection.statusReasonGroup = statusReasonGroup
+        directDebits[collection.subscriptionId]?.status = when (status) {
+            "pending" -> "scheduled"
+            "on_hold" -> "in_progress"
+            "canceled" -> "canceled"
+            else -> "completed"
+        }
+        log.info("Qonto DEMO MODE: collection {} is now {}", collectionId, status)
+        return true
+    }
+
+    /** Id of the demo receiving account. */
+    private fun demoBankAccountId(): String = properties.bankAccountId.trim().ifEmpty { DEMO_BANK_ACCOUNT_ID }
+
+    /** The single demo account: `main`, `active`, EUR, [DEMO_SETTLEMENT_IBAN], Qonto's BIC. */
+    private fun demoAccount() =
+        QontoBankAccount(demoBankAccountId(), DEMO_SETTLEMENT_IBAN, DEMO_SETTLEMENT_BIC, QONTO_CURRENCY, "active", main = true, external = false)
+
+    /** The client of this run, or HTTP 404 `not_found`. */
+    private fun clientOf(operation: String, clientId: String): FakeClient =
+        clients[clientId] ?: throw refusal(operation, 404, "not_found", "Object not found")
+
+    /** [client] as the gateway returns it. */
+    private fun clientInfoOf(id: String, client: FakeClient) = QontoClientInfo(id, client.eInvoicingAddress != null)
+
+    /** The invoice of this run, or HTTP 404 `not_found`. */
+    private fun invoiceOf(operation: String, invoiceId: String): FakeInvoice =
+        invoices[invoiceId] ?: throw refusal(operation, 404, "not_found", "Object not found")
+
+    /** The invoice whose PDF is [attachmentId]; null when unknown. */
+    private fun invoiceByAttachment(attachmentId: String): FakeInvoice? = invoices.values.firstOrNull { it.attachmentId == attachmentId }
+
+    /** [i] as the gateway returns it; `attachmentId` only when [withAttachment] (not in the creation answer). */
+    private fun invoiceOf(i: FakeInvoice, withAttachment: Boolean) = QontoInvoice(
+        id = i.id,
+        number = i.number,
+        status = i.status,
+        totalAmount = i.totalAmount,
+        vatAmount = i.vatAmount,
+        issueDate = i.draft.issueDate,
+        dueDate = i.draft.dueDate,
+        paidAt = i.paidAt,
+        attachmentId = if (withAttachment) i.attachmentId else null,
+        clientId = i.clientId,
+        paymentIban = i.draft.iban,
+        paymentBic = demoAccount().bic,
+        performanceStart = i.draft.performanceStart,
+        performanceEnd = i.draft.performanceEnd,
+    )
+
+    /** The subscription of this run, or HTTP 404 `not_found` « Subscription not found », the sandbox's answer. */
+    private fun subscriptionOf(operation: String, subscriptionId: String): FakeSubscription =
+        directDebits[subscriptionId] ?: throw refusal(operation, 404, QontoApiErrors.NOT_FOUND, "Subscription not found")
+
+    /** [s] as the gateway returns it; no next collection date once completed or canceled, as documented. */
+    private fun subscriptionOf(s: FakeSubscription) = QontoDirectDebitSubscription(
+        id = s.id,
+        mandateId = s.draft.mandateId,
+        bankAccountId = s.draft.bankAccountId,
+        initialCollectionDate = s.draft.collectionDate,
+        amount = s.draft.amount,
+        reference = s.draft.reference,
+        status = s.status,
+        nextCollectionDate = if (s.status in CANCELABLE_SUBSCRIPTION_STATUSES) s.draft.collectionDate else null,
+        createdAt = s.createdAt.toString(),
+    )
+
+    /** [c] as the gateway returns it, amount, date and reference taken from its subscription. */
+    private fun collectionOf(c: FakeCollection): QontoDirectDebitCollection {
+        val draft = directDebits.getValue(c.subscriptionId).draft
+        return QontoDirectDebitCollection(
+            id = c.id,
+            subscriptionId = c.subscriptionId,
+            amount = draft.amount,
+            collectionDate = draft.collectionDate,
+            reference = draft.reference,
+            status = c.status,
+            statusReason = c.statusReason,
+            statusReasonCode = null,
+            statusReasonGroup = c.statusReasonGroup,
+            uniqueMandateReference = c.uniqueMandateReference,
+        )
+    }
+
+    /** Page [page] (from 1) of [all], [PAGE_SIZE] per page, and the next page number, null on the last one. */
+    private fun <T> pageOf(all: List<T>, page: Int): Pair<List<T>, Int?> {
+        val items = all.drop((page - 1) * PAGE_SIZE).take(PAGE_SIZE)
+        val next = if (page * PAGE_SIZE < all.size) page + 1 else null
+        return items to next
+    }
+
+    /**
+     * A Qonto refusal with its error body: `errors[0].code`, then `detail` and `source.pointer` when given (the sandbox's
+     * `customer_not_found` has no `detail`).
+     */
+    private fun refusal(operation: String, status: Int, code: String, detail: String?, pointer: String? = null): QontoRequestRefusedException {
+        val error = linkedMapOf<String, Any>("code" to code)
+        detail?.let { error["detail"] = it }
+        pointer?.let { error["source"] = mapOf("pointer" to it) }
+        return QontoRequestRefusedException(operation, status, code, json(mapOf("errors" to listOf(error))), pointer)
+    }
 
     /** The mandate of this run, or HTTP 404 `not_found` as at Qonto. */
     private fun find(operation: String, mandateId: String): FakeMandate =

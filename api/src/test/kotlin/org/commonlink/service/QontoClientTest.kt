@@ -3,6 +3,7 @@ package org.commonlink.service
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.commonlink.config.QontoProperties
 import org.commonlink.config.QontoRestClientConfig
+import org.commonlink.exception.QontoApiErrors
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.exception.QontoUnavailableException
@@ -27,6 +28,9 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
 
 /**
  * [QontoClient] against a simulated HTTP server ([MockRestServiceServer]).
@@ -46,8 +50,21 @@ class QontoClientTest {
     private val apiBase = "https://thirdparty-sandbox.staging.qonto.co"
 
     private fun client(stagingToken: String = "staging-123"): Pair<QontoClient, MockRestServiceServer> {
+        val (client, server, _) = clientWithDownload(stagingToken)
+        return client to server
+    }
+
+    /**
+     * A client whose API calls go to the first simulated server and whose attachment downloads go to the second, built
+     * without any default header, as [QontoRestClientConfig.qontoDownloadRestClient] does.
+     */
+    private fun clientWithDownload(
+        stagingToken: String = "staging-123",
+    ): Triple<QontoClient, MockRestServiceServer, MockRestServiceServer> {
         val builder = RestClient.builder()
         val server = MockRestServiceServer.bindTo(builder).build()
+        val downloadBuilder = RestClient.builder()
+        val downloadServer = MockRestServiceServer.bindTo(downloadBuilder).build()
         val props = QontoProperties(
             apiBaseUrl = apiBase,
             oauthTokenUrl = tokenUrl,
@@ -57,7 +74,7 @@ class QontoClientTest {
             redirectUri = "https://api.example.org/api/public/webhooks/qonto",
         )
         val restClient = QontoRestClientConfig.withQontoHeaders(builder, props).build()
-        return QontoClient(props, restClient, ObjectMapper().findAndRegisterModules()) to server
+        return Triple(QontoClient(props, restClient, ObjectMapper().findAndRegisterModules(), downloadBuilder.build()), server, downloadServer)
     }
 
     private val tokenBody = """
@@ -500,5 +517,627 @@ class QontoClientTest {
         assertEquals("down", down.responseBody)
         assertEquals(201, unreadable.status)
         assertEquals("""{"unexpected":true}""", unreadable.responseBody)
+    }
+
+    // ── Billing (billing sprint F1) ──────────────────────────────────────────────────────────────────────────
+    // Fixtures under src/test/resources/qonto/ CAPTURED in the Qonto sandbox on 2026-12-08 (acceptance
+    // api/.http/QontoSandboxBillingExploration.http), then redacted: every key, the key order, the nulls and the absent
+    // keys are the sandbox's; only values changed (IBAN = FakeQontoGateway.DEMO_SETTLEMENT_IBAN, e-mails @example.org,
+    // organization, beneficiary and client names, SIREN, SIRET and addresses neutral, the invoice page link and the
+    // pre-signed S3 link replaced by credential-free example.org / example-bucket links).
+    // - invoice-created.json: 201 of POST /v2/client_invoices, no attachment_id key while the PDF is generated;
+    //   invoice-paid.json: 200 of mark_as_paid; invoices-list.json: GET /v2/client_invoices, meta next_page null and
+    //   previous_page (four unpaid invoices of one client for one period: Qonto does not refuse a duplicate).
+    // - client.json: 200 of PATCH /v2/clients/{id} (e_invoicing_reachable false); attachment.json: GET /v2/attachments/{id}.
+    // - subscription-created.json (one_off, 201), subscription-canceled.json (cancel: no schedule_next_collection_date),
+    //   subscriptions-list.json, collections-pending.json (no status_reason key), collections-canceled.json
+    //   (user_requested / undisclosed): lists with meta next_page 0 and prev_page.
+    // - error-*.json: the sandbox's refusals, trace_id included (400 invalid with or without pointer, 404
+    //   customer_not_found / not_found, 422 issue_date_in_future / subscription_not_cancelable).
+    // The organization's postal code, city and address_line_2 are kept as captured (Qonto's sandbox defaults).
+    // The captured subscription was created WITHOUT send_mandate_signature_email and the captured client PATCH WITHOUT
+    // email; the later Q4 probe of the acceptance sent both keys, which Qonto accepted (201 and 200): the request bodies
+    // asserted below hold them.
+    // NOT captured: error-409-invoice-number.json (Qonto's documented 409 example, verbatim) and the single
+    // GET /v2/sepa/direct_debit_collections/{id}, not called in the acceptance (its body below is the captured list item
+    // in the documented `direct_debit_collection` wrapper).
+    // The request bodies asserted below are, key for key, those of the sandbox acceptance file (cross-reference there).
+
+    private fun fixture(name: String): String =
+        requireNotNull(javaClass.getResource("/qonto/$name")) { "missing fixture $name" }.readText().trim()
+
+    @Test
+    fun `update client - bare body with only the fields set, billing_address object, reachability read`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients/cl-1"))
+            .andExpect(method(HttpMethod.PATCH))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
+            .andExpect(
+                content().json(
+                    """{"email":"contact@asso.example","currency":"EUR","billing_address":{"street_address":"1 rue de la Recette","city":"Antibes","zip_code":"06600","country_code":"FR"}}""",
+                    true,
+                ),
+            )
+            .andRespond(withSuccess(fixture("client.json"), MediaType.APPLICATION_JSON))
+        val update = QontoClientUpdate(
+            email = "contact@asso.example",
+            currency = "EUR",
+            billingAddress = QontoAddress("1 rue de la Recette", "Antibes", "06600", "FR"),
+        )
+
+        val info = client.updateClient("at-1", "cl-1", update)
+
+        server.verify()
+        assertEquals(QontoClientInfo("01a2408c-766e-7eed-9b87-93805455224c", false), info)
+        assertEquals("QontoClientUpdate(fields=[email, currency, billing_address])", update.toString())
+    }
+
+    @Test
+    fun `update client - every field, e-invoicing included, and an empty update is refused before any call`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients/cl-1"))
+            .andExpect(
+                content().json(
+                    """{"name":"Les Restos","email":"c@asso.example","locale":"fr","currency":"EUR",""" +
+                        """"billing_address":{"street_address":"1 rue A","city":"Nice","zip_code":"06000","country_code":"FR"},""" +
+                        """"tax_identification_number":"775671356","vat_number":"FR32775671356","e_invoicing_address":"775671356"}""",
+                    true,
+                ),
+            )
+            .andRespond(withSuccess("""{"client":{"id":"cl-1"}}""", MediaType.APPLICATION_JSON))
+
+        val info = client.updateClient(
+            "at-1", "cl-1",
+            QontoClientUpdate(
+                name = "Les Restos", email = "c@asso.example", billingAddress = QontoAddress("1 rue A", "Nice", "06000", "FR"),
+                taxIdentificationNumber = "775671356", vatNumber = "FR32775671356", eInvoicingAddress = "775671356",
+                currency = "EUR", locale = "fr",
+            ),
+        )
+
+        server.verify()
+        assertNull(info.eInvoicingReachable, "absent e_invoicing_reachable reads as null")
+        assertThrows(IllegalArgumentException::class.java) { QontoClientUpdate() }
+    }
+
+    @Test
+    fun `get client - client wrapper read`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/clients/cl-1"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess(fixture("client.json"), MediaType.APPLICATION_JSON))
+
+        assertEquals(QontoClientInfo("01a2408c-766e-7eed-9b87-93805455224c", false), client.getClient("at-1", "cl-1"))
+    }
+
+    @Test
+    fun `bank accounts - read from the organization, IBAN never printed, settlement account picked by id or main`() {
+        val (client, server) = client()
+        repeat(4) {
+            server.expect(requestTo("$apiBase/v2/organization"))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+                .andRespond(withSuccess(organizationJson, MediaType.APPLICATION_JSON))
+        }
+
+        val accounts = client.getBankAccounts("at-1")
+
+        val account = accounts.single()
+        assertEquals("0190b5e4-8a10-7c3c-a1e2-1b0a2e3f4a5b", account.id)
+        assertEquals("FR7630006000011234567890189", account.iban)
+        assertEquals("TRZOFR21XXX", account.bic)
+        assertEquals("EUR", account.currency)
+        assertEquals("active", account.status)
+        assertTrue(account.main)
+        assertFalse(account.external)
+        assertFalse(account.toString().contains("FR76"), "toString never prints the IBAN")
+        assertFalse(account.toString().contains("TRZO"), "toString never prints the BIC")
+        assertEquals(account.id, client.findSettlementAccount("at-1", "0190b5e4-8a10-7c3c-a1e2-1b0a2e3f4a5b")?.id)
+        assertEquals(account.id, client.findSettlementAccount("at-1", " ")?.id, "blank id = the main account")
+        assertNull(client.findSettlementAccount("at-1", "unknown-account"))
+        server.verify()
+    }
+
+    @Test
+    fun `settlement account - a closed, external or non-euro account is not usable`() {
+        fun account(status: String = "active", external: Boolean = false, currency: String = "EUR") =
+            QontoBankAccount("ba-1", "FR7616958000010000000000140", "QNTOFRP1XXX", currency, status, main = true, external = external)
+
+        assertTrue(account().usableForSettlement)
+        assertFalse(account(status = "closed").usableForSettlement)
+        assertFalse(account(external = true).usableForSettlement)
+        assertFalse(account(currency = "USD").usableForSettlement)
+    }
+
+    private val invoiceDraft = QontoInvoiceDraft(
+        clientId = "cl-1",
+        issueDate = LocalDate.parse("2027-01-01"),
+        dueDate = LocalDate.parse("2027-01-15"),
+        performanceStart = LocalDate.parse("2026-12-01"),
+        performanceEnd = LocalDate.parse("2026-12-31"),
+        iban = "FR7616958000010000000000140",
+        item = QontoInvoiceItem(
+            title = "Commission CommonLink",
+            description = "8 % HT des dons encaissés du 01/12/2026 au 31/12/2026 (base : 1 000,00 €)",
+            quantity = BigDecimal.ONE,
+            unitPrice = BigDecimal("80.00"),
+            vatRate = BigDecimal("0.20"),
+        ),
+        header = "Prélèvement de 96,00 € le 15/01/2027",
+        footer = "RUM 01M908RXWQY8Z6F7X5V9H5W0SC - ICS FR77ZZZ8B4614",
+        termsAndConditions = "Conditions",
+    )
+
+    @Test
+    fun `create invoice - bare body, unpaid, EUR, performance period, iban object, decimal strings, no number`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
+            .andExpect(
+                content().json(
+                    """{"client_id":"cl-1","issue_date":"2027-01-01","due_date":"2027-01-15","status":"unpaid","currency":"EUR",""" +
+                        """"performance_start_date":"2026-12-01","performance_end_date":"2026-12-31",""" +
+                        """"payment_methods":{"iban":"FR7616958000010000000000140"},""" +
+                        """"items":[{"title":"Commission CommonLink","description":"8 % HT des dons encaissés du 01/12/2026 au 31/12/2026 (base : 1 000,00 €)",""" +
+                        """"quantity":"1","unit_price":{"value":"80.00","currency":"EUR"},"vat_rate":"0.2"}],""" +
+                        """"header":"Prélèvement de 96,00 € le 15/01/2027","footer":"RUM 01M908RXWQY8Z6F7X5V9H5W0SC - ICS FR77ZZZ8B4614",""" +
+                        """"terms_and_conditions":"Conditions"}""",
+                    true,
+                ),
+            )
+            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(fixture("invoice-created.json")))
+
+        val invoice = client.createInvoice("at-1", invoiceDraft)
+
+        server.verify()
+        with(invoice) {
+            assertEquals("01a254f0-d987-784f-8462-0b5c369f1936", id)
+            assertEquals("F-2026-002", number)
+            assertEquals("unpaid", status)
+            assertEquals(BigDecimal("96.00"), totalAmount)
+            assertEquals(BigDecimal("16.00"), vatAmount)
+            assertEquals(LocalDate.parse("2026-12-01"), issueDate)
+            assertEquals(LocalDate.parse("2026-12-15"), dueDate)
+            assertEquals(LocalDate.parse("2026-11-01"), performanceStart)
+            assertEquals(LocalDate.parse("2026-11-30"), performanceEnd)
+            assertNull(paidAt)
+            assertNull(attachmentId, "absent attachment_id = PDF not generated yet")
+            assertEquals("01a2408c-766e-7eed-9b87-93805455224c", clientId)
+            assertEquals(FakeQontoGateway.DEMO_SETTLEMENT_IBAN, paymentIban)
+            assertEquals("QNTOFRP1XXX", paymentBic)
+        }
+        assertFalse(invoice.toString().contains("FR76"), "toString never prints the IBAN")
+        assertFalse(invoiceDraft.toString().contains("FR76"), "the draft's toString never prints the IBAN")
+        assertFalse(invoiceDraft.toString().contains("80.00"), "nor the amount")
+    }
+
+    @Test
+    fun `create invoice - no header, footer nor terms, those keys are not sent`() {
+        val (client, server) = client()
+        val bare = QontoInvoiceDraft("cl-1", LocalDate.parse("2027-01-01"), LocalDate.parse("2027-01-15"), LocalDate.parse("2026-12-01"),
+            LocalDate.parse("2026-12-31"), "FR7616958000010000000000140", QontoInvoiceItem("Commission CommonLink", "d", BigDecimal.ONE, BigDecimal("0.13"), BigDecimal("0.2")))
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andExpect(
+                content().json(
+                    """{"client_id":"cl-1","issue_date":"2027-01-01","due_date":"2027-01-15","status":"unpaid","currency":"EUR",""" +
+                        """"performance_start_date":"2026-12-01","performance_end_date":"2026-12-31",""" +
+                        """"payment_methods":{"iban":"FR7616958000010000000000140"},""" +
+                        """"items":[{"title":"Commission CommonLink","description":"d","quantity":"1","unit_price":{"value":"0.13","currency":"EUR"},"vat_rate":"0.2"}]}""",
+                    true,
+                ),
+            )
+            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(fixture("invoice-created.json")))
+
+        client.createInvoice("at-1", bare)
+
+        server.verify()
+    }
+
+    @Test
+    fun `invoice item and draft - Qonto limits checked at construction`() {
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceItem("x".repeat(41), "", BigDecimal.ONE, BigDecimal("1.00"), BigDecimal("0.2")) }
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceItem("t", "x".repeat(301), BigDecimal.ONE, BigDecimal("1.00"), BigDecimal("0.2")) }
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceItem("t", "", BigDecimal.ONE, BigDecimal("1.0"), BigDecimal("0.2")) }
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceItem("t", "", BigDecimal.ONE, BigDecimal("0.00"), BigDecimal("0.2")) }
+        val item = QontoInvoiceItem("t", "x".repeat(300), BigDecimal.ONE, BigDecimal("1.00"), BigDecimal("0.2"))
+        val day = LocalDate.parse("2027-01-01")
+        assertThrows(IllegalArgumentException::class.java) {
+            QontoInvoiceDraft("cl-1", day, day, day, day, "FR76", item, termsAndConditions = "x".repeat(526))
+        }
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceDraft("cl-1", day, day, day, day.minusDays(1), "FR76", item) }
+    }
+
+    @Test
+    fun `get invoice - paid invoice with its attachment id and paid_at`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices/01a254f0-d987-784f-8462-0b5c369f1936"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess(fixture("invoice-paid.json"), MediaType.APPLICATION_JSON))
+
+        val invoice = client.getInvoice("at-1", "01a254f0-d987-784f-8462-0b5c369f1936")
+
+        assertEquals("paid", invoice.status)
+        assertEquals("2026-12-08T00:00:00Z", invoice.paidAt, "the paid_at date sent, at midnight UTC")
+        assertEquals("01a254f0-e41e-7e39-816a-5854d180abad", invoice.attachmentId)
+    }
+
+    @Test
+    fun `list invoices - created_at filter, page, 100 per page, newest first, brackets encoded, next page`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices?filter%5Bcreated_at_from%5D=2026-12-01T09:59:30Z&page=1&per_page=100&sort_by=created_at:desc"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess(fixture("invoices-list.json"), MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$apiBase/v2/client_invoices?filter%5Bcreated_at_from%5D=2026-12-01T09:59:30Z&page=2&per_page=100&sort_by=created_at:desc"))
+            .andRespond(
+                withSuccess(
+                    """{"client_invoices":[],"meta":{"total_count":150,"current_page":2,"next_page":3,"previous_page":1,"total_pages":3,"per_page":100}}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val captured = client.listInvoices("at-1", Instant.parse("2026-12-01T09:59:30.123456Z"), 1)
+        val middle = client.listInvoices("at-1", Instant.parse("2026-12-01T09:59:30.123456Z"), 2)
+
+        server.verify()
+        assertEquals(listOf("F-2026-005", "F-2026-004", "F-2026-003", "F-2026-002"), captured.invoices.map { it.number })
+        assertNull(captured.nextPage, "next_page null on the last page, as captured")
+        assertTrue(middle.invoices.isEmpty())
+        assertEquals(3, middle.nextPage)
+    }
+
+    @Test
+    fun `find invoices for a period - the captured duplicates of one client and one month are all found`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices?filter%5Bcreated_at_from%5D=2026-12-01T00:00:00Z&page=1&per_page=100&sort_by=created_at:desc"))
+            .andRespond(withSuccess(fixture("invoices-list.json"), MediaType.APPLICATION_JSON))
+
+        val found = client.findInvoicesForPeriod(
+            "at-1", "01a2408c-766e-7eed-9b87-93805455224c", LocalDate.parse("2026-11-01"), LocalDate.parse("2026-11-30"), Instant.parse("2026-12-01T00:00:00Z"),
+        )
+
+        server.verify()
+        assertEquals(4, found.size, "Qonto accepted four invoices for the same client and period")
+        assertTrue(found.all { it.status == "unpaid" && it.attachmentId != null })
+    }
+
+    @Test
+    fun `mark as paid - paid_at date body, the invoice read back`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices/inv-1/mark_as_paid"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(content().json("""{"paid_at":"2027-01-20"}""", true))
+            .andRespond(withSuccess(fixture("invoice-paid.json"), MediaType.APPLICATION_JSON))
+
+        assertEquals("paid", client.markInvoiceAsPaid("at-1", "inv-1", LocalDate.parse("2027-01-20")).status)
+        server.verify()
+    }
+
+    @Test
+    fun `create invoice - documented 409 and 412 are refusals with code and pointer, 503 is an uncertain outcome`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON).body(fixture("error-409-invoice-number.json")))
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andRespond(
+                withStatus(HttpStatus.PRECONDITION_FAILED).contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"errors":[{"status":"412","code":"invalid_kyc_status"}]}"""),
+            )
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andRespond(
+                withStatus(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.APPLICATION_JSON)
+                    .header("X-Tyk-Trace-Id", "trace-1").body("""{"errors":[{"status":"503","code":"sdd_unavailable"}]}"""),
+            )
+
+        val conflict = assertThrows(QontoRequestRefusedException::class.java) { client.createInvoice("at-1", invoiceDraft) }
+        val kyc = assertThrows(QontoRequestRefusedException::class.java) { client.createInvoice("at-1", invoiceDraft) }
+        val down = assertThrows(QontoUnavailableException::class.java) { client.createInvoice("at-1", invoiceDraft) }
+
+        assertEquals(409, conflict.status)
+        assertEquals(QontoApiErrors.INVOICE_NUMBER_ALREADY_EXISTS, conflict.errorCode)
+        assertEquals("/data/attributes/number", conflict.errorPointer)
+        assertEquals(412, kyc.status)
+        assertEquals(QontoApiErrors.INVALID_KYC_STATUS, kyc.errorCode)
+        assertNull(kyc.errorPointer)
+        assertEquals(503, down.status)
+    }
+
+    @Test
+    fun `create invoice - captured 404 customer_not_found and 422 issue_date_in_future are refusals`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(fixture("error-404-customer-not-found.json")))
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andRespond(
+                withStatus(HttpStatus.UNPROCESSABLE_CONTENT).contentType(MediaType.APPLICATION_JSON).body(fixture("error-422-issue-date-in-future.json")),
+            )
+
+        val unknown = assertThrows(QontoRequestRefusedException::class.java) { client.createInvoice("at-1", invoiceDraft) }
+        val future = assertThrows(QontoRequestRefusedException::class.java) { client.createInvoice("at-1", invoiceDraft) }
+
+        server.verify()
+        assertEquals(404, unknown.status)
+        assertEquals(QontoApiErrors.CUSTOMER_NOT_FOUND, unknown.errorCode)
+        assertEquals(422, future.status)
+        assertEquals(QontoApiErrors.ISSUE_DATE_IN_FUTURE, future.errorCode)
+        assertNull(future.errorPointer)
+    }
+
+    @Test
+    fun `invoice answer with an amount of three decimals - unreadable, never rounded silently`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices/inv-1"))
+            .andRespond(withSuccess("""{"client_invoice":{"id":"inv-1","total_amount":{"value":"96.001","currency":"EUR"}}}""", MediaType.APPLICATION_JSON))
+
+        val ex = assertThrows(QontoUnavailableException::class.java) { client.getInvoice("at-1", "inv-1") }
+        assertNull(ex.responseBody, "a billing answer is never kept, not even in the exception")
+    }
+
+    @Test
+    fun `bank accounts - unreadable organization answer not kept in the exception (it lists every IBAN)`() {
+        val (client, server) = client()
+        val body = """{"organization":{"bank_accounts":[{"iban":"FR7630006000011234567890189","main":true}]}}"""
+        server.expect(requestTo("$apiBase/v2/organization")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$apiBase/v2/organization")).andRespond(withSuccess("not json", MediaType.APPLICATION_JSON))
+
+        val noId = assertThrows(QontoUnavailableException::class.java) { client.getBankAccounts("at-1") }
+        val notJson = assertThrows(QontoUnavailableException::class.java) { client.getBankAccounts("at-1") }
+
+        assertEquals(200, noId.status)
+        assertNull(noId.responseBody)
+        assertNull(notJson.responseBody)
+        assertFalse(noId.message!!.contains("FR76"))
+    }
+
+    @Test
+    fun `invoice item - toString prints the title only`() {
+        val item = QontoInvoiceItem("Commission CommonLink", "base : 1 000,00 €", BigDecimal.ONE, BigDecimal("80.00"), BigDecimal("0.2"))
+
+        assertEquals("QontoInvoiceItem(title=Commission CommonLink)", item.toString())
+    }
+
+    @Test
+    fun `list subscriptions - a status Qonto cannot filter on, or no status, refused before any call`() {
+        val (client, server) = client()
+
+        assertThrows(IllegalArgumentException::class.java) { client.listDirectDebitSubscriptions("at-1", listOf("scheduled", "completed"), 1) }
+        assertThrows(IllegalArgumentException::class.java) { client.listDirectDebitSubscriptions("at-1", emptyList(), 1) }
+        server.verify()
+    }
+
+    @Test
+    fun `get attachment - captured PDF attachment read, the link never printed`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/attachments/01a254f0-e41e-7e39-816a-5854d180abad"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess(fixture("attachment.json"), MediaType.APPLICATION_JSON))
+
+        val attachment = client.getAttachment("at-1", "01a254f0-e41e-7e39-816a-5854d180abad")
+
+        assertEquals("01a254f0-e41e-7e39-816a-5854d180abad", attachment.id)
+        assertEquals("2612-F-2026-002-demo-organization.pdf", attachment.fileName)
+        assertEquals("application/pdf", attachment.contentType)
+        assertEquals("https://example-bucket.s3.eu-west-3.amazonaws.com/attachments/2612-F-2026-002-demo-organization.pdf", attachment.url)
+        assertFalse(attachment.toString().contains("example-bucket"), "toString never prints the pre-signed link")
+    }
+
+    private val pdfBytes = "%PDF-1.7\n%demo\n".toByteArray(Charsets.US_ASCII)
+
+    private val pdfAttachment = QontoAttachment("att-1", "INV001.pdf", "application/pdf", "https://my-s3.url.qonto.bucket.com/123456789?X-Amz-Signature=abc")
+
+    @Test
+    fun `download - no Authorization nor staging header, storage content type not trusted, PDF bytes returned`() {
+        val (client, _, download) = clientWithDownload()
+        download.expect(requestTo("https://my-s3.url.qonto.bucket.com/123456789?X-Amz-Signature=abc"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
+            .andExpect(headerDoesNotExist("X-Qonto-Staging-Token"))
+            .andRespond(withSuccess(pdfBytes, MediaType.APPLICATION_OCTET_STREAM))
+
+        val bytes = client.downloadAttachment(pdfAttachment)
+
+        download.verify()
+        assertTrue(bytes.contentEquals(pdfBytes))
+    }
+
+    @Test
+    fun `download - refused without any call for an http link, a missing link or a non PDF content type`() {
+        val (client, _, download) = clientWithDownload()
+
+        assertThrows(QontoUnavailableException::class.java) {
+            client.downloadAttachment(QontoAttachment("att-1", "f.pdf", "application/pdf", "http://my-s3.url.qonto.bucket.com/1"))
+        }
+        assertThrows(QontoUnavailableException::class.java) { client.downloadAttachment(QontoAttachment("att-1", "f.pdf", "application/pdf", null)) }
+        assertThrows(QontoUnavailableException::class.java) {
+            client.downloadAttachment(QontoAttachment("att-1", "Foobar", "image/png", "https://my-s3.url.qonto.bucket.com/123456789"))
+        }
+        download.verify()
+    }
+
+    @Test
+    fun `download - a body that is not a PDF, a body over 10 MB, an expired link`() {
+        val (client, _, download) = clientWithDownload()
+        val url = "https://my-s3.url.qonto.bucket.com/123456789?X-Amz-Signature=abc"
+        download.expect(requestTo(url)).andRespond(withSuccess("<html>expired</html>", MediaType.TEXT_HTML))
+        download.expect(requestTo(url)).andRespond(withSuccess(pdfBytes + ByteArray(QontoClient.MAX_ATTACHMENT_BYTES), MediaType.APPLICATION_PDF))
+        download.expect(requestTo(url)).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        assertThrows(QontoUnavailableException::class.java) { client.downloadAttachment(pdfAttachment) }
+        assertThrows(QontoUnavailableException::class.java) { client.downloadAttachment(pdfAttachment) }
+        val expired = assertThrows(QontoRequestRefusedException::class.java) { client.downloadAttachment(pdfAttachment) }
+        assertEquals(403, expired.status)
+        download.verify()
+    }
+
+    private val debitDraft = QontoDirectDebitDraft(
+        clientId = "cl-1",
+        mandateId = "m-1",
+        bankAccountId = "ba-1",
+        collectionDate = LocalDate.parse("2027-01-15"),
+        amount = BigDecimal("96.00"),
+        reference = "F-2027-0001",
+    )
+
+    @Test
+    fun `create subscription - wrapped one_off body, notify_client false, signature e-mail off, amount as a string`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
+            .andExpect(
+                content().json(
+                    """{"direct_debit_subscription":{"client_id":"cl-1","direct_debit_mandate_id":"m-1","bank_account_id":"ba-1",""" +
+                        """"initial_collection_date":"2027-01-15","amount":{"value":"96.00","currency":"EUR"},"reference":"F-2027-0001",""" +
+                        """"notify_client":false,"schedule_type":"one_off","send_mandate_signature_email":false}}""",
+                    true,
+                ),
+            )
+            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(fixture("subscription-created.json")))
+
+        val subscription = client.createDirectDebitSubscription("at-1", debitDraft)
+
+        server.verify()
+        with(subscription) {
+            assertEquals("01a254f1-ce0d-746c-b7b3-bb534a639b38", id)
+            assertEquals("01a2408c-7797-7b66-bcdc-a1a18a59f251", mandateId)
+            assertEquals("00000000-0000-4000-8000-0000000ba000", bankAccountId)
+            assertEquals(LocalDate.parse("2027-01-15"), initialCollectionDate)
+            assertEquals(BigDecimal("96.00"), amount)
+            assertEquals("F-2026-002", reference)
+            assertEquals("scheduled", status)
+            assertEquals(LocalDate.parse("2027-01-15"), nextCollectionDate)
+            assertEquals("2026-12-08T09:17:42Z", createdAt)
+        }
+        assertEquals("QontoDirectDebitSubscription(id=01a254f1-ce0d-746c-b7b3-bb534a639b38, status=scheduled)", subscription.toString())
+        assertFalse(debitDraft.toString().contains("96"), "the draft's toString prints no amount")
+        assertFalse(debitDraft.toString().contains("F-2027"), "nor the reference")
+    }
+
+    @Test
+    fun `direct debit draft - reference required, positive amount at scale 2`() {
+        val day = LocalDate.parse("2027-01-15")
+        assertThrows(IllegalArgumentException::class.java) { QontoDirectDebitDraft("cl-1", "m-1", "ba-1", day, BigDecimal("96.00"), " ") }
+        assertThrows(IllegalArgumentException::class.java) { QontoDirectDebitDraft("cl-1", "m-1", "ba-1", day, BigDecimal("96"), "F-1") }
+        assertThrows(IllegalArgumentException::class.java) { QontoDirectDebitDraft("cl-1", "m-1", "ba-1", day, BigDecimal("0.00"), "F-1") }
+    }
+
+    @Test
+    fun `create subscription - captured 400 invalid, mandate status without pointer, too long reference with its pointer`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions"))
+            .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body(fixture("error-400-mandate-status-not-allowed.json")))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions"))
+            .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body(fixture("error-400-reference-too-long.json")))
+
+        val mandate = assertThrows(QontoRequestRefusedException::class.java) { client.createDirectDebitSubscription("at-1", debitDraft) }
+        val reference = assertThrows(QontoRequestRefusedException::class.java) { client.createDirectDebitSubscription("at-1", debitDraft) }
+
+        server.verify()
+        assertEquals(400, mandate.status, "a canceled mandate is a refusal: nothing created, no uncertain outcome")
+        assertEquals(QontoApiErrors.INVALID, mandate.errorCode)
+        assertNull(mandate.errorPointer)
+        assertTrue(mandate.responseBody!!.contains("mandate status not allowed"))
+        assertEquals(400, reference.status)
+        assertEquals(QontoApiErrors.INVALID, reference.errorCode)
+        assertEquals("/direct_debit_subscription/reference", reference.errorPointer)
+    }
+
+    @Test
+    fun `list subscriptions - status parameter repeated once per status, brackets encoded, next page`() {
+        val (client, server) = client()
+        server.expect(
+            requestTo(
+                "$apiBase/v2/sepa/direct_debit_subscriptions?status%5B%5D=pending_mandate_signature&status%5B%5D=scheduled" +
+                    "&status%5B%5D=in_progress&page=1&per_page=100",
+            ),
+        )
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess(fixture("subscriptions-list.json"), MediaType.APPLICATION_JSON))
+
+        val page = client.listDirectDebitSubscriptions("at-1", QontoDirectDebitSubscription.LISTABLE_STATUSES, 1)
+
+        server.verify()
+        assertEquals(9, page.subscriptions.size)
+        assertTrue(page.subscriptions.any { it.id == "01a254f1-ce0d-746c-b7b3-bb534a639b38" && it.reference == "F-2026-002" })
+        assertTrue(page.subscriptions.all { it.status == "scheduled" })
+        assertNull(page.nextPage, "next_page 0 (with prev_page 1) ends the list, as captured")
+    }
+
+    @Test
+    fun `get and cancel subscription - POST without body, canceled read back, a second cancel is refused 422`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions/sub-1"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess(fixture("subscription-created.json"), MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions/sub-1/cancel"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess(fixture("subscription-canceled.json"), MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions/sub-1/cancel"))
+            .andRespond(
+                withStatus(HttpStatus.UNPROCESSABLE_CONTENT).contentType(MediaType.APPLICATION_JSON)
+                    .body(fixture("error-422-subscription-not-cancelable.json")),
+            )
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_subscriptions/unknown"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(fixture("error-404-subscription-not-found.json")))
+
+        assertEquals("scheduled", client.getDirectDebitSubscription("at-1", "sub-1").status)
+        val canceled = client.cancelDirectDebitSubscription("at-1", "sub-1")
+        val again = assertThrows(QontoRequestRefusedException::class.java) { client.cancelDirectDebitSubscription("at-1", "sub-1") }
+        val unknown = assertThrows(QontoRequestRefusedException::class.java) { client.getDirectDebitSubscription("at-1", "unknown") }
+
+        server.verify()
+        assertEquals("canceled", canceled.status)
+        assertNull(canceled.nextCollectionDate, "no schedule_next_collection_date once canceled, as captured")
+        assertEquals(422, again.status)
+        assertEquals(QontoApiErrors.SUBSCRIPTION_NOT_CANCELABLE, again.errorCode)
+        assertEquals(404, unknown.status)
+        assertEquals(QontoApiErrors.NOT_FOUND, unknown.errorCode)
+    }
+
+    @Test
+    fun `collections - one read with its reason group, the list filtered by subscription`() {
+        val (client, server) = client()
+        val canceledItem = fixture("collections-canceled.json")
+            .substringAfter(""""direct_debit_collections":[""").substringBefore("""],"meta"""")
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_collections/01a254f1-ce68-713f-9217-cec6a1d34cdf"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess("""{"direct_debit_collection":$canceledItem}""", MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_collections?direct_debit_subscription_id=01a254f1-ce0d-746c-b7b3-bb534a639b38&page=1&per_page=100"))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andRespond(withSuccess(fixture("collections-pending.json"), MediaType.APPLICATION_JSON))
+
+        val collection = client.getDirectDebitCollection("at-1", "01a254f1-ce68-713f-9217-cec6a1d34cdf")
+        val page = client.listDirectDebitCollections("at-1", "01a254f1-ce0d-746c-b7b3-bb534a639b38", 1)
+
+        server.verify()
+        with(collection) {
+            assertEquals("01a254f1-ce0d-746c-b7b3-bb534a639b38", subscriptionId)
+            assertEquals(BigDecimal("96.00"), amount)
+            assertEquals(LocalDate.parse("2027-01-15"), collectionDate)
+            assertEquals("F-2026-002", reference)
+            assertEquals("canceled", status)
+            assertEquals("user_requested", statusReason)
+            assertNull(statusReasonCode)
+            assertEquals("undisclosed", statusReasonGroup)
+            assertEquals("01M908RXWQY8Z6F7X5V9H5W0SC", uniqueMandateReference)
+        }
+        assertEquals(
+            "QontoDirectDebitCollection(id=01a254f1-ce68-713f-9217-cec6a1d34cdf, status=canceled, statusReasonGroup=undisclosed)",
+            collection.toString(),
+        )
+        val pending = page.collections.single()
+        assertEquals("01a254f1-ce68-713f-9217-cec6a1d34cdf", pending.id)
+        assertEquals("pending", pending.status)
+        assertNull(pending.statusReason, "no status_reason key while pending, as captured")
+        assertNull(pending.statusReasonGroup)
+        assertNull(page.nextPage, "next_page 0 (with prev_page 1) ends the list, as captured")
     }
 }

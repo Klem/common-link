@@ -1,5 +1,8 @@
 package org.commonlink.service
 
+import java.time.Instant
+import java.time.LocalDate
+
 /**
  * Token pair returned by Qonto's token endpoint.
  *
@@ -15,7 +18,8 @@ data class QontoTokens(val accessToken: String, val refreshToken: String, val ex
 
 /**
  * The Qonto organization a token gives access to (`organization` object of `GET /v2/organization`), reduced to what
- * the curator space shows. Its bank accounts (IBANs) are never read.
+ * the curator space shows. Its bank accounts are not part of it: [QontoGateway.getBankAccounts] reads them, for
+ * billing only (the IBAN read there is CommonLink's own, printed on invoices, never logged).
  *
  * @param id Qonto id of the organization (a UUID); null when Qonto's answer has none. Never logged.
  * @param legalName Registered name (`legal_name`); null when Qonto has none.
@@ -110,7 +114,8 @@ interface QontoGateway {
 
     /**
      * The organization [accessToken] gives access to (`GET /v2/organization`, scope `organization.read`): read right
-     * after the code exchange, before anything is stored, to refuse any organization but CommonLink's (audit M1).
+     * after the code exchange, before anything is stored, to refuse any organization but CommonLink's (audit M1). Reads
+     * only the id and the legal name; the bank accounts of the same answer are read by [getBankAccounts].
      */
     fun getOrganization(accessToken: String): QontoOrganization
 
@@ -152,4 +157,176 @@ interface QontoGateway {
      * `mandate_not_cancelable` when a collection is being processed or the mandate is in a final state.
      */
     fun cancelMandate(accessToken: String, mandateId: String): QontoRawResponse
+
+    // ── Billing (billing sprint F1): no business rule here, F3 to F6 call these ────────────────────────────────────
+    // Writes answering QontoUnavailableException have an uncertain outcome: search (find…) or re-read before any new
+    // attempt, never a blind retry.
+
+    /** Reads client [clientId] (`GET /v2/clients/{id}`, scope `client.read`, answer `{"client": {…}}`). */
+    fun getClient(accessToken: String, clientId: String): QontoClientInfo
+
+    /**
+     * Changes the fields set in [update] on client [clientId] (`PATCH /v2/clients/{id}`, scope `client.write`, bare
+     * body, answer `{"client": {…}}`); the fields not sent stay as they are at Qonto.
+     */
+    fun updateClient(accessToken: String, clientId: String, update: QontoClientUpdate): QontoClientInfo
+
+    /**
+     * CommonLink's own Qonto bank accounts (`organization.bank_accounts[]` of `GET /v2/organization`, scope
+     * `organization.read`; external accounts excluded by Qonto's default). Read apart from [getOrganization], whose
+     * organization check (audit M1) is unchanged.
+     */
+    fun getBankAccounts(accessToken: String): List<QontoBankAccount>
+
+    /**
+     * Creates a client invoice (`POST /v2/client_invoices`, scope `client_invoice.write`, bare body, 201
+     * `{"client_invoice": {…}}`), `unpaid`, numbered by Qonto, payable by transfer to [QontoInvoiceDraft.iban]. Its
+     * [QontoInvoice.attachmentId] is null at first (PDF generated asynchronously, ~10 s). Never sent to the client
+     * (`/send` is never called).
+     *
+     * Qonto does not refuse a second invoice for the same client and period (sandbox, 2026-12-08: four `unpaid`
+     * invoices for one client and one month): avoiding a duplicate is the caller's job.
+     *
+     * @throws org.commonlink.exception.QontoRequestRefusedException on 400 / 403 / 404 / 409 / 412 / 422; seen in the
+     *   sandbox: 404 `customer_not_found` (unknown client), 422 `issue_date_in_future` (issue date after today).
+     * @throws org.commonlink.exception.QontoUnavailableException uncertain outcome: [findInvoicesForPeriod] first.
+     */
+    fun createInvoice(accessToken: String, draft: QontoInvoiceDraft): QontoInvoice
+
+    /** Re-reads invoice [invoiceId] (`GET /v2/client_invoices/{id}`, scope `client_invoices.read`). */
+    fun getInvoice(accessToken: String, invoiceId: String): QontoInvoice
+
+    /**
+     * Page [page] (from 1, 100 per page) of the invoices created since [createdFrom], newest first
+     * (`GET /v2/client_invoices?filter[created_at_from]=…&sort_by=created_at:desc`). Qonto filters neither by client
+     * nor by number.
+     */
+    fun listInvoices(accessToken: String, createdFrom: Instant, page: Int): QontoInvoicePage
+
+    /**
+     * Marks invoice [invoiceId] paid on [paidAt] (`POST /v2/client_invoices/{id}/mark_as_paid`, body `{"paid_at"}`, not
+     * in the future). On an invoice already paid, Qonto updates `paid_at`: the call can be replayed.
+     */
+    fun markInvoiceAsPaid(accessToken: String, invoiceId: String, paidAt: LocalDate): QontoInvoice
+
+    /**
+     * Reads attachment [attachmentId] (`GET /v2/attachments/{id}`, scope `attachment.read` or `organization.read`):
+     * its pre-signed [QontoAttachment.url] is valid 30 minutes.
+     */
+    fun getAttachment(accessToken: String, attachmentId: String): QontoAttachment
+
+    /**
+     * Downloads the PDF of [attachment] from its pre-signed link: no `Authorization` nor staging header (another host:
+     * the bearer token never goes there), `https` only, at most 10 MB, `file_content_type` `application/pdf` and a
+     * body starting with `%PDF-`.
+     *
+     * @throws org.commonlink.exception.QontoRequestRefusedException when the storage host answers 4xx (expired link:
+     *   read the attachment again for a fresh one).
+     * @throws org.commonlink.exception.QontoUnavailableException when the link or the file is not usable, or the
+     *   storage host fails.
+     */
+    fun downloadAttachment(attachment: QontoAttachment): ByteArray
+
+    /**
+     * Creates a one-off SEPA direct debit (`POST /v2/sepa/direct_debit_subscriptions`, scope `sepa_direct_debit.write`,
+     * body `{"direct_debit_subscription": {…}}`, `schedule_type: one_off`, `send_mandate_signature_email: false`).
+     *
+     * @throws org.commonlink.exception.QontoRequestRefusedException on 400 / 403 / 404 / 409 / 412 / 422: nothing was
+     *   created. Seen in the sandbox: 400 `invalid` « mandate status not allowed », no pointer, on a **canceled**
+     *   mandate (a mandate pending signature was not tried: Qonto's documented example answers a
+     *   `pending_mandate_signature` subscription instead), and 400 `invalid` with a `source.pointer` on a field the body
+     *   breaks (reference over 140 characters).
+     * @throws org.commonlink.exception.QontoUnavailableException uncertain outcome: [findSubscriptions] first.
+     */
+    fun createDirectDebitSubscription(accessToken: String, draft: QontoDirectDebitDraft): QontoDirectDebitSubscription
+
+    /** Re-reads subscription [subscriptionId] (`GET /v2/sepa/direct_debit_subscriptions/{id}`). */
+    fun getDirectDebitSubscription(accessToken: String, subscriptionId: String): QontoDirectDebitSubscription
+
+    /**
+     * Page [page] (from 1, 100 per page) of the subscriptions in [statuses] (`status[]` repeated), newest first.
+     *
+     * @throws IllegalArgumentException before any call when [statuses] is empty or holds a status Qonto cannot filter
+     *   on (only [QontoDirectDebitSubscription.LISTABLE_STATUSES] are).
+     */
+    fun listDirectDebitSubscriptions(accessToken: String, statuses: List<String>, page: Int): QontoDirectDebitSubscriptionPage
+
+    /**
+     * Cancels subscription [subscriptionId] (`POST /v2/sepa/direct_debit_subscriptions/{id}/cancel`): the collections not
+     * yet sent to the bank are canceled (sandbox: `canceled`, `status_reason` `user_requested`, group `undisclosed`),
+     * those already sent are still debited. A second call → HTTP 422 `subscription_not_cancelable`; an unknown id →
+     * HTTP 404 `not_found`. The canceled subscription has no `schedule_next_collection_date` any more.
+     */
+    fun cancelDirectDebitSubscription(accessToken: String, subscriptionId: String): QontoDirectDebitSubscription
+
+    /** Re-reads collection [collectionId] (`GET /v2/sepa/direct_debit_collections/{id}`), e.g. when a webhook was missed. */
+    fun getDirectDebitCollection(accessToken: String, collectionId: String): QontoDirectDebitCollection
+
+    /**
+     * Page [page] (from 1, 100 per page) of the collections of subscription [subscriptionId]
+     * (`GET /v2/sepa/direct_debit_collections?direct_debit_subscription_id=…`, the only filter Qonto offers).
+     */
+    fun listDirectDebitCollections(accessToken: String, subscriptionId: String, page: Int): QontoDirectDebitCollectionPage
+
+    /**
+     * The account CommonLink is paid on: [bankAccountId] (`app.qonto.bank-account-id`), or the `main` account when it
+     * is blank (local only). Null when that account is missing, closed, external or not in euros: CommonLink's
+     * configuration is wrong, not a Qonto refusal; the caller raises an alert and neither bills nor debits.
+     */
+    fun findSettlementAccount(accessToken: String, bankAccountId: String): QontoBankAccount? {
+        val accounts = getBankAccounts(accessToken)
+        val account = if (bankAccountId.isBlank()) accounts.firstOrNull { it.main } else accounts.firstOrNull { it.id == bankAccountId.trim() }
+        return account?.takeIf { it.usableForSettlement }
+    }
+
+    /**
+     * After an uncertain [createDirectDebitSubscription]: the subscriptions that may still debit (every page of
+     * [QontoDirectDebitSubscription.LISTABLE_STATUSES]) with this [reference], this [mandateId] **and** this
+     * [collectionDate]. The date tells a second presentation (same invoice number, same mandate) from the first.
+     */
+    fun findSubscriptions(
+        accessToken: String,
+        reference: String,
+        mandateId: String,
+        collectionDate: LocalDate,
+    ): List<QontoDirectDebitSubscription> {
+        val found = mutableListOf<QontoDirectDebitSubscription>()
+        var page = 1
+        while (true) {
+            val result = listDirectDebitSubscriptions(accessToken, QontoDirectDebitSubscription.LISTABLE_STATUSES, page)
+            found += result.subscriptions.filter {
+                it.reference == reference && it.mandateId == mandateId && it.initialCollectionDate == collectionDate
+            }
+            val next = result.nextPage
+            if (result.subscriptions.isEmpty() || next == null || next <= page) return found
+            page = next
+        }
+    }
+
+    /**
+     * After an uncertain [createInvoice]: the invoices created since [createdFrom] (the time of our attempt minus a
+     * margin) for client [clientId] whose billed period is exactly [periodStart]..[periodEnd], `canceled` ones left out.
+     * One invoice per association and per month: this pair identifies it, no marker printed on the invoice
+     * (decision 27).
+     */
+    fun findInvoicesForPeriod(
+        accessToken: String,
+        clientId: String,
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        createdFrom: Instant,
+    ): List<QontoInvoice> {
+        val found = mutableListOf<QontoInvoice>()
+        var page = 1
+        while (true) {
+            val result = listInvoices(accessToken, createdFrom, page)
+            found += result.invoices.filter {
+                it.clientId == clientId && it.performanceStart == periodStart && it.performanceEnd == periodEnd &&
+                    it.status != "canceled"
+            }
+            val next = result.nextPage
+            if (result.invoices.isEmpty() || next == null || next <= page) return found
+            page = next
+        }
+    }
 }
