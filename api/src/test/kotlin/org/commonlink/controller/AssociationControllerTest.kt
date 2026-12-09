@@ -271,6 +271,22 @@ class AssociationControllerTest {
     }
 
     @Test
+    fun `updateProfile - 409 when the SIREN differs from the identifier of an association identified by its SIREN`() {
+        every { associationService.updateProfile(userId, any()) } throws
+            org.commonlink.exception.ConflictException("An association identified by its SIREN can only record that SIREN")
+
+        mockMvc.perform(
+            patch("/api/association/me")
+                .with(user(userId.toString()).roles("ASSOCIATION"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"siren":"404833048"}""")
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.detail").value("An association identified by its SIREN can only record that SIREN"))
+            .andExpect(jsonPath("$.code").doesNotExist())
+    }
+
+    @Test
     fun `updateProfile - 422 when the city exceeds 50 characters or the address 250`() {
         listOf(
             """{"city":"${"C".repeat(51)}"}""" to "city",

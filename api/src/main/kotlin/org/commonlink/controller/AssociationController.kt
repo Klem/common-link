@@ -74,8 +74,9 @@ class AssociationController(
         ApiResponse(
             responseCode = "409",
             description = "Setting a widget destination campaign requires a completed bank account (Mollie); creation " +
-                "year changed once verified; SIREN changed once set on a verified association; or `code` " +
-                "SIREN_ALREADY_REGISTERED (another profile has this SIREN)",
+                "year changed once verified; SIREN changed once set on a verified association; SIREN different " +
+                "from the identifier of an association identified by its SIREN; or `code` SIREN_ALREADY_REGISTERED " +
+                "(another profile has this SIREN)",
             content = [Content()],
         ),
         ApiResponse(

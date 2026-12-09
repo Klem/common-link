@@ -23,7 +23,8 @@ import java.util.UUID
  * @param postalCode French postal code (exactly 5 digits when provided).
  * @param description Public description of the association's mission.
  * @param siren French SIREN number (exactly 9 digits when provided). "" means no change: a SIREN is never erased.
- *   Rules (frozen once set on a verified association, duplicate, RNA consistency): [org.commonlink.service.AssociationSirenRules].
+ *   Rules (frozen once set on a verified association, equal to the identifier when that is a SIREN, duplicate, RNA
+ *   consistency): [org.commonlink.service.AssociationSirenRules].
  * @param creationYear Year the association was founded (1800–2100).
  * @param contactEmail Association contact email address.
  * @param phone Association phone number (6–20 chars, digits/spaces/+/parens/dots/hyphens).

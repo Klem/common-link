@@ -1332,7 +1332,8 @@
         "readOnly": {
           "mollieCompleted": "Verrouillé — transmis à Mollie lors du KYC",
           "permanent": "Non modifiable",
-          "verified": "Verrouillé après vérification"
+          "verified": "Verrouillé après vérification",
+          "sirenIsIdentifier": "Verrouillé — identifiant de votre association"
         },
         "rna": "N° RNA",
         "save": "Enregistrer",

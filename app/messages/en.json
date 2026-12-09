@@ -1332,7 +1332,8 @@
         "readOnly": {
           "mollieCompleted": "Locked — submitted to Mollie during KYC",
           "permanent": "Non modifiable",
-          "verified": "Locked after verification"
+          "verified": "Locked after verification",
+          "sirenIsIdentifier": "Locked — your association's identifier"
         },
         "rna": "RNA number",
         "save": "Save",

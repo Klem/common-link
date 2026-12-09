@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.commonlink.entity.AssociationProfile
+import org.commonlink.entity.AssociationRegistryCheck
 import org.commonlink.entity.AuthProvider
 import org.commonlink.entity.User
 import org.commonlink.entity.UserRole
@@ -11,6 +12,7 @@ import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.AssociationRegistryCheckRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -25,11 +27,12 @@ import java.util.UUID
 class QontoBillingClientServiceTest {
 
     private val repository: AssociationProfileRepository = mockk()
+    private val registryChecks: AssociationRegistryCheckRepository = mockk()
     private val tokenManager: QontoTokenManager = mockk()
     private val gateway: QontoGateway = mockk()
     private val alerts: TechnicalAlertService = mockk(relaxed = true)
     private val alertProvider: ObjectProvider<TechnicalAlertService> = mockk()
-    private val service = QontoBillingClientService(repository, tokenManager, gateway, alertProvider)
+    private val service = QontoBillingClientService(repository, registryChecks, tokenManager, gateway, alertProvider)
 
     private val user = User(
         id = UUID.randomUUID(), email = "asso@example.com", role = UserRole.ASSOCIATION,
@@ -39,7 +42,13 @@ class QontoBillingClientServiceTest {
     /** Every update sent, in order. */
     private val sent = mutableListOf<QontoClientUpdate>()
 
+    /** The entity built by the last [profile] call, to prove nothing is written to it. */
+    private lateinit var lastProfile: AssociationProfile
+
     init {
+        // No registry check unless a test says otherwise.
+        every { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(any()) } returns null
+        every { registryChecks.findById(any()) } returns Optional.empty()
         every { tokenManager.getValidAccessToken() } returns "token"
         every { alertProvider.ifAvailable } returns alerts
         every { gateway.updateClient("token", "client-1", capture(sent)) } answers {
@@ -55,15 +64,32 @@ class QontoBillingClientServiceTest {
         city: String? = "PARIS",
         contactEmail: String? = "contact@asso.fr",
         qontoClientId: String? = "client-1",
+        decisionRegistryCheckId: UUID? = null,
     ): UUID {
         val id = UUID.randomUUID()
         val p = AssociationProfile(
             id = id, user = user, name = "Asso Test", identifier = identifier, siren = siren,
             addressLine1 = addressLine1, postalCode = postalCode, city = city, contactEmail = contactEmail,
-            qontoClientId = qontoClientId,
+            qontoClientId = qontoClientId, decisionRegistryCheckId = decisionRegistryCheckId,
         )
         every { repository.findById(id) } returns Optional.of(p)
+        lastProfile = p
         return id
+    }
+
+    /** The latest registry check of association [associationId] carries [siren]. */
+    private fun latestRegistryCheck(associationId: UUID, siren: String?) {
+        every { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(associationId) } returns
+            AssociationRegistryCheck(associationId = associationId, siren = siren, rna = "W751234567")
+    }
+
+    /** A stored registry check carrying [siren], to be frozen as a curator's decision check; returns its id. */
+    private fun decisionRegistryCheck(siren: String?): UUID {
+        val checkId = UUID.randomUUID()
+        every { registryChecks.findById(checkId) } returns Optional.of(
+            AssociationRegistryCheck(id = checkId, associationId = UUID.randomUUID(), siren = siren, rna = "W751234567"),
+        )
+        return checkId
     }
 
     // ── what is sent ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -103,6 +129,114 @@ class QontoBillingClientServiceTest {
         val second = sent[1]
         assertEquals(listOf("e_invoicing_address"), second.fields())
         assertEquals("404833048", second.eInvoicingAddress)
+    }
+
+    // ── SIREN fallback on the curator registry pre-check (decision check, else the latest; F2 bis) ──────────────
+
+    @Test
+    fun `a profile with a SIREN - its SIREN is sent, the registry check is not read`() {
+        val id = profile(siren = "404833048")
+        latestRegistryCheck(id, "775671356")
+
+        service.complete(id)
+
+        assertEquals("404833048", sent[0].taxIdentificationNumber)
+        assertEquals("404833048", sent[1].eInvoicingAddress)
+        verify(exactly = 0) { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(any()) }
+        verify(exactly = 0) { registryChecks.findById(any()) }
+    }
+
+    @Test
+    fun `the check frozen at the curator's decision wins over a more recent one`() {
+        val id = profile(decisionRegistryCheckId = decisionRegistryCheck("775671356"))
+        latestRegistryCheck(id, "552100554")
+
+        service.complete(id)
+
+        assertEquals("775671356", sent[0].taxIdentificationNumber)
+        assertEquals("775671356", sent[1].eInvoicingAddress)
+        verify(exactly = 0) { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(any()) }
+    }
+
+    @Test
+    fun `a decision check without a valid SIREN does not fall through to a more recent one - the RNA is sent`() {
+        // Same choice as MollieOnboardingContextService: one KYB check, the decision's when there is one.
+        listOf<String?>(null, "12345678A").forEach { decisionSiren ->
+            sent.clear()
+            val id = profile(decisionRegistryCheckId = decisionRegistryCheck(decisionSiren))
+            latestRegistryCheck(id, "552100554")
+
+            service.complete(id)
+
+            val update = sent.single()
+            assertEquals("W751234567", update.taxIdentificationNumber, "decision SIREN '$decisionSiren'")
+            assertEquals(setOf("e_invoicing_address"), update.clear)
+        }
+        verify(exactly = 0) { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(any()) }
+    }
+
+    @Test
+    fun `a decision check whose row is gone - the most recent check is used`() {
+        val id = profile(decisionRegistryCheckId = UUID.randomUUID())
+        latestRegistryCheck(id, "552100554")
+
+        service.complete(id)
+
+        assertEquals("552100554", sent[0].taxIdentificationNumber)
+        assertEquals("552100554", sent[1].eInvoicingAddress)
+    }
+
+    @Test
+    fun `a profile without SIREN - the latest registry check's SIREN is the identifier and the e-invoicing address`() {
+        val id = profile()
+        latestRegistryCheck(id, " 775671356 ")
+
+        val result = service.complete(id)
+
+        assertEquals(QontoBillingClientResult.Completed(reachable = true), result)
+        assertEquals(2, sent.size)
+        assertEquals("775671356", sent[0].taxIdentificationNumber)
+        assertTrue(sent[0].clear.isEmpty())
+        assertEquals(listOf("e_invoicing_address"), sent[1].fields())
+        assertEquals("775671356", sent[1].eInvoicingAddress)
+        verify(exactly = 1) { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(id) }
+        // Read only: the profile keeps no SIREN and is never saved.
+        assertNull(lastProfile.siren)
+        verify(exactly = 0) { repository.save(any()) }
+    }
+
+    @Test
+    fun `a malformed profile SIREN - the registry check's SIREN is used`() {
+        val id = profile(siren = "12345678A")
+        latestRegistryCheck(id, "775671356")
+
+        service.complete(id)
+
+        assertEquals("775671356", sent[0].taxIdentificationNumber)
+        assertEquals("775671356", sent[1].eInvoicingAddress)
+    }
+
+    @Test
+    fun `no registry check, or one without a valid SIREN - the RNA, the e-invoicing address erased`() {
+        val neverChecked = profile()
+        service.complete(neverChecked)
+        assertEquals("W751234567", sent.single().taxIdentificationNumber)
+        assertEquals(setOf("e_invoicing_address"), sent.single().clear)
+        verify(exactly = 1) { registryChecks.findTopByAssociationIdOrderByCheckedAtDesc(neverChecked) }
+
+        listOf<String?>(null, "", "  ", "12345678", "12345678A", "1234567890").forEach { registrySiren ->
+            sent.clear()
+            val id = profile()
+            latestRegistryCheck(id, registrySiren)
+
+            val result = service.complete(id)
+
+            assertEquals(QontoBillingClientResult.Completed(reachable = false), result, "registry SIREN '$registrySiren'")
+            val update = sent.single()
+            assertEquals("W751234567", update.taxIdentificationNumber)
+            assertNull(update.eInvoicingAddress)
+            assertEquals(setOf("e_invoicing_address"), update.clear)
+        }
     }
 
     @Test

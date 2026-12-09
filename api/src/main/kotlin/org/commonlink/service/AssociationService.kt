@@ -72,8 +72,9 @@ class AssociationService(
      * @throws UserNotFoundException if no profile exists for this user.
      * @throws NotFoundException if the destination campaign does not belong to this association.
      * @throws ConflictException if the destination campaign is not LIVE, if contact fields change
-     *   once the payment provider onboarding has started, if the creation year changes once verified, or if the SIREN
-     *   changes once verified while one is already set (see [AssociationSirenRules]).
+     *   once the payment provider onboarding has started, if the creation year changes once verified, if the SIREN
+     *   changes once verified while one is already set, or if it differs from the identifier of an association
+     *   identified by its SIREN (see [AssociationSirenRules]).
      * @throws org.commonlink.exception.SirenAlreadyRegisteredException (409) if another profile carries the new SIREN.
      * @throws org.commonlink.exception.AssociationSirenException `SIREN_RNA_MISMATCH` (422) if the registry ties the new
      *   SIREN to another RNA.
@@ -101,7 +102,8 @@ class AssociationService(
             throw ConflictException("Contact name and email cannot be modified once the payment provider onboarding has started")
         }
         // SIREN checked before any other field is written: "" or null keeps it (a SIREN is never erased), added freely
-        // while none is set, frozen once set on a verified association, no duplicate, consistent with the RNA.
+        // while none is set, frozen once set on a verified association, equal to the identifier when that is a SIREN, no
+        // duplicate, consistent with the RNA.
         sirenRules.apply(profile, req.siren)
 
         req.contactName?.let { profile.contactName = it }

@@ -239,6 +239,17 @@ garantie : un registre muet ou injoignable laisse passer le numéro. Ce numéro 
 curateur avant sa prochaine consultation des registres. Voir le point 4.2 quinquies de la fiche E3 —
 Contrôle des registres publics.
 
+**Complément du 9 décembre 2026 — numéro SIREN d'une association identifiée par ce numéro, repli de
+la facturation** *(non encore déployé)*
+
+Une association identifiée par son numéro SIREN ne peut enregistrer dans ce champ que ce même
+numéro : tout autre est refusé par le serveur, et l'écran le présente prérempli et verrouillé. La
+facturation par Qonto, dont le service n'est pas encore appelé, transmettra le numéro SIREN du
+dossier ; à défaut celui conservé par la consultation des registres figée par la décision du
+curateur, ou par la plus récente s'il n'y a pas de décision, relu à chaque fois, jamais recopié dans
+le dossier ni soumis à l'association pour confirmation ; à défaut le numéro RNA.
+Voir le point 4.2 quinquies de la fiche E3 — Contrôle des registres publics.
+
 **Complément du 12 octobre 2026 — suivi du dossier chez le prestataire de paiement**
 
 Le parcours d'ouverture du compte bancaire a été refondu le 12 octobre 2026. Trois points sont

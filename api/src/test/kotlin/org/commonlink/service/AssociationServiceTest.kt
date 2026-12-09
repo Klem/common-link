@@ -483,13 +483,31 @@ class AssociationServiceTest {
     }
 
     @Test
-    fun `updateProfile - an association identified by a SIREN runs no RNA consistency check`() {
-        val (userId, profile) = realProfile(identifier = "775671356")
+    fun `updateProfile - an association identified by a SIREN may record that SIREN, with no RNA consistency check`() {
+        val (userId, profile) = realProfile(identifier = " 775671356 ")
 
-        service.updateProfile(userId, sirenRequest("404833048"))
+        service.updateProfile(userId, sirenRequest("775671356"))
 
-        org.junit.jupiter.api.Assertions.assertEquals("404833048", profile.siren)
+        org.junit.jupiter.api.Assertions.assertEquals("775671356", profile.siren)
         verify(exactly = 0) { rnaResolver.resolve(any()) }
+    }
+
+    @Test
+    fun `updateProfile - an association identified by a SIREN cannot record another SIREN, verified or not`() {
+        // Billing sprint F2 bis (Klem, 09/12): Qonto would otherwise receive a SIREN that is not the association's.
+        listOf(null to VerificationStatus.PENDING, "775671356" to VerificationStatus.PENDING, null to VerificationStatus.VERIFIED)
+            .forEach { (stored, status) ->
+                val (userId, profile) = realProfile(siren = stored, status = status, identifier = "775671356")
+
+                assertThrows<ConflictException> { service.updateProfile(userId, sirenRequest("404833048")) }
+
+                org.junit.jupiter.api.Assertions.assertEquals(stored, profile.siren)
+            }
+        // Refused before the duplicate and registry checks.
+        verify(exactly = 0) { associationRepo.existsBySirenAndIdNot(any(), any()) }
+        verify(exactly = 0) { associationRepo.existsByIdentifierAndIdNot(any(), any()) }
+        verify(exactly = 0) { rnaResolver.resolve(any()) }
+        verify(exactly = 0) { associationRepo.save(any()) }
     }
 
     @Test

@@ -41,6 +41,18 @@ import type {
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+/** Exactly 9 digits: mirror of the backend `SIREN_REGEX`. */
+const SIREN_PATTERN = /^[0-9]{9}$/;
+
+/**
+ * @return the association's identifier when it is a SIREN (trimmed, 9 digits), null for an RNA. Mirror of the backend
+ *   `isSiren`: such an association may only record that SIREN (`AssociationSirenRules`, billing sprint F2 bis).
+ */
+const sirenOfIdentifier = (identifier: string | null | undefined): string | null => {
+  const trimmed = identifier?.trim() ?? '';
+  return SIREN_PATTERN.test(trimmed) ? trimmed : null;
+};
+
 const profileSchema = z.object({
   contactName: z
     .string()
@@ -51,7 +63,7 @@ const profileSchema = z.object({
     .optional()
     // Optional, exactly 9 digits — mirror of the backend `SIREN_REGEX` (billing sprint F2: the SIREN is the
     // Qonto client's identifier and e-invoicing address). Empty = no change: the API never erases a SIREN.
-    .refine((v) => !v || /^[0-9]{9}$/.test(v), 'dashboard.association.profile.errors.sirenFormat'),
+    .refine((v) => !v || SIREN_PATTERN.test(v), 'dashboard.association.profile.errors.sirenFormat'),
   creationYear: z
     .number()
     .int()
@@ -93,11 +105,14 @@ const EMPTY_PROFILE_FORM: ProfileFormData = {
   legalObject: '',
 };
 
-/** Maps the server profile onto the form fields. */
+/**
+ * Maps the server profile onto the form fields. The SIREN of an association identified by its SIREN is that
+ * identifier, the only value the API accepts for it.
+ */
 function toFormData(profile: AssociationProfileDto): ProfileFormData {
   return {
     contactName: profile.contactName ?? '',
-    siren: profile.siren ?? '',
+    siren: sirenOfIdentifier(profile.identifier) ?? profile.siren ?? '',
     creationYear: profile.creationYear ?? undefined,
     contactEmail: profile.contactEmail ?? '',
     phone: profile.phone ?? '',
@@ -204,8 +219,13 @@ export default function AssociationProfilePage() {
   // Each tab unlocks once its DIRECT prerequisite is done (= the condition of the
   // prerequisite's "ok" badge, so that lock and badge never diverge).
   const verifDone = (verifStatus ?? profile?.verificationStatus) === VerificationStatus.VERIFIED;
-  /** The SIREN is frozen once set on a verified association (mirror of `AssociationSirenRules`). */
-  const sirenLocked = verifDone && !!profile?.siren;
+  /** The association is identified by a SIREN: the SIREN field holds it and cannot change (`AssociationSirenRules`). */
+  const identifierIsSiren = sirenOfIdentifier(profile?.identifier) !== null;
+  /**
+   * The SIREN is frozen when the identifier is a SIREN, or once set on a verified association (mirror of
+   * `AssociationSirenRules`).
+   */
+  const sirenLocked = identifierIsSiren || (verifDone && !!profile?.siren);
   const mandateDone = mandateState?.signed === true;
   // Contact name and email are frozen as soon as the Mollie KYC is *started* — they are sent to Mollie
   // when the client-link is created, before the OAuth callback (which alone creates the MollieConnection). A
@@ -567,11 +587,15 @@ export default function AssociationProfilePage() {
                           inputMode="numeric"
                           maxLength={9}
                           placeholder="123456789"
-                          // A verified association may add its SIREN while it has none; once set, it is locked.
+                          // Locked when the identifier is a SIREN (prefilled with it). Otherwise a verified association
+                          // may add its SIREN while it has none; once set, it is locked.
                           disabled={sirenLocked}
                           {...autosave('siren')}
                         />
-                        {sirenLocked && (
+                        {identifierIsSiren && (
+                          <p className="fhint">{t('association.profile.readOnly.sirenIsIdentifier')}</p>
+                        )}
+                        {sirenLocked && !identifierIsSiren && (
                           <p className="fhint">{t('association.profile.readOnly.verified')}</p>
                         )}
                         {verifDone && !sirenLocked && (

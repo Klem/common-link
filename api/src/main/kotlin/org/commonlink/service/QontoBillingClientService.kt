@@ -1,11 +1,13 @@
 package org.commonlink.service
 
 import org.commonlink.entity.AssociationProfile
+import org.commonlink.entity.AssociationRegistryCheck
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.AssociationRegistryCheckRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.stereotype.Service
@@ -27,8 +29,8 @@ sealed class QontoBillingClientResult {
      * The client is complete at Qonto.
      *
      * @param reachable `e_invoicing_reachable` of Qonto's last answer: F4 sends the invoice by the e-invoicing network
-     *   when true, otherwise the PDF by e-mail (Julian, J15). Always false for an association without a SIREN (no
-     *   e-invoicing address).
+     *   when true, otherwise the PDF by e-mail (Julian, J15). Always false for an association without a SIREN, on
+     *   its profile or in its KYB registry check (no e-invoicing address).
      * @param eInvoicingRefused Qonto refused the e-invoicing address (second `PATCH`); [reachable] is then false.
      */
     data class Completed(val reachable: Boolean, val eInvoicingRefused: Boolean = false) : QontoBillingClientResult()
@@ -39,25 +41,36 @@ sealed class QontoBillingClientResult {
  * before creating the invoice). Nothing is stored: the client is rebuilt from the profile of the day each time, and a
  * full `PATCH` is idempotent, so a retry or two concurrent calls are harmless (Qonto keeps the last, identical body).
  *
+ * The SIREN used (billing sprint F2 bis, Klem's decisions of 09/12), 9 digits, in this order: the profile's
+ * ([AssociationProfile.siren]); otherwise the one of the association's KYB registry check, chosen exactly as
+ * [MollieOnboardingContextService] does: the check frozen at the curator's decision
+ * ([AssociationProfile.decisionRegistryCheckId]), or the most recent check when there is none (or its row is gone);
+ * otherwise none. Only that one check is read: a decision check without a valid SIREN does not fall through to a more
+ * recent one. A registry SIREN is read at each call and never written to the profile. A value that is not 9 digits
+ * counts as absent.
+ *
  * Sent (sandbox R1 to R5, 2026-12-08; Julian's answers J15 and J16):
  * 1. first `PATCH`, always: `name`, `email` = contact e-mail (decision 11, omitted when blank), `locale` `fr`, `currency`
  *    `EUR`, `billing_address` (always: Qonto refuses an invoice without it, R2), `tax_identification_number` = the
- *    SIREN, otherwise the RNA (Qonto refuses an invoice without one and does not check its format, R2; Klem's decision
- *    of 08/12). Without a SIREN, `e_invoicing_address` is erased (`null` erases, R3), so that no stale address
- *    survives. `vat_number` is never sent nor erased: CommonLink's invoices carry no client VAT number (J16);
- * 2. second `PATCH`, only for an association with a SIREN: `e_invoicing_address` = the SIREN (format `siren`), from
+ *    SIREN, otherwise the identifier, i.e. the RNA (Qonto refuses an invoice without one and does not check its format,
+ *    R2; Klem's decision of 08/12). Without a SIREN, `e_invoicing_address` is erased (`null` erases, R3), so that no
+ *    stale address survives. `vat_number` is never sent nor erased: CommonLink's invoices carry no client VAT number
+ *    (J16);
+ * 2. second `PATCH`, only for an association with a SIREN: `e_invoicing_address` = the same SIREN (format `siren`), from
  *    which Qonto computes `e_invoicing_reachable` (Annuaire and Peppol). Separate so that a refusal never blocks the
  *    address and the identifier: refused → [QontoBillingClientResult.Completed] with `eInvoicingRefused`, plus a
  *    technical alert. Qonto accepted an address absent from the Annuaire in the sandbox (R1, unreachable), so this is
  *    defensive.
  *
- * Not transactional: the profile is read in the repository's own short read transaction, and no transaction is open
- * during the HTTP calls ([QontoTokenManager] renews the token under its own lock). Logs carry the association id and
- * Qonto's error code and pointer, never a body, an e-mail, an address or a SIREN.
+ * Not transactional: the profile, then the KYB registry check when the profile has no SIREN, are each read in the
+ * repository's own short read transaction, and no transaction is open during the HTTP calls ([QontoTokenManager]
+ * renews the token under its own lock). Logs carry the association id and Qonto's error code and pointer, never a
+ * body, an e-mail, an address or a SIREN.
  */
 @Service
 class QontoBillingClientService(
     private val associationProfileRepository: AssociationProfileRepository,
+    private val registryCheckRepository: AssociationRegistryCheckRepository,
     private val tokenManager: QontoTokenManager,
     private val gateway: QontoGateway,
     private val technicalAlerts: ObjectProvider<TechnicalAlertService>,
@@ -112,7 +125,7 @@ class QontoBillingClientService(
         val clientId = profile.qontoClientId ?: return QontoBillingClientResult.NoClient.also {
             log.info("Association {} is not a Qonto client yet: client not completed", associationId)
         }
-        val plan = when (val built = expectedClient(profile)) {
+        val plan = when (val built = expectedClient(profile, billingSiren(profile, associationId))) {
             is ExpectedClient.Incomplete -> {
                 log.warn("Qonto client of association {} not completed: profile lacks {}", associationId, built.missing)
                 return QontoBillingClientResult.IncompleteProfile(built.missing)
@@ -163,8 +176,36 @@ class QontoBillingClientService(
         class Ready(val client: QontoClientUpdate, val eInvoicing: QontoClientUpdate?) : ExpectedClient()
     }
 
-    /** Builds what [profile] must look like at Qonto, or the list of fields it lacks. Pure: no call, no write. */
-    private fun expectedClient(profile: AssociationProfile): ExpectedClient {
+    /**
+     * The SIREN sent to Qonto for [profile]: its own when it is 9 digits, otherwise the one of its KYB registry check
+     * ([kybRegistryCheck]) when that is 9 digits, otherwise null. Reads only; nothing is written to the profile.
+     */
+    private fun billingSiren(profile: AssociationProfile, associationId: UUID): String? {
+        profile.siren?.trim()?.takeIf { SIREN.matches(it) }?.let { return it }
+        val fromRegistry = kybRegistryCheck(profile, associationId)?.siren?.trim()?.takeIf { SIREN.matches(it) }
+        if (fromRegistry != null) {
+            log.info("Qonto client of association {}: SIREN taken from its KYB registry check", associationId)
+        }
+        return fromRegistry
+    }
+
+    /**
+     * The registry check backing the KYB data: the one frozen at the curator's decision
+     * ([AssociationProfile.decisionRegistryCheckId]), otherwise the most recent, or null when the association was never
+     * checked. Same choice as `MollieOnboardingContextService.findKybRegistryCheck`, which stays untouched (Mollie is
+     * frozen): a change to one must be mirrored in the other.
+     */
+    private fun kybRegistryCheck(profile: AssociationProfile, associationId: UUID): AssociationRegistryCheck? =
+        profile.decisionRegistryCheckId?.let { registryCheckRepository.findById(it).orElse(null) }
+            ?: registryCheckRepository.findTopByAssociationIdOrderByCheckedAtDesc(associationId)
+
+    /**
+     * Builds what [profile] must look like at Qonto, or the list of fields it lacks. Pure: no call, no write.
+     *
+     * @param siren The SIREN chosen by [billingSiren], or null: the identifier (RNA) is then the
+     *   `tax_identification_number` and the e-invoicing address is erased.
+     */
+    private fun expectedClient(profile: AssociationProfile, siren: String?): ExpectedClient {
         val missing = mutableListOf<String>()
         val name = profile.name.trim()
         if (name.isEmpty() || name.length > MAX_NAME_LENGTH) missing += "name"
@@ -177,7 +218,6 @@ class QontoBillingClientService(
         if (street.isEmpty() || street.length > MAX_STREET_LENGTH) missing += "addressLine1"
         if (missing.isNotEmpty()) return ExpectedClient.Incomplete(missing)
 
-        val siren = profile.siren?.trim()?.takeIf { SIREN.matches(it) }
         val client = QontoClientUpdate(
             name = name,
             email = profile.contactEmail?.trim()?.ifBlank { null },

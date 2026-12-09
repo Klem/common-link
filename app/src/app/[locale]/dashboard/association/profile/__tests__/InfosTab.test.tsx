@@ -261,6 +261,30 @@ describe('Onglet Informations — profile/page.tsx', () => {
       expect(screen.getByRole('button', { name: /association\.profile\.save/i })).not.toBeDisabled();
     });
 
+    // Billing sprint F2 bis: an association identified by its SIREN may only record that SIREN (mirror of the
+    // backend `AssociationSirenRules`, 409 otherwise).
+    it.each([
+      ['unverified, no SIREN stored yet', 'PENDING', null],
+      ['verified, its SIREN stored', 'VERIFIED', '404833048'],
+    ] as const)('an association identified by its SIREN (%s) sees it prefilled and locked', (_, status, siren) => {
+      currentProfile = { ...mockProfile, identifier: ' 404833048 ', siren, verificationStatus: status };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).toHaveValue('404833048');
+      expect(sirenInput()).toBeDisabled();
+      expect(screen.getByText('association.profile.readOnly.sirenIsIdentifier')).toBeInTheDocument();
+      expect(screen.queryByText('association.profile.sirenFinalOnceSaved')).not.toBeInTheDocument();
+    });
+
+    it('an association identified by its RNA keeps an editable SIREN field, without the identifier hint', () => {
+      currentProfile = { ...mockProfile, identifier: 'W751234567', siren: null };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).toHaveValue('');
+      expect(sirenInput()).not.toBeDisabled();
+      expect(screen.queryByText('association.profile.readOnly.sirenIsIdentifier')).not.toBeInTheDocument();
+    });
+
     it.each(['12345678A', '12345678', '404 833 048'])('refuses %s (9 digits only) and sends nothing', async (value) => {
       currentProfile = { ...mockProfile, siren: null };
       render(<AssociationProfilePage />);
