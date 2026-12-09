@@ -693,12 +693,21 @@ class QontoClientTest {
         performanceStart = LocalDate.parse("2026-12-01"),
         performanceEnd = LocalDate.parse("2026-12-31"),
         iban = "FR7616958000010000000000140",
-        item = QontoInvoiceItem(
-            title = "Commission CommonLink",
-            description = "8 % HT des dons encaissés du 01/12/2026 au 31/12/2026 (base : 1 000,00 €)",
-            quantity = BigDecimal.ONE,
-            unitPrice = BigDecimal("80.00"),
-            vatRate = BigDecimal("0.20"),
+        items = listOf(
+            QontoInvoiceItem(
+                title = "Commission CommonLink 8 % HT",
+                description = "Dons encaissés en novembre 2026 non inclus dans la facture n° F-2026-004 (base : 12,00 €)",
+                quantity = BigDecimal.ONE,
+                unitPrice = BigDecimal("0.96"),
+                vatRate = BigDecimal("0.20"),
+            ),
+            QontoInvoiceItem(
+                title = "Commission CommonLink 8 % HT",
+                description = "8 % HT des dons encaissés du 01/12 au 31/12/2026 (base : 1 000,00 €)",
+                quantity = BigDecimal.ONE,
+                unitPrice = BigDecimal("80.00"),
+                vatRate = BigDecimal("0.20"),
+            ),
         ),
         header = "Prélèvement de 96,00 € le 15/01/2027",
         footer = "RUM 01M908RXWQY8Z6F7X5V9H5W0SC - ICS FR77ZZZ8B4614",
@@ -706,7 +715,7 @@ class QontoClientTest {
     )
 
     @Test
-    fun `create invoice - bare body, unpaid, EUR, performance period, iban object, decimal strings, no number`() {
+    fun `create invoice - bare body, unpaid, EUR, performance period, iban object, every item in order, services, no number`() {
         val (client, server) = client()
         server.expect(requestTo("$apiBase/v2/client_invoices"))
             .andExpect(method(HttpMethod.POST))
@@ -717,8 +726,12 @@ class QontoClientTest {
                     """{"client_id":"cl-1","issue_date":"2027-01-01","due_date":"2027-01-15","status":"unpaid","currency":"EUR",""" +
                         """"performance_start_date":"2026-12-01","performance_end_date":"2026-12-31",""" +
                         """"payment_methods":{"iban":"FR7616958000010000000000140"},""" +
-                        """"items":[{"title":"Commission CommonLink","description":"8 % HT des dons encaissés du 01/12/2026 au 31/12/2026 (base : 1 000,00 €)",""" +
+                        """"items":[{"title":"Commission CommonLink 8 % HT",""" +
+                        """"description":"Dons encaissés en novembre 2026 non inclus dans la facture n° F-2026-004 (base : 12,00 €)",""" +
+                        """"quantity":"1","unit_price":{"value":"0.96","currency":"EUR"},"vat_rate":"0.2"},""" +
+                        """{"title":"Commission CommonLink 8 % HT","description":"8 % HT des dons encaissés du 01/12 au 31/12/2026 (base : 1 000,00 €)",""" +
                         """"quantity":"1","unit_price":{"value":"80.00","currency":"EUR"},"vat_rate":"0.2"}],""" +
+                        """"settings":{"transaction_type":"services"},""" +
                         """"header":"Prélèvement de 96,00 € le 15/01/2027","footer":"RUM 01M908RXWQY8Z6F7X5V9H5W0SC - ICS FR77ZZZ8B4614",""" +
                         """"terms_and_conditions":"Conditions"}""",
                     true,
@@ -751,17 +764,18 @@ class QontoClientTest {
     }
 
     @Test
-    fun `create invoice - no header, footer nor terms, those keys are not sent`() {
+    fun `create invoice - no header, footer nor terms, those keys are not sent, settings always sent`() {
         val (client, server) = client()
         val bare = QontoInvoiceDraft("cl-1", LocalDate.parse("2027-01-01"), LocalDate.parse("2027-01-15"), LocalDate.parse("2026-12-01"),
-            LocalDate.parse("2026-12-31"), "FR7616958000010000000000140", QontoInvoiceItem("Commission CommonLink", "d", BigDecimal.ONE, BigDecimal("0.13"), BigDecimal("0.2")))
+            LocalDate.parse("2026-12-31"), "FR7616958000010000000000140", listOf(QontoInvoiceItem("Commission CommonLink", "d", BigDecimal.ONE, BigDecimal("0.13"), BigDecimal("0.2"))))
         server.expect(requestTo("$apiBase/v2/client_invoices"))
             .andExpect(
                 content().json(
                     """{"client_id":"cl-1","issue_date":"2027-01-01","due_date":"2027-01-15","status":"unpaid","currency":"EUR",""" +
                         """"performance_start_date":"2026-12-01","performance_end_date":"2026-12-31",""" +
                         """"payment_methods":{"iban":"FR7616958000010000000000140"},""" +
-                        """"items":[{"title":"Commission CommonLink","description":"d","quantity":"1","unit_price":{"value":"0.13","currency":"EUR"},"vat_rate":"0.2"}]}""",
+                        """"items":[{"title":"Commission CommonLink","description":"d","quantity":"1","unit_price":{"value":"0.13","currency":"EUR"},"vat_rate":"0.2"}],""" +
+                        """"settings":{"transaction_type":"services"}}""",
                     true,
                 ),
             )
@@ -781,9 +795,10 @@ class QontoClientTest {
         val item = QontoInvoiceItem("t", "x".repeat(300), BigDecimal.ONE, BigDecimal("1.00"), BigDecimal("0.2"))
         val day = LocalDate.parse("2027-01-01")
         assertThrows(IllegalArgumentException::class.java) {
-            QontoInvoiceDraft("cl-1", day, day, day, day, "FR76", item, termsAndConditions = "x".repeat(526))
+            QontoInvoiceDraft("cl-1", day, day, day, day, "FR76", listOf(item), termsAndConditions = "x".repeat(526))
         }
-        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceDraft("cl-1", day, day, day, day.minusDays(1), "FR76", item) }
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceDraft("cl-1", day, day, day, day.minusDays(1), "FR76", listOf(item)) }
+        assertThrows(IllegalArgumentException::class.java) { QontoInvoiceDraft("cl-1", day, day, day, day, "FR76", emptyList()) }
     }
 
     @Test
@@ -927,6 +942,70 @@ class QontoClientTest {
         assertNull(noId.responseBody)
         assertNull(notJson.responseBody)
         assertFalse(noId.message!!.contains("FR76"))
+    }
+
+    /**
+     * `send_by_einvoice` (billing sprint F4): the path and status codes of Qonto's documentation (« Send a client
+     * invoice via e-invoice », read 2026-12-09). The sandbox does not offer e-invoicing: its 403 was captured on
+     * 2026-12-09 (`error-403-send-by-einvoice.json`); the 204 follows the documentation.
+     */
+    @Test
+    fun `send by e-invoice - POST without body to the invoice's path, 204 without body accepted`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices/inv-1/send_by_einvoice"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer at-1"))
+            .andExpect(header("X-Qonto-Staging-Token", "staging-123"))
+            .andExpect(content().string(""))
+            .andRespond(withStatus(HttpStatus.NO_CONTENT))
+
+        client.sendInvoiceByEInvoice("at-1", "inv-1")
+
+        server.verify()
+    }
+
+    @Test
+    fun `send by e-invoice - captured sandbox 403 refused with its code, 5xx unavailable (calling again is safe)`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices/inv-1/send_by_einvoice"))
+            .andRespond(
+                withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON).body(fixture("error-403-send-by-einvoice.json")),
+            )
+        server.expect(requestTo("$apiBase/v2/client_invoices/inv-1/send_by_einvoice"))
+            .andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+
+        val refused = assertThrows(QontoRequestRefusedException::class.java) { client.sendInvoiceByEInvoice("at-1", "inv-1") }
+        val down = assertThrows(QontoUnavailableException::class.java) { client.sendInvoiceByEInvoice("at-1", "inv-1") }
+
+        server.verify()
+        assertEquals(403, refused.status)
+        assertEquals(QontoApiErrors.INSUFFICIENT_PERMISSIONS, refused.errorCode)
+        assertNull(refused.errorPointer)
+        assertEquals(502, down.status)
+    }
+
+    /**
+     * The two-line invoice of the F4 sandbox acceptance (2026-12-09, redacted): Qonto rounded the VAT on each line
+     * (0,02 + 0,02) and added them, total 0,20; no `attachment_id` yet; `settings` is not echoed (the nature shows as
+     * `organization.transaction_type` and « Type de transaction : Services » on the PDF).
+     */
+    @Test
+    fun `create invoice - captured two-line answer, totals as the sum of the rounded lines`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/client_invoices"))
+            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(fixture("invoice-created-two-lines.json")))
+
+        val invoice = client.createInvoice("at-1", invoiceDraft)
+
+        server.verify()
+        assertEquals("F-2026-010", invoice.number)
+        assertEquals("unpaid", invoice.status)
+        assertEquals(BigDecimal("0.04"), invoice.vatAmount)
+        assertEquals(BigDecimal("0.20"), invoice.totalAmount)
+        assertEquals(LocalDate.parse("2027-01-15"), invoice.dueDate)
+        assertEquals(LocalDate.parse("2026-11-01"), invoice.performanceStart)
+        assertEquals(LocalDate.parse("2026-11-30"), invoice.performanceEnd)
+        assertNull(invoice.attachmentId)
     }
 
     @Test

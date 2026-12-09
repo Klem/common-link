@@ -1,7 +1,9 @@
 package org.commonlink.repository
 
+import jakarta.persistence.LockModeType
 import org.commonlink.entity.BillingInvoice
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -135,4 +137,87 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         @Param("total") total: BigDecimal,
         @Param("now") now: Instant,
     ): Int
+
+    // ── Issue at Qonto and sending (billing sprint F4) ──────────────────────────────────────────────────────────────
+
+    /**
+     * Invoices step A of the issue pass works on (`CALCULATED`, `ISSUING`), oldest billed month first, then by creation:
+     * an invoice cited by a late line is issued before the one citing it. Literal statuses, so that the partial index
+     * `idx_billing_invoices_in_progress` (V117) serves the filter and the order.
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status IN (org.commonlink.entity.BillingInvoiceStatus.CALCULATED,
+                           org.commonlink.entity.BillingInvoiceStatus.ISSUING)
+        ORDER BY i.periodMonth ASC, i.createdAt ASC
+    """)
+    fun findToIssue(): List<BillingInvoice>
+
+    /** Invoices step B of the issue pass sends (`ISSUED`), in the same order; served by the same partial index. */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.ISSUED
+        ORDER BY i.periodMonth ASC, i.createdAt ASC
+    """)
+    fun findToSend(): List<BillingInvoice>
+
+    /**
+     * Invoice [id] read under a row lock (`SELECT … FOR UPDATE`), for a state change of
+     * [org.commonlink.service.MonthlyInvoiceIssueStore]. Must run inside a transaction.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM BillingInvoice i WHERE i.id = :id")
+    fun findForUpdate(@Param("id") id: UUID): BillingInvoice?
+
+    /**
+     * Takes a `CALCULATED` invoice for its creation at Qonto (C3, C4): `ISSUING`, lease [now], first attempt kept (or
+     * set to [now]), the dates sent to Qonto. Returns 0 when the invoice is no longer `CALCULATED` (another instance took
+     * it). Committed by the caller's transaction **before** the call to Qonto.
+     */
+    @Modifying
+    @Query(
+        value = """
+            UPDATE billing_invoices
+            SET status = 'ISSUING', claimed_at = :now, issue_requested_at = COALESCE(issue_requested_at, :now),
+                issue_date = :issueDate, due_date = :dueDate, updated_at = :now
+            WHERE id = :id AND status = 'CALCULATED'
+        """,
+        nativeQuery = true,
+    )
+    fun claimForIssue(
+        @Param("id") id: UUID,
+        @Param("now") now: Instant,
+        @Param("issueDate") issueDate: LocalDate,
+        @Param("dueDate") dueDate: LocalDate,
+    ): Int
+
+    /**
+     * Takes back an `ISSUING` invoice whose lease ended before [cutoff] (`now − lease`), to search for it at Qonto: the
+     * lease becomes [now]. Returns 0 while another instance holds a lease (never doubled in the middle of its call).
+     */
+    @Modifying
+    @Query(
+        value = """
+            UPDATE billing_invoices
+            SET claimed_at = :now, updated_at = :now
+            WHERE id = :id AND status = 'ISSUING' AND (claimed_at IS NULL OR claimed_at < :cutoff)
+        """,
+        nativeQuery = true,
+    )
+    fun claimIssuing(@Param("id") id: UUID, @Param("now") now: Instant, @Param("cutoff") cutoff: Instant): Int
+
+    /**
+     * Takes an `ISSUED` invoice for its sending: lease [now], unless another instance holds a lease that ends after
+     * [cutoff] (`now − lease`). Returns the number of rows taken (0 or 1).
+     */
+    @Modifying
+    @Query(
+        value = """
+            UPDATE billing_invoices
+            SET claimed_at = :now, updated_at = :now
+            WHERE id = :id AND status = 'ISSUED' AND (claimed_at IS NULL OR claimed_at < :cutoff)
+        """,
+        nativeQuery = true,
+    )
+    fun claimForSending(@Param("id") id: UUID, @Param("now") now: Instant, @Param("cutoff") cutoff: Instant): Int
 }

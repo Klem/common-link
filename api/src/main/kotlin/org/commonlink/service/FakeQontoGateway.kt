@@ -43,7 +43,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   422, once in a final state).
  * - Billing (billing sprint F1), in memory for the run: client updates, one receiving account ([getBankAccounts]),
  *   `unpaid` invoices numbered `DEMO-<year>-NNNN` whose PDF id appears after creation and whose PDF is generated on
- *   the spot, one-off direct debits on an approved mandate with one collection each, cancellation as documented, and
+ *   the spot, totals computed line by line (F4), sending by e-invoice accepted and replayable (F4, 403 when
+ *   [eInvoicingActivated] is false), one-off direct debits on an approved mandate with one collection each, cancellation as documented, and
  *   [settleCollection] to play the bank's answer. No dev route yet (F5 adds it with the webhooks). Its refusals
  *   include those the sandbox answered on 2026-12-08 (`customer_not_found`, `issue_date_in_future`, 422 `required` for
  *   a client without billing address or `tax_identification_number`, 400 `invalid`
@@ -102,18 +103,23 @@ class FakeQontoGateway(
         override fun toString(): String = "ClientSnapshot(currency=$currency, locale=$locale)"
     }
 
-    /** A client invoice of the demo run; its PDF id is hidden from the creation answer only. */
+    /**
+     * A client invoice of the demo run; its PDF id is hidden from the creation answer only. [eInvoiceRequested] is set
+     * by the first accepted [sendInvoiceByEInvoice].
+     */
     private class FakeInvoice(
         val id: String,
         val number: String,
         val clientId: String,
         val draft: QontoInvoiceDraft,
+        val netAmount: BigDecimal,
         val vatAmount: BigDecimal,
         val totalAmount: BigDecimal,
         val attachmentId: String,
         val createdAt: Instant,
         @Volatile var status: String = "unpaid",
         @Volatile var paidAt: String? = null,
+        @Volatile var eInvoiceRequested: Boolean = false,
     )
 
     /** A one-off direct debit of the demo run. */
@@ -134,6 +140,13 @@ class FakeQontoGateway(
 
     /** Clock of the simulated signature dates; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
+
+    /**
+     * Whether CommonLink's demo organization has e-invoicing activated: true by default; a test sets it to false to play
+     * Qonto's 403 on [sendInvoiceByEInvoice] (e-invoicing not activated, or SIREN absent from the Annuaire).
+     */
+    @Volatile
+    var eInvoicingActivated: Boolean = true
 
     /** A mandate of the demo run. */
     private class FakeMandate(
@@ -367,8 +380,10 @@ class FakeQontoGateway(
     override fun getBankAccounts(accessToken: String): List<QontoBankAccount> = listOf(demoAccount())
 
     /**
-     * A new `unpaid` invoice numbered `DEMO-<issue year>-NNNN`; totals computed on the line (`quantity × unit_price`,
-     * then VAT, each rounded half-up to the cent). As in the sandbox: unknown client → HTTP 404 `customer_not_found`;
+     * A new `unpaid` invoice numbered `DEMO-<issue year>-NNNN`; totals computed line by line as Qonto does ("somme des
+     * arrondis", help article read on 2026-12-09): on each item, `quantity × unit_price` then its VAT, each rounded
+     * half-up to the cent, then added up (two items of 0,08 → VAT 0,04, total 0,20). As in the sandbox: unknown client →
+     * HTTP 404 `customer_not_found`;
      * a client without `billing_address`, then without `tax_identification_number` → HTTP 422 `required` with the
      * sandbox's `source.pointer` (R2, 2026-12-08); an issue date after today ([clock]) → HTTP 422 `issue_date_in_future`; a second invoice for the same client and
      * period is accepted. A payment IBAN that is not the demo account's → HTTP 422 `invalid` (assumed: Qonto requires an
@@ -396,13 +411,16 @@ class FakeQontoGateway(
         if (draft.iban != demoAccount().iban) {
             throw refusal(operation, 422, QontoApiErrors.INVALID, "IBAN is not a Qonto account of the organization", "/payment_methods/iban")
         }
-        val net = draft.item.quantity.multiply(draft.item.unitPrice).setScale(2, RoundingMode.HALF_UP)
-        val vat = net.multiply(draft.item.vatRate).setScale(2, RoundingMode.HALF_UP)
+        val nets = draft.items.map { it.quantity.multiply(it.unitPrice).setScale(2, RoundingMode.HALF_UP) }
+        val net = nets.fold(BigDecimal("0.00"), BigDecimal::add)
+        val vat = draft.items.zip(nets) { item, lineNet -> lineNet.multiply(item.vatRate).setScale(2, RoundingMode.HALF_UP) }
+            .fold(BigDecimal("0.00"), BigDecimal::add)
         val invoice = FakeInvoice(
             id = UUID.randomUUID().toString(),
             number = "DEMO-%d-%04d".format(draft.issueDate.year, invoiceNumbers.incrementAndGet()),
             clientId = draft.clientId,
             draft = draft,
+            netAmount = net,
             vatAmount = vat,
             totalAmount = net.add(vat),
             attachmentId = UUID.randomUUID().toString(),
@@ -416,6 +434,26 @@ class FakeQontoGateway(
     /** The invoice of this run, its `attachment_id` present; unknown → HTTP 404 `not_found` (assumed, not tried in the sandbox). */
     override fun getInvoice(accessToken: String, invoiceId: String): QontoInvoice =
         invoiceOf(invoiceOf("GET /v2/client_invoices/{id}", invoiceId), withAttachment = true)
+
+    /**
+     * Accepts invoice [invoiceId] for the e-invoicing network and marks it ([eInvoiceRequested]); a second call is
+     * accepted without any other effect, as Qonto documents. Unknown invoice → HTTP 404 `not_found` (assumed, not tried
+     * in the sandbox); [eInvoicingActivated] false → HTTP 403 `insufficient_permissions` without detail, the sandbox's
+     * answer of 2026-12-09 (the sandbox does not offer e-invoicing; Qonto documents one 403 body for every cause).
+     */
+    override fun sendInvoiceByEInvoice(accessToken: String, invoiceId: String) {
+        val operation = "POST /v2/client_invoices/{id}/send_by_einvoice"
+        val invoice = invoiceOf(operation, invoiceId)
+        if (!eInvoicingActivated) throw refusal(operation, 403, QontoApiErrors.INSUFFICIENT_PERMISSIONS, null)
+        if (!invoice.eInvoiceRequested) log.info("Qonto DEMO MODE: invoice {} sent by e-invoice", invoice.number)
+        invoice.eInvoiceRequested = true
+    }
+
+    /** Whether invoice [invoiceId] of this run was accepted by [sendInvoiceByEInvoice]; false when unknown. For tests. */
+    fun eInvoiceRequested(invoiceId: String): Boolean = invoices[invoiceId]?.eInvoiceRequested == true
+
+    /** The number of invoices created in this run for client [clientId]. For tests (one Qonto invoice per invoice of ours). */
+    fun invoiceCount(clientId: String): Int = invoices.values.count { it.clientId == clientId }
 
     /** The invoices of this run created since [createdFrom], newest first, 100 per page. */
     override fun listInvoices(accessToken: String, createdFrom: Instant, page: Int): QontoInvoicePage {
@@ -451,8 +489,9 @@ class FakeQontoGateway(
     }
 
     /**
-     * A small PDF generated on the spot (OpenPDF) naming the invoice, no network; a link this run did not hand out →
-     * [QontoUnavailableException], as the real client does for an unusable link.
+     * A small PDF generated on the spot (OpenPDF), no network: the invoice number, the nature « prestations de
+     * services », each line (title, description, amount excl. VAT), the totals and the due date. A link this run did not
+     * hand out → [QontoUnavailableException], as the real client does for an unusable link.
      */
     override fun downloadAttachment(attachment: QontoAttachment): ByteArray {
         val invoice = attachment.url?.takeIf { it.startsWith(DEMO_ATTACHMENT_URL) }
@@ -463,7 +502,12 @@ class FakeQontoGateway(
         PdfWriter.getInstance(document, output)
         document.open()
         document.add(Paragraph("Facture ${invoice.number} (démonstration, sans valeur)"))
-        document.add(Paragraph("Total TTC : ${invoice.totalAmount} EUR"))
+        document.add(Paragraph("Nature : prestations de services"))
+        invoice.draft.items.forEach { item ->
+            document.add(Paragraph("${item.title} : ${item.description} : ${item.quantity.multiply(item.unitPrice).setScale(2, RoundingMode.HALF_UP)} EUR HT"))
+        }
+        document.add(Paragraph("Total HT : ${invoice.netAmount} EUR ; TVA : ${invoice.vatAmount} EUR ; total TTC : ${invoice.totalAmount} EUR"))
+        document.add(Paragraph("Échéance : ${invoice.draft.dueDate}"))
         document.close()
         return output.toByteArray()
     }

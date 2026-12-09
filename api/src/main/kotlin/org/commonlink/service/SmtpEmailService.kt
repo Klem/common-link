@@ -1,6 +1,8 @@
 package org.commonlink.service
 
 import jakarta.mail.util.ByteArrayDataSource
+import org.commonlink.entity.BillingInvoiceSendChannel
+import org.commonlink.entity.BillingInvoiceSettlement
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Profile
@@ -436,6 +438,54 @@ class SmtpEmailService(
             """.trimIndent(),
         )
         helper.addAttachment(copy.fileName, ByteArrayDataSource(copy.pdfBytes, "application/pdf"))
+        mailSender.send(message)
+    }
+
+    /**
+     * Sends the monthly invoice e-mail (billing sprint F4, plan F4.5; texts to be validated by Julian, C19), HTML with
+     * [SIGNATURE_HTML]: multipart with the PDF attached for the [BillingInvoiceSendChannel.EMAIL] version, plain for the
+     * [BillingInvoiceSendChannel.E_INVOICE] version (the invoice went by the e-invoicing network: « vous est envoyée »,
+     * never « a été transmise », since Qonto only accepted it). The settlement block announces the direct debit (date,
+     * masked account, RUM, ICS) or the transfer (our IBAN and BIC, the invoice number as reference); our IBAN appears in
+     * the transfer block only. Every value is HTML-escaped. No sentence about the reminder 5 days before (F5 adds it).
+     */
+    override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
+        val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, withPdf, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val heading = "Votre facture CommonLink n° ${escapeHtml(email.invoiceNumber)} (${MonthlyInvoiceTexts.month(email.billedMonth)})"
+        val intro = if (withPdf) {
+            "<p>$heading est jointe à cet e-mail.</p>"
+        } else {
+            "<p>$heading vous est envoyée par le réseau de la facture électronique, sur votre plateforme de facturation.</p>"
+        }
+        val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
+        val due = MonthlyInvoiceTexts.longDate(email.dueDate)
+        val settlement = when (email.settlement) {
+            BillingInvoiceSettlement.DIRECT_DEBIT -> """
+                <ul>
+                <li>Montant : $amount TTC.</li>
+                <li>Prélèvement : le $due, sur le compte ${escapeHtml(email.maskedIban!!)}.</li>
+                <li>Mandat de prélèvement : référence (RUM) ${escapeHtml(email.uniqueMandateReference!!)} ; créancier ${escapeHtml(email.creditorName)}, identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}.</li>
+                </ul>
+                <p>Vous n'avez rien à faire : le montant sera prélevé à cette date.</p>
+            """.trimIndent()
+            BillingInvoiceSettlement.TRANSFER -> """
+                <ul>
+                <li>Montant : $amount TTC, à régler par virement au plus tard le $due.</li>
+                <li>Bénéficiaire : ${escapeHtml(email.creditorName)} ; IBAN ${escapeHtml(email.creditorIban!!)}${email.creditorBic?.let { " ; BIC " + escapeHtml(it) } ?: ""} ; référence à indiquer : ${escapeHtml(email.invoiceNumber)}.</li>
+                </ul>
+            """.trimIndent()
+        }
+        val link = escapeHtml(email.dashboardUrl)
+        setSignedHtml(
+            helper,
+            listOf("<p>Bonjour,</p>", intro, settlement, "<p>Votre espace CommonLink : <a href=\"$link\">$link</a></p>").joinToString("\n"),
+        )
+        if (withPdf) helper.addAttachment(email.pdfFileName!!, ByteArrayDataSource(email.pdfBytes!!, "application/pdf"))
         mailSender.send(message)
     }
 

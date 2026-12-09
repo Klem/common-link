@@ -180,9 +180,11 @@ interface QontoGateway {
 
     /**
      * Creates a client invoice (`POST /v2/client_invoices`, scope `client_invoice.write`, bare body, 201
-     * `{"client_invoice": {…}}`), `unpaid`, numbered by Qonto, payable by transfer to [QontoInvoiceDraft.iban]. Its
-     * [QontoInvoice.attachmentId] is null at first (PDF generated asynchronously, ~10 s). Never sent to the client
-     * (`/send` is never called).
+     * `{"client_invoice": {…}}`), `unpaid`, numbered by Qonto, payable by transfer to [QontoInvoiceDraft.iban], one item
+     * per [QontoInvoiceDraft.items], nature "services" (`settings.transaction_type`, billing sprint F4). Qonto computes
+     * the totals at creation, rounding the VAT on each line then adding them ("somme des arrondis"): the caller compares
+     * them with its own. Its [QontoInvoice.attachmentId] is null at first (PDF generated asynchronously, ~3 s in the
+     * sandbox). Never sent by Qonto's e-mail (`/send` is never called); [sendInvoiceByEInvoice] is the only sending.
      *
      * Qonto does not refuse a second invoice for the same client and period (sandbox, 2026-12-08: four `unpaid`
      * invoices for one client and one month): avoiding a duplicate is the caller's job.
@@ -195,6 +197,20 @@ interface QontoGateway {
 
     /** Re-reads invoice [invoiceId] (`GET /v2/client_invoices/{id}`, scope `client_invoices.read`). */
     fun getInvoice(accessToken: String, invoiceId: String): QontoInvoice
+
+    /**
+     * Sends invoice [invoiceId] through the e-invoicing network (`POST /v2/client_invoices/{id}/send_by_einvoice`, no
+     * body, scope `client_invoice.write`; billing sprint F4, Julian's answer J15). Qonto documents (read 2026-12-09):
+     * 204 = accepted, processed asynchronously (the outcome shows later in the invoice's `einvoicing_lifecycle_events`,
+     * not read by CommonLink yet); the recipient's reachability is **not** checked by this call; a second call succeeds
+     * without sending again, so a retry is safe; 403 when CommonLink's organization has not activated e-invoicing, its
+     * SIREN is not in the Annuaire, the token lacks the scope or the KYB is incomplete (one body for all). **Not
+     * available in the sandbox: never proven before production.**
+     *
+     * @throws org.commonlink.exception.QontoRequestRefusedException on 400 / 403 / 404 / 409 / 412 / 422.
+     * @throws org.commonlink.exception.QontoUnavailableException when Qonto does not answer; calling again is safe.
+     */
+    fun sendInvoiceByEInvoice(accessToken: String, invoiceId: String)
 
     /**
      * Page [page] (from 1, 100 per page) of the invoices created since [createdFrom], newest first

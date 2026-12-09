@@ -27,6 +27,13 @@ import java.util.UUID
  *
  * Rates are frozen on the row: a later rate change never rewrites a past invoice. The Qonto columns, the dates and
  * [paidAt] stay empty in F3: issue at Qonto (F4), debits (F5) and settlement (F6) fill them.
+ *
+ * Since F4 (V117), [org.commonlink.service.MonthlyInvoiceIssueService] issues it at Qonto and
+ * [org.commonlink.service.MonthlyInvoiceDeliverer] sends it ([BillingInvoiceStatus]: `CALCULATED → ISSUING → ISSUED →
+ * SENT`, or `BLOCKED`). Every state change goes through a conditional native update of
+ * [org.commonlink.service.MonthlyInvoiceIssueStore] (status in the `WHERE`), never through `save`: two instances never
+ * both act on one invoice. [claimedAt] is the lease of the instance working on it (10 minutes), [issueProblem] the
+ * reason it waits or is blocked. Its PDF is in [BillingInvoiceDocument].
  */
 @Entity
 @Table(
@@ -99,6 +106,33 @@ class BillingInvoice(
     /** When the funds reached CommonLink's Qonto account (F5/F6); cleared again if the debit is refunded. */
     @Column(name = "paid_at")
     var paidAt: Instant? = null,
+
+    /** First creation attempt at Qonto (F4, written with `ISSUING`); lower bound of the search after an uncertain outcome. */
+    @Column(name = "issue_requested_at")
+    var issueRequestedAt: Instant? = null,
+
+    /** Lease of the instance working on the invoice (F4, 10 minutes); null when none holds it. */
+    @Column(name = "claimed_at")
+    var claimedAt: Instant? = null,
+
+    /** Why the invoice waits (`CALCULATED`, `ISSUED`) or is `BLOCKED` (F4); null otherwise. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "issue_problem", length = 40)
+    var issueProblem: BillingInvoiceIssueProblem? = null,
+
+    /** When our invoice e-mail left (F4): the date of the prior notification of the debit, read by F5. */
+    @Column(name = "sent_at")
+    var sentAt: Instant? = null,
+
+    /** How the invoice was sent (F4). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sent_channel", length = 16)
+    var sentChannel: BillingInvoiceSendChannel? = null,
+
+    /** What our e-mail announced (F4): a direct debit on [dueDate], or a transfer. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "announced_settlement", length = 16)
+    var announcedSettlement: BillingInvoiceSettlement? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,

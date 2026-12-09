@@ -199,6 +199,12 @@ app:
       delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
       initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
       grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
+    # Issue at Qonto and sending (F4). See application.yml. Off on staging: its Qonto is a sandbox and the e-mails would
+    # reach real contact addresses; the sandbox has no e-invoicing.
+    invoice-issue:
+      enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
+      e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:false}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
   mollie:
     api-key: ${MOLLIE_API_KEY}
     api-base-url: ${MOLLIE_API_BASE_URL:https://api.mollie.com}

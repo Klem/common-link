@@ -304,13 +304,13 @@ principal est resté le numéro SIREN — créé avant le 26 novembre 2026, ou c
 
 ### 4.2 quinquies Complément du 8 décembre 2026 — le numéro SIREN ajouté par l'association depuis son profil
 
-*Non encore déployé.* La facturation de la commission de CommonLink par l'intermédiaire de Qonto,
-en cours de réalisation, transmettra à Qonto un numéro SIREN, qui sert à la fois d'identifiant
+*Non encore déployé.* La facturation de la commission de CommonLink par l'intermédiaire de Qonto
+transmet à Qonto, avant chaque facture, un numéro SIREN, qui sert à la fois d'identifiant
 fiscal du client et d'adresse de facturation électronique : celui du dossier ; à défaut, depuis le
 9 décembre 2026, celui que conserve la consultation des registres retenue pour l'examen du dossier
 (repli décrit ci-dessous) ; à défaut, le numéro RNA, sans adresse de facturation électronique. Le service qui
-prépare ces données existe, il n'est pas encore appelé : il le sera par l'émission des factures,
-étape suivante de la réalisation. Une association inscrite par son numéro RNA n'a de numéro SIREN
+prépare ces données est appelé par l'émission des factures (complément du 9 décembre 2026, non encore
+déployé), juste avant la création de chaque facture chez Qonto. Une association inscrite par son numéro RNA n'a de numéro SIREN
 dans son dossier que si elle l'a saisi elle-même dans son profil : il n'est pas demandé à
 l'inscription, et le numéro SIREN retrouvé par la consultation du curateur reste dans la ligne de
 contrôle sans être reporté dans le dossier (point 4.1). Le champ SIREN de l'écran « Informations » du profil, qui existait déjà, est intitulé

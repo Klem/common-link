@@ -3,8 +3,10 @@ package org.commonlink.service
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.commonlink.config.BillingProperties
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -13,12 +15,15 @@ import java.time.Duration
 
 /**
  * Covers [MonthlyInvoiceScheduler]: interval and initial delay are the bare configured properties (`jpa-rules`), set
- * with the same defaults in the three yml files as in [BillingProperties], disabled in tests, and a failed pass is
- * alerted and never escapes the scheduler thread.
+ * with the same defaults in the three yml files as in [BillingProperties], disabled in tests; the issue pass (F4) runs
+ * after the pass of the 1st, each failure alerted on its own, never escaping the scheduler thread and never stopping the
+ * other pass; the issue switches of F4 per environment (C14, C21).
  */
 class MonthlyInvoiceSchedulerTest {
 
     private val ymlFiles = listOf("application.yml", "application-staging.yml", "application-prod.yml")
+
+    private fun yml(file: String) = javaClass.classLoader.getResource(file)!!.readText()
 
     @Test
     fun `interval and initial delay are the bare configured properties, set in the 3 yml files`() {
@@ -27,7 +32,7 @@ class MonthlyInvoiceSchedulerTest {
         assertEquals("\${app.billing.invoice-sweep.delay:PT15M}", sweep.fixedDelayString)
         assertEquals("\${app.billing.invoice-sweep.initial-delay:PT5M}", sweep.initialDelayString)
         ymlFiles.forEach { file ->
-            val yml = javaClass.classLoader.getResource(file)!!.readText()
+            val yml = yml(file)
             assertTrue(yml.contains("delay: \${BILLING_INVOICE_SWEEP_DELAY:PT15M}"), file)
             assertTrue(yml.contains("initial-delay: \${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}"), file)
             assertTrue(yml.contains("grace: \${BILLING_INVOICE_SWEEP_GRACE:PT1H}"), file)
@@ -45,6 +50,27 @@ class MonthlyInvoiceSchedulerTest {
         assertTrue(defaults.enabled)
     }
 
+    /** C14: off locally and on staging, on in production; e-invoicing off on staging only; the tab path everywhere (C21). */
+    @Test
+    fun `issue switches per environment - Kotlin defaults off, local off, staging off, prod on`() {
+        val defaults = BillingProperties().invoiceIssue
+        assertFalse(defaults.enabled)
+        assertFalse(defaults.eInvoicingEnabled)
+        assertEquals("/fr/dashboard/association/billing", defaults.invoicesPagePath)
+
+        val expected = mapOf(
+            "application.yml" to ("false" to "true"),
+            "application-staging.yml" to ("false" to "false"),
+            "application-prod.yml" to ("true" to "true"),
+        )
+        expected.forEach { (file, switches) ->
+            val yml = yml(file)
+            assertTrue(yml.contains("enabled: \${BILLING_INVOICE_ISSUE_ENABLED:${switches.first}}"), file)
+            assertTrue(yml.contains("e-invoicing-enabled: \${BILLING_E_INVOICING_ENABLED:${switches.second}}"), file)
+            assertTrue(yml.contains("invoices-page-path: \${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}"), file)
+        }
+    }
+
     @Test
     fun `the scheduler is conditional on app billing invoice-sweep enabled, disabled in tests`() {
         val condition = MonthlyInvoiceScheduler::class.java.getAnnotation(ConditionalOnProperty::class.java)
@@ -53,20 +79,53 @@ class MonthlyInvoiceSchedulerTest {
         assertEquals(listOf("enabled"), condition.name.toList())
         assertEquals("true", condition.havingValue)
         assertTrue(condition.matchIfMissing)
-        val testYml = javaClass.classLoader.getResource("application-test.yml")!!.readText()
+        val testYml = yml("application-test.yml")
         assertTrue(Regex("billing:\\s+invoice-sweep:\\s+enabled: false").containsMatchIn(testYml))
     }
 
     @Test
-    fun `a failed pass is alerted, never thrown to the scheduler thread`() {
+    fun `the issue pass runs after the pass of the 1st`() {
         val service = mockk<MonthlyInvoiceService>()
+        val issue = mockk<MonthlyInvoiceIssueService>()
+        every { service.run() } returns null
+        every { issue.issuePending() } returns null
+
+        MonthlyInvoiceScheduler(service, issue, mockk(relaxed = true)).sweep()
+
+        verifyOrder {
+            service.run()
+            issue.issuePending()
+        }
+    }
+
+    @Test
+    fun `a failed pass of the 1st is alerted and the issue pass still runs`() {
+        val service = mockk<MonthlyInvoiceService>()
+        val issue = mockk<MonthlyInvoiceIssueService>()
         val alerts = mockk<TechnicalAlertService>(relaxed = true)
         val failure = IllegalStateException("database down")
         every { service.run() } throws failure
+        every { issue.issuePending() } returns null
 
-        MonthlyInvoiceScheduler(service, alerts).sweep()
+        MonthlyInvoiceScheduler(service, issue, alerts).sweep()
 
         verify(exactly = 1) { service.run() }
+        verify(exactly = 1) { issue.issuePending() }
         verify(exactly = 1) { alerts.reportFailure(TechnicalAlertKind.BILLING_INVOICE_PASS_FAILED, null, null, failure) }
+    }
+
+    @Test
+    fun `a failed issue pass is alerted with its own kind, never thrown to the scheduler thread`() {
+        val service = mockk<MonthlyInvoiceService>()
+        val issue = mockk<MonthlyInvoiceIssueService>()
+        val alerts = mockk<TechnicalAlertService>(relaxed = true)
+        val failure = IllegalStateException("database down")
+        every { service.run() } returns null
+        every { issue.issuePending() } throws failure
+
+        MonthlyInvoiceScheduler(service, issue, alerts).sweep()
+
+        verify(exactly = 1) { alerts.reportFailure(TechnicalAlertKind.BILLING_INVOICE_ISSUE_PASS_FAILED, null, null, failure) }
+        verify(exactly = 0) { alerts.reportFailure(TechnicalAlertKind.BILLING_INVOICE_PASS_FAILED, any(), any(), any()) }
     }
 }

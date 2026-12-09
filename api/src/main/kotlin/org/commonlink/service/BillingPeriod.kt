@@ -5,6 +5,7 @@ import org.commonlink.service.accounting.AccountingOperationService
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 
 /**
@@ -13,6 +14,26 @@ import java.time.YearMonth
  * and the current-month estimate, so that both take the same donations.
  */
 object BillingPeriod {
+
+    /** Day of the month of the debit, and so of every invoice's due date (decision 5). */
+    const val DUE_DAY = 15
+
+    /**
+     * Minimum number of days between the invoice, which is the prior notification of the debit, and the debit (decision
+     * 5, accepted in article 22 of the terms of use). A code constant, not a database CHECK: a contractual delay must
+     * not need a migration to change (C17 of billing sprint F4, adjusted on 09/12).
+     */
+    const val MIN_NOTICE_DAYS = 10
+
+    /**
+     * Due date of an invoice issued on [issueDate] (billing sprint F4, C7): the [DUE_DAY] of the same month when that
+     * leaves at least [MIN_NOTICE_DAYS] days (an issue up to the 5th), otherwise the [DUE_DAY] of the next month, so that
+     * an invoice caught up late never announces a debit at less than [MIN_NOTICE_DAYS] days.
+     */
+    fun dueDateOf(issueDate: LocalDate): LocalDate {
+        val sameMonth = issueDate.withDayOfMonth(DUE_DAY)
+        return if (!issueDate.plusDays(MIN_NOTICE_DAYS.toLong()).isAfter(sameMonth)) sameMonth else sameMonth.plusMonths(1)
+    }
 
     /**
      * The month the pass of the 1st bills at [now]: the month before the Paris month of `now − grace`. The grace

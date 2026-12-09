@@ -4,8 +4,12 @@ import jakarta.persistence.EntityManager
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AssociationStatus
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceDocument
 import org.commonlink.entity.BillingInvoiceDonation
+import org.commonlink.entity.BillingInvoiceIssueProblem
 import org.commonlink.entity.BillingInvoiceLine
+import org.commonlink.entity.BillingInvoiceSendChannel
+import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.BillingRun
 import org.commonlink.entity.Campaign
@@ -32,8 +36,9 @@ import java.util.UUID
 /**
  * Every new read query of billing sprint F3 and F3 bis, executed on the H2 of profile `test` (schema generated from the
  * entities): eligibility of a donation and its `confirmedAt`, the associations to invoice, the unbilled donations below
- * the floor, the invoice, invoice-line and month-run round trips, the links and the lines of an invoice. The native
- * inserts and the V116 constraints are proven on PostgreSQL in [BillingInvoicePostgresTest].
+ * the floor, the invoice, invoice-line and month-run round trips, the links and the lines of an invoice; billing sprint
+ * F4: the reads of the issue pass (statuses and order), the F4 columns and the invoice PDF round trips. The native
+ * inserts and updates and the V116 / V117 constraints are proven on PostgreSQL in [BillingInvoicePostgresTest].
  *
  * Billed month: January 2027 (Paris winter time, UTC+1). Window = `[floor, end)` = from 1 December 2026 00:00 Paris
  * (`2026-11-30T23:00Z`) to 1 February 2027 00:00 Paris (`2027-01-31T23:00Z`).
@@ -49,6 +54,7 @@ class BillingInvoiceRepositoryTest(
     @Autowired private val linkRepository: BillingInvoiceDonationRepository,
     @Autowired private val lineRepository: BillingInvoiceLineRepository,
     @Autowired private val runRepository: BillingRunRepository,
+    @Autowired private val documentRepository: BillingInvoiceDocumentRepository,
     @Autowired private val entityManager: EntityManager,
 ) : AbstractRepositoryTest() {
 
@@ -82,7 +88,7 @@ class BillingInvoiceRepositoryTest(
     private fun donation(at: Instant?, amount: String = "10.00", on: Campaign = campaign): Donation =
         donationRepository.save(TestFixtures.donation(donor, on, amount = BigDecimal(amount), confirmedAt = at))
 
-    private fun invoice(associationId: UUID, periodMonth: YearMonth = month) = BillingInvoice(
+    private fun invoice(associationId: UUID, periodMonth: YearMonth = month, createdAt: Instant = now) = BillingInvoice(
         id = UUID.randomUUID(),
         associationId = associationId,
         periodMonth = periodMonth,
@@ -92,7 +98,7 @@ class BillingInvoiceRepositoryTest(
         vatRate = BigDecimal("0.2000"),
         vatAmount = BigDecimal("0.16"),
         totalAmount = BigDecimal("0.96"),
-        createdAt = now,
+        createdAt = createdAt,
         updatedAt = now,
     )
 
@@ -298,6 +304,77 @@ class BillingInvoiceRepositoryTest(
         assertEquals(0, BigDecimal("30.00").compareTo(reloadedMonthLine.baseAmount))
         assertFalse(reloadedMonthLine.isLate())
         assertTrue(lineRepository.findByInvoiceIdOrderBySourceMonthAsc(december.id).isEmpty())
+    }
+
+    /** F4: step A reads CALCULATED and ISSUING, step B reads ISSUED; both oldest billed month first, then by creation. */
+    @Test
+    fun `issue pass reads - statuses of each step, oldest billed month first then oldest creation`() {
+        val other = association("billing-b")
+        fun inv(on: AssociationProfile, period: YearMonth, status: BillingInvoiceStatus, created: Instant) = persisted(
+            invoice(on.id!!, period, created).also {
+                it.status = status
+                it.qontoInvoiceId = if (status == BillingInvoiceStatus.CALCULATED) null else UUID.randomUUID().toString()
+            },
+        )
+        val januaryLate = inv(association, YearMonth.of(2027, 1), BillingInvoiceStatus.ISSUING, now.plusSeconds(10))
+        val januaryEarly = inv(other, YearMonth.of(2027, 1), BillingInvoiceStatus.CALCULATED, now)
+        val december = inv(association, YearMonth.of(2026, 12), BillingInvoiceStatus.CALCULATED, now.plusSeconds(99))
+        val issued = inv(other, YearMonth.of(2026, 11), BillingInvoiceStatus.ISSUED, now)
+        inv(association, YearMonth.of(2026, 11), BillingInvoiceStatus.SENT, now)
+        inv(association, YearMonth.of(2026, 10), BillingInvoiceStatus.BLOCKED, now)
+        entityManager.clear()
+
+        assertEquals(listOf(december.id, januaryEarly.id, januaryLate.id), invoiceRepository.findToIssue().map { it.id })
+        assertEquals(listOf(issued.id), invoiceRepository.findToSend().map { it.id })
+    }
+
+    @Test
+    fun `F4 columns round trip - empty by default, then every one filled`() {
+        val saved = persisted(invoice(association.id!!))
+        entityManager.clear()
+        val empty = invoiceRepository.findById(saved.id).get()
+        assertNull(empty.issueRequestedAt)
+        assertNull(empty.claimedAt)
+        assertNull(empty.issueProblem)
+        assertNull(empty.sentAt)
+        assertNull(empty.sentChannel)
+        assertNull(empty.announcedSettlement)
+
+        empty.status = BillingInvoiceStatus.SENT
+        empty.issueRequestedAt = Instant.parse("2027-02-01T00:30:00.123456Z")
+        empty.claimedAt = Instant.parse("2027-02-01T00:31:00Z")
+        empty.issueProblem = BillingInvoiceIssueProblem.REFERENCED_INVOICE_NOT_ISSUED
+        empty.sentAt = Instant.parse("2027-02-01T00:45:00Z")
+        empty.sentChannel = BillingInvoiceSendChannel.E_INVOICE
+        empty.announcedSettlement = BillingInvoiceSettlement.TRANSFER
+        invoiceRepository.saveAndFlush(empty)
+        entityManager.clear()
+
+        val filled = invoiceRepository.findById(saved.id).get()
+        assertEquals(BillingInvoiceStatus.SENT, filled.status)
+        assertNotNull(filled.issueRequestedAt)
+        assertNotNull(filled.claimedAt)
+        assertEquals(BillingInvoiceIssueProblem.REFERENCED_INVOICE_NOT_ISSUED, filled.issueProblem)
+        assertNotNull(filled.sentAt)
+        assertEquals(BillingInvoiceSendChannel.E_INVOICE, filled.sentChannel)
+        assertEquals(BillingInvoiceSettlement.TRANSFER, filled.announcedSettlement)
+    }
+
+    @Test
+    fun `invoice PDF round trip - name and bytes read back, absent for another invoice, toString without bytes`() {
+        val saved = persisted(invoice(association.id!!))
+        val bytes = byteArrayOf(37, 80, 68, 70, 45, 1, 2, 3)
+        entityManager.persist(BillingInvoiceDocument(saved.id, "facture-F-2027-001.pdf", bytes, now))
+        entityManager.flush()
+        entityManager.clear()
+
+        val document = documentRepository.findById(saved.id).get()
+        assertEquals("facture-F-2027-001.pdf", document.fileName)
+        assertTrue(bytes.contentEquals(document.pdfBytes))
+        assertEquals(now, document.createdAt)
+        assertTrue(documentRepository.existsById(saved.id))
+        assertFalse(documentRepository.existsById(UUID.randomUUID()))
+        assertEquals("BillingInvoiceDocument(invoiceId=${saved.id}, fileName=facture-F-2027-001.pdf, pdf=8 bytes)", document.toString())
     }
 
     @Test

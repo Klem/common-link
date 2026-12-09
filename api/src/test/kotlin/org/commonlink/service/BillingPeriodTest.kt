@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
@@ -92,5 +93,17 @@ class BillingPeriodTest {
         )
 
         assertEquals(mapOf(YearMonth.of(2027, 3) to listOf(BigDecimal("1.00")), YearMonth.of(2027, 4) to listOf(BigDecimal("2.00"))), grouped)
+    }
+
+    /** Billing sprint F4, C7: the 15th of the month while that leaves 10 days, otherwise the 15th of the next month. */
+    @Test
+    fun `due date - the 15th from an issue on the 1st or the 5th, the 15th of the next month from the 6th`() {
+        assertEquals(LocalDate.of(2027, 1, 15), BillingPeriod.dueDateOf(LocalDate.of(2027, 1, 1)))
+        assertEquals(LocalDate.of(2027, 1, 15), BillingPeriod.dueDateOf(LocalDate.of(2027, 1, 5)))
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.dueDateOf(LocalDate.of(2027, 1, 6)))
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.dueDateOf(LocalDate.of(2027, 1, 31)))
+        assertEquals(LocalDate.of(2028, 1, 15), BillingPeriod.dueDateOf(LocalDate.of(2027, 12, 20)))
+        assertEquals(15, BillingPeriod.DUE_DAY)
+        assertEquals(10, BillingPeriod.MIN_NOTICE_DAYS)
     }
 }

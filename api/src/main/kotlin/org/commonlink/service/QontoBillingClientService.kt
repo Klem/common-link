@@ -37,8 +37,8 @@ sealed class QontoBillingClientResult {
 }
 
 /**
- * Completes an association's client at Qonto before each of its invoices (billing sprint F2, Q-C: called by F4 right
- * before creating the invoice). Nothing is stored: the client is rebuilt from the profile of the day each time, and a
+ * Completes an association's client at Qonto before each of its invoices (billing sprint F2, Q-C: called by
+ * [MonthlyInvoiceIssueService] (F4) as the last condition before an invoice is created). Nothing is stored: the client is rebuilt from the profile of the day each time, and a
  * full `PATCH` is idempotent, so a retry or two concurrent calls are harmless (Qonto keeps the last, identical body).
  *
  * The SIREN used (billing sprint F2 bis, Klem's decisions of 09/12), 9 digits, in this order: the profile's

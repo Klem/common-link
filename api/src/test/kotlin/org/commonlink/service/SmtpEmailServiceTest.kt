@@ -12,6 +12,8 @@ import jakarta.mail.Multipart
 import jakarta.mail.Part
 import jakarta.mail.Session
 import jakarta.mail.internet.MimeMessage
+import org.commonlink.entity.BillingInvoiceSendChannel
+import org.commonlink.entity.BillingInvoiceSettlement
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -21,6 +23,9 @@ import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.core.env.Environment
 import org.springframework.mail.javamail.JavaMailSender
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Properties
 import java.util.UUID
 
@@ -138,6 +143,7 @@ class SmtpEmailServiceTest {
             "sendDonorFreezeAlertOpened" to { smtp.sendDonorFreezeAlertOpened(to, UUID.randomUUID(), "HIGH", url) },
             "sendTechnicalAlert" to { smtp.sendTechnicalAlert(to, "ERROR", "Titre", mapOf("k" to "v"), null) },
             "sendDirectDebitMandateCopy" to { smtp.sendDirectDebitMandateCopy(mandateCopy(listOf(to))) },
+            "sendMonthlyInvoice" to { smtp.sendMonthlyInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER)) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -234,6 +240,149 @@ class SmtpEmailServiceTest {
         val attachment = (0 until multipart.count).map { multipart.getBodyPart(it) }.single { Part.ATTACHMENT.equals(it.disposition, true) }
         assertEquals("mandat-prelevement-01M908RXWQY8Z6F7X5V9H5W0SC.pdf", attachment.fileName)
         assertTrue(attachment.isMimeType("application/pdf"))
+    }
+
+    // ── Monthly invoice e-mail (billing sprint F4, plan F4.5) ────────────────────────────────────────────────────
+
+    private val ourIban = "FR7616958000010000000000140"
+    private val associationMaskedIban = "FR76 •••• •••• •••• •••• 4521"
+
+    private fun invoiceEmail(channel: BillingInvoiceSendChannel, settlement: BillingInvoiceSettlement) = MonthlyInvoiceEmail(
+        recipient = "contact@asso.example",
+        invoiceNumber = "F-2027-001",
+        billedMonth = YearMonth.of(2026, 12),
+        totalAmount = BigDecimal("1096.00"),
+        dueDate = LocalDate.of(2027, 1, 15),
+        channel = channel,
+        settlement = settlement,
+        uniqueMandateReference = if (settlement == BillingInvoiceSettlement.DIRECT_DEBIT) "01M908RXWQY8Z6F7X5V9H5W0SC" else null,
+        maskedIban = if (settlement == BillingInvoiceSettlement.DIRECT_DEBIT) associationMaskedIban else null,
+        creditorName = "CommonLink SAS",
+        creditorIcs = "FR77ZZZ8B4614",
+        creditorIban = if (settlement == BillingInvoiceSettlement.TRANSFER) ourIban else null,
+        creditorBic = if (settlement == BillingInvoiceSettlement.TRANSFER) "QNTOFRP1XXX" else null,
+        dashboardUrl = "https://app.example.org/fr/dashboard/association/billing",
+        pdfFileName = if (channel == BillingInvoiceSendChannel.EMAIL) "facture-F-2027-001.pdf" else null,
+        pdfBytes = if (channel == BillingInvoiceSendChannel.EMAIL) byteArrayOf(1, 2, 3) else null,
+    )
+
+    /** Sends [email] on a real [MimeMessage] and returns it, saved. */
+    private fun sentInvoice(email: MonthlyInvoiceEmail): MimeMessage {
+        every { env.activeProfiles } returns arrayOf("prod")
+        val sent = mutableListOf<MimeMessage>()
+        val realSender: JavaMailSender = mockk()
+        every { realSender.createMimeMessage() } answers { MimeMessage(Session.getInstance(Properties())).also { sent += it } }
+        every { realSender.send(any<MimeMessage>()) } returns Unit
+        SmtpEmailService(realSender, from, env).sendMonthlyInvoice(email)
+        return sent.single().apply { saveChanges() }
+    }
+
+    private fun attachments(message: MimeMessage): List<Part> = when (val content = message.content) {
+        is Multipart -> (0 until content.count).map { content.getBodyPart(it) }.filter { Part.ATTACHMENT.equals(it.disposition, true) }
+        else -> emptyList()
+    }
+
+    /**
+     * The vocabulary rules on every text the association reads (lesson of 2026-12-03: no exception for the case the
+     * check must catch): never « commission », never « reçu », never « mandat » alone.
+     */
+    private fun assertVocabulary(text: String, label: String) {
+        assertFalse(Regex("commission", RegexOption.IGNORE_CASE).containsMatchIn(text), "$label: « commission »\n$text")
+        assertFalse(Regex("reçu", RegexOption.IGNORE_CASE).containsMatchIn(text), "$label: « reçu »\n$text")
+        assertFalse(Regex("mandat(?! de prélèvement)", RegexOption.IGNORE_CASE).containsMatchIn(text), "$label: « mandat » alone\n$text")
+    }
+
+    @Test
+    fun `monthly invoice - PDF version with a direct debit - subject, amount, date, masked account, RUM, ICS, PDF attached`() {
+        val message = sentInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT))
+        val html = htmlOf(message)
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Votre facture CommonLink de décembre 2026 : prélèvement de 1\u00A0096,00\u00A0€ le 15/01/2027", message.subject)
+        listOf(
+            "Votre facture CommonLink n° F-2027-001 (décembre 2026) est jointe à cet e-mail.",
+            "Montant : 1\u00A0096,00\u00A0€ TTC.",
+            "Prélèvement : le vendredi 15 janvier 2027, sur le compte $associationMaskedIban.",
+            "Mandat de prélèvement : référence (RUM) 01M908RXWQY8Z6F7X5V9H5W0SC ; créancier CommonLink SAS, identifiant créancier SEPA (ICS) FR77ZZZ8B4614.",
+            "Vous n'avez rien à faire : le montant sera prélevé à cette date.",
+            "Votre espace CommonLink : <a href=\"https://app.example.org/fr/dashboard/association/billing\">",
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        assertFalse(html.contains(ourIban), "our IBAN only in the transfer block")
+        assertFalse(html.contains("virement"), html)
+        val attachment = attachments(message).single()
+        assertEquals("facture-F-2027-001.pdf", attachment.fileName)
+        assertTrue(attachment.isMimeType("application/pdf"))
+        assertEquals(1, html.split(SmtpEmailService.SIGNATURE_HTML).size - 1)
+    }
+
+    @Test
+    fun `monthly invoice - e-invoicing version with a direct debit - no attachment, sent by the network, not transmitted`() {
+        val message = sentInvoice(invoiceEmail(BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT))
+        val html = htmlOf(message)
+
+        assertTrue(
+            html.contains(
+                "Votre facture CommonLink n° F-2027-001 (décembre 2026) vous est envoyée par le réseau de la facture " +
+                    "électronique, sur votre plateforme de facturation.",
+            ),
+            html,
+        )
+        assertFalse(html.contains("transmise"), "Qonto only accepted the sending: never « a été transmise »")
+        assertFalse(html.contains("jointe"), html)
+        assertTrue(attachments(message).isEmpty())
+        assertTrue(html.contains("Prélèvement : le vendredi 15 janvier 2027"), html)
+        assertFalse(html.contains(ourIban), html)
+    }
+
+    @Test
+    fun `monthly invoice - transfer block - our IBAN, BIC, the invoice number as reference, no debit announced`() {
+        listOf(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSendChannel.E_INVOICE).forEach { channel ->
+            val message = sentInvoice(invoiceEmail(channel, BillingInvoiceSettlement.TRANSFER))
+            val html = htmlOf(message)
+
+            assertEquals("Votre facture CommonLink de décembre 2026 : 1\u00A0096,00\u00A0€ à régler par virement", message.subject)
+            listOf(
+                "Montant : 1\u00A0096,00\u00A0€ TTC, à régler par virement au plus tard le vendredi 15 janvier 2027.",
+                "Bénéficiaire : CommonLink SAS ; IBAN $ourIban ; BIC QNTOFRP1XXX ; référence à indiquer : F-2027-001.",
+            ).forEach { assertTrue(html.contains(it), "$channel missing: $it\n$html") }
+            assertFalse(html.contains("Prélèvement :"), html)
+            assertFalse(html.contains("prélevé"), html)
+            assertFalse(html.contains(associationMaskedIban), html)
+            assertEquals(channel == BillingInvoiceSendChannel.EMAIL, attachments(message).isNotEmpty(), channel.name)
+        }
+    }
+
+    @Test
+    fun `monthly invoice - vocabulary checked on the subject and body of each of the four versions`() {
+        BillingInvoiceSendChannel.entries.forEach { channel ->
+            BillingInvoiceSettlement.entries.forEach { settlement ->
+                val message = sentInvoice(invoiceEmail(channel, settlement))
+                assertVocabulary(message.subject, "$channel/$settlement subject")
+                assertVocabulary(htmlOf(message), "$channel/$settlement body")
+            }
+        }
+    }
+
+    @Test
+    fun `monthly invoice - an inconsistent e-mail is refused at construction, toString prints no address nor IBAN`() {
+        val email = invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER)
+
+        assertFalse(email.toString().contains("@"))
+        assertFalse(email.toString().contains(ourIban))
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+            MonthlyInvoiceEmail(
+                "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15),
+                BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT, "RUM", "FR76 •••• 4521",
+                "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, "https://app.example.org", null, null,
+            )
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+            MonthlyInvoiceEmail(
+                "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15),
+                BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, null, null,
+                "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, "https://app.example.org", null, null,
+            )
+        }
     }
 
     /** The HTML body of [part], descending into multipart containers (the receipt mail carries an attachment). */

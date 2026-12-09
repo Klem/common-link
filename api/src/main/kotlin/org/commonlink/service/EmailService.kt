@@ -229,4 +229,14 @@ interface EmailService {
      * @param copy The recipients, the mandate's information (IBAN already masked) and the stored PDF.
      */
     fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail)
+
+    /**
+     * Sends CommonLink's monthly invoice e-mail (billing sprint F4, plan F4.5), which is the prior notification of the
+     * debit: the invoice number, the amount, then either the direct debit (date, masked account, RUM, ICS) or the
+     * transfer to make (our IBAN and BIC, the invoice number as reference); the PDF attached when the invoice was not
+     * sent by the e-invoicing network. Throws when the send fails: the caller records it and retries at the next pass.
+     *
+     * @param email The recipient, the invoice's information and, for the PDF version, the stored PDF.
+     */
+    fun sendMonthlyInvoice(email: MonthlyInvoiceEmail)
 }

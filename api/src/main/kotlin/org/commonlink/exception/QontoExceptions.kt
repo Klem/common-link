@@ -79,6 +79,14 @@ object QontoApiErrors {
     const val ISSUE_DATE_IN_FUTURE = "issue_date_in_future"
 
     /**
+     * HTTP 403 on `POST /v2/client_invoices/{id}/send_by_einvoice` in the sandbox, which does not offer e-invoicing
+     * (billing sprint F4, 2026-12-09: body `{"errors":[{"status":"403","code":"insufficient_permissions"}]}`, no
+     * detail, no pointer). Qonto documents one 403 body for every cause in production (e-invoicing not activated,
+     * SIREN absent from the Annuaire, scope, KYB): CommonLink never tells them apart.
+     */
+    const val INSUFFICIENT_PERMISSIONS = "insufficient_permissions"
+
+    /**
      * The request breaks a rule. Seen in the sandbox (2026-12-08) as HTTP 400 on
      * `POST /v2/sepa/direct_debit_subscriptions`: with a `source.pointer` when a field is at fault (a reference over 140
      * characters), and without one, detail « mandate status not allowed », for a **canceled** mandate (the only status

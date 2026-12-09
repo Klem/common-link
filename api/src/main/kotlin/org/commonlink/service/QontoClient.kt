@@ -136,6 +136,13 @@ class QontoClient(
          * without one (422 `invalid_client` "client locale is required", sandbox 2026-12-04).
          */
         const val CLIENT_LOCALE = "fr"
+
+        /**
+         * `settings.transaction_type` of every invoice CommonLink creates (billing sprint F4, Julian's answer J15): the
+         * invoice is for services, so Qonto prints the nature « prestations de services » (field of the creation API,
+         * France only; `goods` and `goods_and_services` are the other values).
+         */
+        const val INVOICE_TRANSACTION_TYPE = "services"
     }
 
     /**
@@ -415,12 +422,13 @@ class QontoClient(
     /**
      * `POST /v2/client_invoices` with a bare body: `client_id`, `issue_date`, `due_date`, `status: unpaid`,
      * `currency: EUR`, `performance_start_date`, `performance_end_date`, `payment_methods: {"iban"}` (an object), one
-     * item (`quantity`, `unit_price.value` and `vat_rate` as decimal strings), then `header`, `footer`,
-     * `terms_and_conditions` when set. Never a `number`, never `direct_debit`. 201 `{"client_invoice": {…}}`.
+     * item per [QontoInvoiceDraft.items] in their order (`quantity`, `unit_price.value` and `vat_rate` as decimal
+     * strings), `settings: {"transaction_type": "services"}` ([INVOICE_TRANSACTION_TYPE]), then `header`, `footer`,
+     * `terms_and_conditions` when set. Never a `number`, never `direct_debit`, no other `settings` field (late payment
+     * penalties stay in Qonto's invoicing settings, C9 of billing sprint F4). 201 `{"client_invoice": {…}}`.
      */
     override fun createInvoice(accessToken: String, draft: QontoInvoiceDraft): QontoInvoice {
         val operation = "POST /v2/client_invoices"
-        val item = draft.item
         val payload = linkedMapOf<String, Any>(
             "client_id" to draft.clientId,
             "issue_date" to draft.issueDate.toString(),
@@ -430,15 +438,16 @@ class QontoClient(
             "performance_start_date" to draft.performanceStart.toString(),
             "performance_end_date" to draft.performanceEnd.toString(),
             "payment_methods" to mapOf("iban" to draft.iban),
-            "items" to listOf(
+            "items" to draft.items.map { item ->
                 linkedMapOf(
                     "title" to item.title,
                     "description" to item.description,
                     "quantity" to item.quantity.stripTrailingZeros().toPlainString(),
                     "unit_price" to linkedMapOf("value" to item.unitPrice.toPlainString(), "currency" to QONTO_CURRENCY),
                     "vat_rate" to item.vatRate.stripTrailingZeros().toPlainString(),
-                ),
-            ),
+                )
+            },
+            "settings" to mapOf("transaction_type" to INVOICE_TRANSACTION_TYPE),
         )
         draft.header?.let { payload["header"] = it }
         draft.footer?.let { payload["footer"] = it }
@@ -464,6 +473,24 @@ class QontoClient(
                 .retrieve()
                 .toEntity(ByteArray::class.java)
         }) { invoiceOf(it.path("client_invoice")) }
+    }
+
+    /**
+     * `POST /v2/client_invoices/{id}/send_by_einvoice` without a body; Qonto answers 204 without a body, read as a
+     * bodiless entity (as [deleteWebhookSubscription] does). Refusals map through [refused]: 403 (e-invoicing not
+     * activated, SIREN not in the Annuaire, scope or KYB) → [QontoRequestRefusedException] with Qonto's code; 429 / 5xx
+     * or no answer → [QontoUnavailableException] (calling again is safe: a second call does not send again).
+     */
+    override fun sendInvoiceByEInvoice(accessToken: String, invoiceId: String) {
+        val operation = "POST /v2/client_invoices/{id}/send_by_einvoice"
+        api(operation) {
+            restClient.post()
+                .uri("${properties.apiBaseUrl}/v2/client_invoices/{id}/send_by_einvoice", invoiceId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .toBodilessEntity()
+        }
+        log.info("Qonto accepted invoice {} for sending by e-invoice", invoiceId)
     }
 
     /**

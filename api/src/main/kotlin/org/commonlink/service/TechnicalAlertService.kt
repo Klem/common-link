@@ -200,6 +200,41 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
      * e-mail until the address is accepted. The sandbox never refused one (R1, 2026-12-08): this covers an answer Qonto documents only loosely.
      */
     QONTO_E_INVOICING_ADDRESS_REFUSED("Client Qonto : adresse de facturation électronique refusée", "WARN"),
+
+    /**
+     * A monthly invoice waits for a condition before its issue at Qonto or its sending (billing sprint F4, C5:
+     * [org.commonlink.entity.BillingInvoiceIssueProblem]); raised once per change of the reason recorded on the invoice,
+     * retried automatically at each pass.
+     */
+    BILLING_INVOICE_WAITING("Facture mensuelle en attente (émission ou envoi)", "WARN"),
+
+    /**
+     * A monthly invoice is blocked (billing sprint F4, C6): Qonto's totals differ from ours, or several Qonto invoices
+     * match after an uncertain creation. Neither sent nor debited; to cancel at Qonto by hand.
+     */
+    BILLING_INVOICE_BLOCKED("Facture mensuelle bloquée : ni envoyée ni prélevée", "ERROR"),
+
+    /**
+     * The issue pass found no usable Qonto connection or settlement account (billing sprint F4): no invoice is issued
+     * nor sent until it is fixed.
+     */
+    BILLING_QONTO_NOT_READY("Facturation : connexion Qonto ou compte de règlement inutilisable", "ERROR"),
+
+    /**
+     * Qonto refused to send an invoice by the e-invoicing network (billing sprint F4, C11; one 403 for the whole
+     * organization: e-invoicing not activated, or CommonLink's SIREN absent from the Annuaire): the invoice went as a
+     * PDF by our e-mail.
+     */
+    QONTO_E_INVOICE_SEND_REFUSED("Facture électronique refusée par Qonto : facture envoyée en PDF par e-mail", "WARN"),
+
+    /** The whole issue pass failed (billing sprint F4); the next sweep retries it. */
+    BILLING_INVOICE_ISSUE_PASS_FAILED("Facture mensuelle : passage d'émission en échec", "ERROR"),
+
+    /**
+     * An unexpected failure on one invoice during the issue pass (billing sprint F4); the other invoices go on and this
+     * one is retried at the next pass (its lease, if any, ends after 10 minutes).
+     */
+    BILLING_INVOICE_ISSUE_FAILED("Facture mensuelle : émission ou envoi en échec inattendu", "ERROR"),
 }
 
 /**

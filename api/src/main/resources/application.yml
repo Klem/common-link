@@ -348,6 +348,18 @@ app:
       # The previous month is billed this long after midnight (Paris) on the 1st: a payment of 23:59 is re-read by
       # the HelloAsso reconciler within the hour.
       grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
+    # Issue of the invoices at Qonto and their sending (MonthlyInvoiceIssueService, billing sprint F4), run by the same
+    # sweep right after the pass of the 1st. Full local demo: QONTO_MOCK=true and BILLING_INVOICE_ISSUE_ENABLED=true.
+    invoice-issue:
+      # false = nothing is issued at Qonto nor sent. Off locally: with QONTO_MOCK=false, bootRun would issue the
+      # invoices of the local database in the Qonto sandbox.
+      enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
+      # true = an invoice whose client is reachable goes by the e-invoicing network (send_by_einvoice), then our e-mail
+      # without PDF; false = always the PDF by our e-mail. On locally for the demo mode.
+      e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
+      # Path, on app.frontend-url, of the link of the invoice e-mail: the Billing tab (F8 part 1); set it to the
+      # dashboard home (/fr/dashboard/association) while that tab is not deployed.
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
 
 commonlink:
   compliance:

@@ -4,14 +4,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
 /**
- * CommonLink's monthly invoices (billing sprint F3), block `app.billing` of the three yml files. No secret, safe
+ * CommonLink's monthly invoices (billing sprints F3 and F4), block `app.billing` of the three yml files. No secret, safe
  * defaults: every variable is optional.
  *
  * @property invoiceSweep The pass of the 1st ([org.commonlink.service.MonthlyInvoiceScheduler]).
+ * @property invoiceIssue The issue of the invoices at Qonto and their sending ([org.commonlink.service.MonthlyInvoiceIssueService]).
  */
 @ConfigurationProperties(prefix = "app.billing")
 data class BillingProperties(
     val invoiceSweep: InvoiceSweep = InvoiceSweep(),
+    val invoiceIssue: InvoiceIssue = InvoiceIssue(),
 ) {
     /**
      * The pass of the 1st: a `fixedDelay` sweep that bills the previous month once, then reads one row per interval.
@@ -30,4 +32,29 @@ data class BillingProperties(
         val initialDelay: Duration = Duration.ofMinutes(5),
         val grace: Duration = Duration.ofHours(1),
     )
+
+    /**
+     * The issue pass of billing sprint F4 (C14, C21), run by the same sweep right after the pass of the 1st. The Kotlin
+     * defaults are the safe ones (nothing issued, no e-invoicing); each yml file sets its environment's values.
+     *
+     * @property enabled           `BILLING_INVOICE_ISSUE_ENABLED`: false = no invoice is issued at Qonto nor sent (local
+     *   and staging by default, so that a sandbox connection never invoices the database's associations nor writes to
+     *   real contact addresses); true in production, where false stops the issue without a redeployment.
+     * @property eInvoicingEnabled `BILLING_E_INVOICING_ENABLED`: false = every invoice goes as a PDF by our e-mail, the
+     *   client's reachability is not even read (staging: the sandbox has no e-invoicing); true locally (demo mode) and in
+     *   production.
+     * @property invoicesPagePath  `BILLING_INVOICES_PAGE_PATH`: path, on `app.frontend-url`, of the link of our invoice
+     *   e-mail; the Billing tab (`/fr/dashboard/association/billing`, F8 part 1) by default, the dashboard home
+     *   (`/fr/dashboard/association`) while that tab is not deployed (C21).
+     */
+    data class InvoiceIssue(
+        val enabled: Boolean = false,
+        val eInvoicingEnabled: Boolean = false,
+        val invoicesPagePath: String = DEFAULT_INVOICES_PAGE_PATH,
+    )
+
+    companion object {
+        /** The Billing tab of the association's dashboard (F8 part 1). */
+        const val DEFAULT_INVOICES_PAGE_PATH = "/fr/dashboard/association/billing"
+    }
 }

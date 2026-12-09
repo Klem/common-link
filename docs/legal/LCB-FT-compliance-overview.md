@@ -244,8 +244,8 @@ la facturation** *(non encore déployé)*
 
 Une association identifiée par son numéro SIREN ne peut enregistrer dans ce champ que ce même
 numéro : tout autre est refusé par le serveur, et l'écran le présente prérempli et verrouillé. La
-facturation par Qonto, dont le service n'est pas encore appelé, transmettra le numéro SIREN du
-dossier ; à défaut celui conservé par la consultation des registres figée par la décision du
+facturation par Qonto (émission des factures livrée le 9 décembre 2026, non encore déployée) transmet
+à Qonto, avant chaque facture, le numéro SIREN du dossier ; à défaut celui conservé par la consultation des registres figée par la décision du
 curateur, ou par la plus récente s'il n'y a pas de décision, relu à chaque fois, jamais recopié dans
 le dossier ni soumis à l'association pour confirmation ; à défaut le numéro RNA.
 Voir le point 4.2 quinquies de la fiche E3 — Contrôle des registres publics.
@@ -532,7 +532,7 @@ autorise CommonLink à prélever ses factures : signature sur la page de Qonto, 
 conservée avant tout appel, réponses de Qonto gardées telles quelles, notifications vérifiées puis
 relues, PDF et copie par courrier électronique, verrous de publication et de collecte (section 5.3),
 caducité, changement de compte, révocation et conservation. Elle déclare ce qui reste ouvert, notamment :
-les prélèvements ne sont pas livrés et, de la facturation, seul le calcul mensuel l'est *(complément du 8 décembre 2026, non encore déployé : chaque 1er du mois, une facture interne pour chaque association ayant des dons encaissés, une au plus par mois, 8 % HT des dons encaissés du mois précédent (et, depuis le 9 décembre 2026, sur une ligne à part, des dons encore non facturés du mois qui précède le mois facturé, encaissés après la facture de leur mois ou d'un mois resté sans facture ; un don non facturé plus ancien n'est jamais facturé automatiquement et déclenche une alerte) et TVA de 20 % ; aucune facture n'est encore émise chez Qonto ni envoyée, aucun prélèvement présenté, aucun rappel)*, et aucune
+les prélèvements ne sont pas livrés et, de la facturation, seuls le calcul mensuel, l'émission et l'envoi des factures le sont *(complément du 8 décembre 2026, non encore déployé : chaque 1er du mois, une facture interne pour chaque association ayant des dons encaissés, une au plus par mois, 8 % HT des dons encaissés du mois précédent (et, depuis le 9 décembre 2026, sur une ligne à part, des dons encore non facturés du mois qui précède le mois facturé, encaissés après la facture de leur mois ou d'un mois resté sans facture ; un don non facturé plus ancien n'est jamais facturé automatiquement et déclenche une alerte) et TVA de 20 % ; complément du 9 décembre 2026, non encore déployé : chaque facture calculée est émise chez Qonto, qui la numérote, son total contrôlé contre celui de CommonLink (écart : facture bloquée), puis envoyée à l'association par le réseau de la facture électronique quand elle y est joignable (jamais éprouvé avant la production) ou en PDF par e-mail ; l'e-mail de CommonLink vaut notification préalable du prélèvement, ou demande un virement en l'absence de mandat signé ; aucun prélèvement présenté, aucun rappel)*, et aucune
 suppression n'intervient à l'échéance de conservation. *(Complément du 7 décembre 2026, non encore déployé : l'IBAN du mandat et les réponses de Qonto sont désormais chiffrés en base, avec la clé des données de conformité ; en préproduction, seulement si cette clé est définie. Un mandat signé annulé directement chez Qonto ou auprès de la banque est désormais détecté par une relecture quotidienne des mandats signés (délai réglable) : il est révoqué et la collecte suspendue, au plus un jour après l'annulation par défaut ; rien n'est relu en mode démonstration.)* Non encore déployée à cette date. Elle n'est pas comptée parmi les seize fiches
 du dispositif. Aucune conclusion sur le dispositif LCB-FT ne peut en être tirée.
 

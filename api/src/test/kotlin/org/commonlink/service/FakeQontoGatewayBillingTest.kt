@@ -65,7 +65,7 @@ class FakeQontoGatewayBillingTest {
         performanceStart = period.first,
         performanceEnd = period.second,
         iban = FakeQontoGateway.DEMO_SETTLEMENT_IBAN,
-        item = QontoInvoiceItem("Commission CommonLink", "8 % HT", BigDecimal.ONE, BigDecimal(unitPrice), BigDecimal("0.2")),
+        items = listOf(QontoInvoiceItem("Commission CommonLink", "8 % HT", BigDecimal.ONE, BigDecimal(unitPrice), BigDecimal("0.2"))),
     )
 
     private fun debit(clientId: String, mandateId: String, reference: String, date: String = "2027-01-15") = QontoDirectDebitDraft(
@@ -217,7 +217,7 @@ class FakeQontoGatewayBillingTest {
         val foreign = QontoInvoiceDraft(
             clientId, LocalDate.parse("2027-01-01"), LocalDate.parse("2027-01-15"), december.first, december.second,
             "FR7630006000011234567890189",
-            QontoInvoiceItem("Commission CommonLink", "8 % HT", BigDecimal.ONE, BigDecimal("80.00"), BigDecimal("0.2")),
+            listOf(QontoInvoiceItem("Commission CommonLink", "8 % HT", BigDecimal.ONE, BigDecimal("80.00"), BigDecimal("0.2"))),
         )
 
         val refused = assertThrows(QontoRequestRefusedException::class.java) { gateway.createInvoice("at", foreign) }
@@ -227,6 +227,44 @@ class FakeQontoGatewayBillingTest {
         assertEquals(QontoApiErrors.INVALID, refused.errorCode)
         assertEquals("/payment_methods/iban", refused.errorPointer)
         assertEquals(gateway.getBankAccounts("at").single().bic, invoice.paymentBic)
+    }
+
+    /** Two lines of base 1,00 (HT 0,08 each): VAT rounded on each line then added (0,04), not on the total (0,03). */
+    @Test
+    fun `invoice - two items, VAT rounded on each line then added - 0,16 HT, 0,04 VAT, 0,20 total`() {
+        val clientId = newClient()
+        val item = QontoInvoiceItem("Commission CommonLink 8 % HT", "base : 1,00 €", BigDecimal.ONE, BigDecimal("0.08"), BigDecimal("0.2"))
+        val twoLines = QontoInvoiceDraft(
+            clientId, LocalDate.parse("2027-01-01"), LocalDate.parse("2027-01-15"), december.first, december.second,
+            FakeQontoGateway.DEMO_SETTLEMENT_IBAN, listOf(item, item),
+        )
+
+        val invoice = gateway.createInvoice("at", twoLines)
+
+        assertEquals(BigDecimal("0.04"), invoice.vatAmount)
+        assertEquals(BigDecimal("0.20"), invoice.totalAmount)
+        val pdf = gateway.downloadAttachment(gateway.getAttachment("at", gateway.getInvoice("at", invoice.id).attachmentId!!))
+        assertTrue(String(pdf.copyOfRange(0, 5), Charsets.US_ASCII) == "%PDF-")
+    }
+
+    @Test
+    fun `send by e-invoice - accepted and replayable without effect, unknown invoice 404, 403 when not activated`() {
+        val invoice = gateway.createInvoice("at", draft(newClient(), "80.00"))
+        assertFalse(gateway.eInvoiceRequested(invoice.id))
+
+        gateway.sendInvoiceByEInvoice("at", invoice.id)
+        gateway.sendInvoiceByEInvoice("at", invoice.id)
+
+        assertTrue(gateway.eInvoiceRequested(invoice.id))
+        val unknown = assertThrows(QontoRequestRefusedException::class.java) { gateway.sendInvoiceByEInvoice("at", "unknown") }
+        assertEquals(404, unknown.status)
+        assertEquals(QontoApiErrors.NOT_FOUND, unknown.errorCode)
+        val other = gateway.createInvoice("at", draft(newClient(), "80.00"))
+        gateway.eInvoicingActivated = false
+        val forbidden = assertThrows(QontoRequestRefusedException::class.java) { gateway.sendInvoiceByEInvoice("at", other.id) }
+        assertEquals(403, forbidden.status)
+        assertEquals(QontoApiErrors.INSUFFICIENT_PERMISSIONS, forbidden.errorCode, "the sandbox's answer of 2026-12-09")
+        assertFalse(gateway.eInvoiceRequested(other.id))
     }
 
     @Test

@@ -306,6 +306,13 @@ app:
       delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
       initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
       grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
+    # Issue at Qonto and sending (F4). See application.yml. On in production; BILLING_INVOICE_ISSUE_ENABLED=false stops
+    # the issue without a redeployment. BILLING_INVOICES_PAGE_PATH=/fr/dashboard/association while the Billing tab (F8
+    # part 1) is not deployed.
+    invoice-issue:
+      enabled: ${BILLING_INVOICE_ISSUE_ENABLED:true}
+      e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
 
 
 commonlink:

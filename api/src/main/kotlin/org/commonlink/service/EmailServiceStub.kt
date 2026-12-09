@@ -138,6 +138,14 @@ class EmailServiceStub : EmailService {
         )
     }
 
+    /** Logs the monthly invoice e-mail instead of sending it: its number, version and size only, no address, no IBAN. */
+    override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
+        logger.info(
+            "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",
+            email.invoiceNumber, email.channel, email.settlement, email.pdfBytes?.size ?: 0,
+        )
+    }
+
     /** Logs the copy of a signed direct debit mandate instead of sending it: counts only, no address. */
     override fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail) {
         logger.info(

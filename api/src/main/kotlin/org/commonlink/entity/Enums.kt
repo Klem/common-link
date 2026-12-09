@@ -805,10 +805,93 @@ enum class QontoMandateResponseKind {
 }
 
 /**
- * Status of a CommonLink monthly invoice ([BillingInvoice], billing sprint F3). CHECK constraint in V114, identical to
- * these entries. Later sub-sprints (issue at Qonto, debits, rejections) add their values by replacing that CHECK.
+ * Status of a CommonLink monthly invoice ([BillingInvoice], billing sprints F3 and F4). CHECK constraint
+ * `chk_billing_invoices_status` (V117), identical to these entries. Later sub-sprints (debits, rejections) add their
+ * values by replacing that CHECK.
  */
 enum class BillingInvoiceStatus {
-    /** Calculated by the pass of the 1st, not yet issued at Qonto. Shown nowhere. */
+    /**
+     * Calculated by the pass of the 1st, not yet issued at Qonto; may wait for a condition ([BillingInvoice.issueProblem]).
+     * Shown nowhere.
+     */
     CALCULATED,
+
+    /**
+     * Written before the creation call at Qonto (F4, C3): the invoice may exist at Qonto. Never created again before a
+     * search at Qonto by client and billed month, once the lease ([BillingInvoice.claimedAt]) has expired.
+     */
+    ISSUING,
+
+    /** Created at Qonto with totals equal to ours: numbered, not sent yet (its PDF and our e-mail are pending). */
+    ISSUED,
+
+    /** Our e-mail left (the prior notification of the debit), after the e-invoicing sending when there was one. */
+    SENT,
+
+    /**
+     * Created at Qonto but not usable (totals different from ours), or several Qonto invoices match after an uncertain
+     * outcome: never sent nor debited; a human cancels it at Qonto. The reason is in [BillingInvoice.issueProblem].
+     */
+    BLOCKED,
+}
+
+/**
+ * Why a monthly invoice waits (`CALCULATED` or `ISSUED`) or is `BLOCKED` (billing sprint F4, column `issue_problem`,
+ * CHECK `chk_billing_invoices_issue_problem` in V117, identical to these entries). A waiting invoice is retried at each
+ * pass; a technical alert is raised only when the reason changes.
+ */
+enum class BillingInvoiceIssueProblem {
+    /** The invoice has no line, or its lines do not sum to its amounts (an invoice calculated before V116). */
+    LINES_MISMATCH,
+
+    /** A late line cites an invoice that has no Qonto number yet (or is blocked): never an empty « n° ». */
+    REFERENCED_INVOICE_NOT_ISSUED,
+
+    /** The association has no contact e-mail (decision 11): the invoice is neither numbered nor sent. */
+    NO_CONTACT_EMAIL,
+
+    /** The association is not a Qonto client yet (no signature request of its direct debit mandate). */
+    NO_QONTO_CLIENT,
+
+    /** The association's profile lacks what Qonto needs to invoice it (address, name). */
+    INCOMPLETE_PROFILE,
+
+    /** Qonto refused the update of the association's client. */
+    QONTO_CLIENT_REFUSED,
+
+    /** Qonto refused the invoice creation (nothing was created). */
+    QONTO_INVOICE_REFUSED,
+
+    /** Qonto did not answer while the association's client was completed. */
+    QONTO_UNAVAILABLE,
+
+    /** Our invoice e-mail could not be sent; retried at the next pass. */
+    EMAIL_FAILED,
+
+    /** `BLOCKED`: Qonto's total or VAT differs from ours. */
+    TOTAL_MISMATCH,
+
+    /** `BLOCKED`: after an uncertain creation, several Qonto invoices match the client and the billed month. */
+    AMBIGUOUS_QONTO_MATCH,
+}
+
+/** How an invoice was sent (billing sprint F4, column `sent_channel`, CHECK in V117, identical to these entries). */
+enum class BillingInvoiceSendChannel {
+    /** Accepted by Qonto for the e-invoicing network (`send_by_einvoice`); our e-mail carries no PDF. */
+    E_INVOICE,
+
+    /** As a PDF attached to our e-mail. */
+    EMAIL,
+}
+
+/**
+ * What our invoice e-mail announced (billing sprint F4, column `announced_settlement`, CHECK in V117, identical to these
+ * entries); F5 debits only the invoices announced as [DIRECT_DEBIT].
+ */
+enum class BillingInvoiceSettlement {
+    /** A debit on the due date, under the association's approved direct debit mandate (amount, date, RUM, ICS). */
+    DIRECT_DEBIT,
+
+    /** No direct debit mandate in force when the e-mail left: to be paid by transfer by the due date. */
+    TRANSFER,
 }

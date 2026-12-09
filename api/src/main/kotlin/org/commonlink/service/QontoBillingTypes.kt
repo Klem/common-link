@@ -135,7 +135,7 @@ class QontoBankAccount(
 }
 
 /**
- * The single line of an invoice (`items[0]`), validated against Qonto's documented limits.
+ * One line of an invoice (one entry of `items`), validated against Qonto's documented limits.
  *
  * @param title At most 40 characters.
  * @param description At most 300 characters (Qonto's text says 300, its schema 1800: the stricter one is kept).
@@ -164,8 +164,8 @@ data class QontoInvoiceItem(
 
 /**
  * What CommonLink sends to create a client invoice (`POST /v2/client_invoices`): status `unpaid`, currency `EUR`, paid
- * by transfer to [iban]. Never a `number` (Qonto numbers it), never `payment_methods.direct_debit` (decision 25),
- * never followed by `/send` (decision 10).
+ * by transfer to [iban], nature "services" (`settings.transaction_type`, a constant of [QontoClient]). Never a `number`
+ * (Qonto numbers it), never `payment_methods.direct_debit` (decision 25), never followed by `/send` (decision 10).
  *
  * @param clientId Qonto id of the client (the association).
  * @param issueDate Issue date printed on the invoice.
@@ -174,10 +174,11 @@ data class QontoInvoiceItem(
  * @param performanceEnd Last day of the billed period (`performance_end_date`), not before [performanceStart].
  * @param iban IBAN of CommonLink's receiving account (`payment_methods.iban`), read from Qonto
  *   ([QontoGateway.findSettlementAccount]). Never logged.
- * @param item The single line of the invoice.
- * @param header Free text above the lines (prior notification of the debit, F4); not sent when null.
- * @param footer Free text at the bottom (prior notification, F4); not sent when null.
- * @param termsAndConditions Terms printed on the invoice, at most 525 characters; not sent when null.
+ * @param items The lines of the invoice, in the order printed (billing sprint F4: one per line of our invoice, oldest
+ *   source month first); at least one.
+ * @param header Free text above the lines; not sent when null (F4 sends none, C9).
+ * @param footer Free text at the bottom; not sent when null (F4 sends none, C9).
+ * @param termsAndConditions Terms printed on the invoice, at most 525 characters; not sent when null (F4 sends none).
  */
 class QontoInvoiceDraft(
     val clientId: String,
@@ -186,7 +187,7 @@ class QontoInvoiceDraft(
     val performanceStart: LocalDate,
     val performanceEnd: LocalDate,
     val iban: String,
-    val item: QontoInvoiceItem,
+    val items: List<QontoInvoiceItem>,
     val header: String? = null,
     val footer: String? = null,
     val termsAndConditions: String? = null,
@@ -194,6 +195,7 @@ class QontoInvoiceDraft(
     init {
         require(clientId.isNotBlank()) { "client id is required" }
         require(iban.isNotBlank()) { "receiving IBAN is required" }
+        require(items.isNotEmpty()) { "an invoice needs at least one item" }
         require(!performanceEnd.isBefore(performanceStart)) { "performance end must not be before its start" }
         require(termsAndConditions == null || termsAndConditions.length <= 525) {
             "terms and conditions must be at most 525 characters"
