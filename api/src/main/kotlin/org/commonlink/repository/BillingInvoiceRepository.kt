@@ -11,10 +11,14 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-/** A donation the monthly invoice may take: its id and amount, nothing copied. */
+/**
+ * A donation the monthly invoice may take: its id, its amount and its `confirmedAt` (whose Paris month is the source
+ * month of its invoice line, F3 bis), nothing copied.
+ */
 interface BillableDonationRow {
     fun getId(): UUID
     fun getAmount(): BigDecimal
+    fun getConfirmedAt(): Instant
 }
 
 /** Donations collected, not billed, older than the billing floor, of one association. */
@@ -39,7 +43,10 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
 
-    /** The invoice of [associationId] for [periodMonth], if any. */
+    /**
+     * The invoice of [associationId] for [periodMonth], if any; also the invoice a late line cites (F3 bis). Served by
+     * `uq_billing_invoices_association_period`.
+     */
     fun findByAssociationIdAndPeriodMonth(associationId: UUID, periodMonth: YearMonth): BillingInvoice?
 
     /**
@@ -67,7 +74,7 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
 
     /** Eligible donations of [associationId] in `[from, to)`, oldest first: what its next invoice takes. */
     @Query("""
-        SELECT d.id AS id, d.amount AS amount
+        SELECT d.id AS id, d.amount AS amount, d.confirmedAt AS confirmedAt
         FROM Donation d
         JOIN d.campaign c
         WHERE c.association.id = :associationId

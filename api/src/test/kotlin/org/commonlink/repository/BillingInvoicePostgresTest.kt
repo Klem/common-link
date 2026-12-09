@@ -9,6 +9,7 @@ import org.commonlink.entity.DonorProfile
 import org.commonlink.service.BillingCalculator
 import org.commonlink.service.MonthlyInvoiceOutcome
 import org.commonlink.service.MonthlyInvoiceService
+import org.commonlink.service.MonthlyInvoiceWriteResult
 import org.commonlink.service.MonthlyInvoiceWriter
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -35,11 +36,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * V114 on a real PostgreSQL (real Flyway from V1, `ddl-auto: validate`): the CHECK constraints, the unique
+ * V114 and V116 on a real PostgreSQL (real Flyway from V1, `ddl-auto: validate`): the CHECK constraints, the unique
  * `(association, month)` and Qonto invoice id, the key on the billed donation, the native `ON CONFLICT` inserts of the
- * invoice and of the month run, the whole [MonthlyInvoiceWriter] path (invoice + links), two threads on the same
- * association, the pass of [MonthlyInvoiceService] with its estimate on the same data, and a late donation going to
- * the next invoice.
+ * invoice and of the month run, the constraints and composite keys of the invoice lines, the whole
+ * [MonthlyInvoiceWriter] path (invoice + lines + links, invoice = SQL sums of its lines), the invoice a late line cites,
+ * two threads on the same association, the pass of [MonthlyInvoiceService] with its estimate on the same data, and a
+ * late donation going to a line of its own on the next invoice.
  *
  * The container is shared by every [RealPostgresTest] subclass and the pass scans every association: the billed months
  * are in 2001, before any donation another class writes, and every row written here is deleted after each test.
@@ -53,6 +55,7 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
     @Autowired private lateinit var donationRepository: DonationRepository
     @Autowired private lateinit var invoiceRepository: BillingInvoiceRepository
     @Autowired private lateinit var linkRepository: BillingInvoiceDonationRepository
+    @Autowired private lateinit var lineRepository: BillingInvoiceLineRepository
     @Autowired private lateinit var runRepository: BillingRunRepository
     @Autowired private lateinit var writer: MonthlyInvoiceWriter
     @Autowired private lateinit var service: MonthlyInvoiceService
@@ -67,6 +70,7 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
     fun cleanUp() {
         service.clock = Clock.systemUTC()
         jdbc.update("DELETE FROM billing_invoice_donations")
+        jdbc.update("DELETE FROM billing_invoice_lines")
         jdbc.update("DELETE FROM billing_invoices")
         jdbc.update("DELETE FROM billing_runs")
         jdbc.update(
@@ -125,6 +129,57 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
             BigDecimal(vat), BigDecimal(total), status, qontoInvoiceId, Timestamp.from(now), Timestamp.from(now),
         )
         return id
+    }
+
+    /** Inserts an invoice line through plain JDBC, so that each V116 constraint can be tried on its own. */
+    private fun rawLine(
+        invoiceId: UUID,
+        periodMonth: LocalDate = LocalDate.of(2001, 3, 1),
+        sourceMonth: LocalDate = periodMonth,
+        base: String = "10.00",
+        feeRate: String = "0.0800",
+        net: String = "0.80",
+        vat: String = "0.16",
+        total: String = "0.96",
+        referencedInvoiceId: UUID? = null,
+    ): UUID {
+        val id = UUID.randomUUID()
+        jdbc.update(
+            """
+            INSERT INTO billing_invoice_lines (id, invoice_id, period_month, source_month, base_amount, fee_rate,
+                                               net_amount, vat_rate, vat_amount, total_amount, referenced_invoice_id,
+                                               created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0.2000, ?, ?, ?, ?)
+            """,
+            id, invoiceId, Date.valueOf(periodMonth), Date.valueOf(sourceMonth), BigDecimal(base), BigDecimal(feeRate),
+            BigDecimal(net), BigDecimal(vat), BigDecimal(total), referencedInvoiceId, Timestamp.from(now),
+        )
+        return id
+    }
+
+    /**
+     * Asserts, in SQL, that the invoice's base, net, VAT and total columns equal the sums of its lines, and that it has
+     * [lineCount] lines.
+     */
+    private fun assertInvoiceIsTheSumOfItsLines(invoiceId: UUID, lineCount: Int) {
+        val matching = jdbc.queryForObject(
+            """
+            SELECT COUNT(*)
+            FROM billing_invoices i
+            JOIN (SELECT invoice_id, COUNT(*) AS n, SUM(base_amount) AS base, SUM(net_amount) AS net,
+                         SUM(vat_amount) AS vat, SUM(total_amount) AS total
+                  FROM billing_invoice_lines
+                  GROUP BY invoice_id) l ON l.invoice_id = i.id
+            WHERE i.id = ?
+              AND l.n = ?
+              AND i.base_amount = l.base
+              AND i.net_amount = l.net
+              AND i.vat_amount = l.vat
+              AND i.total_amount = l.total
+            """,
+            Long::class.java, invoiceId, lineCount,
+        )
+        assertEquals(1L, matching, "invoice $invoiceId is not the sum of its $lineCount lines")
     }
 
     private fun insertIfAbsent(associationId: UUID, month: YearMonth): Int = transactionTemplate.execute {
@@ -250,7 +305,7 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `writer - invoice written with its links, base = sum of the links, a replay writes nothing`() {
+    fun `writer - invoice written with its lines and links, base = sum of the links, a replay writes nothing`() {
         val association = association()
         val donor = donor()
         val campaign = campaignOf(association)
@@ -259,7 +314,11 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         val d3 = donation(donor, campaign, "10.05", Instant.parse("2001-02-20T12:00:00Z"))
         donation(donor, campaign, "99.00", Instant.parse("2001-03-31T22:00:00Z"))
 
-        assertEquals(MonthlyInvoiceOutcome.CREATED, writer.writeFor(association.id!!, march, now))
+        // d3 is a February donation and February has no invoice: a late line that cites nothing.
+        assertEquals(
+            MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.CREATED, lateLines = 1, unreferencedLateLines = 1),
+            writer.writeFor(association.id!!, march, now),
+        )
 
         val invoice = invoiceRepository.findByAssociationIdAndPeriodMonth(association.id!!, march)!!
         assertEquals(BigDecimal("30.15"), invoice.baseAmount)
@@ -280,10 +339,131 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         )
         assertEquals(invoice.baseAmount, linkedSum)
 
-        assertEquals(MonthlyInvoiceOutcome.NOTHING_TO_BILL, writer.writeFor(association.id!!, march, now))
+        // February line 10,05 → 0,80 / 0,16 / 0,96; March line 20,10 → 1,61 / 0,32 / 1,93.
+        val lines = lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id)
+        assertEquals(listOf(YearMonth.of(2001, 2), march), lines.map { it.sourceMonth })
+        assertEquals(listOf(true, false), lines.map { it.isLate() })
+        assertEquals(listOf(null, null), lines.map { it.referencedInvoiceId })
+        assertEquals(listOf(BigDecimal("0.96"), BigDecimal("1.93")), lines.map { it.totalAmount })
+        assertInvoiceIsTheSumOfItsLines(invoice.id, 2)
+
+        assertEquals(MonthlyInvoiceOutcome.NOTHING_TO_BILL, writer.writeFor(association.id!!, march, now).outcome)
         donation(donor, campaign, "5.00", Instant.parse("2001-03-15T10:00:00Z"))
-        assertEquals(MonthlyInvoiceOutcome.ALREADY_INVOICED, writer.writeFor(association.id!!, march, now))
+        assertEquals(MonthlyInvoiceOutcome.ALREADY_INVOICED, writer.writeFor(association.id!!, march, now).outcome)
         assertEquals(1, invoiceRepository.findByAssociationIdOrderByPeriodMonthDesc(association.id!!).size)
+        assertEquals(2, lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id).size)
+    }
+
+    @Test
+    fun `writer - a late donation of February goes to a line of its own citing the February invoice, every column round-trips`() {
+        val association = association()
+        val donor = donor()
+        val campaign = campaignOf(association)
+        donation(donor, campaign, "10.00", Instant.parse("2001-02-10T10:00:00Z"))
+        assertEquals(MonthlyInvoiceOutcome.CREATED, writer.writeFor(association.id!!, YearMonth.of(2001, 2), now).outcome)
+        val february = invoiceRepository.findByAssociationIdAndPeriodMonth(association.id!!, YearMonth.of(2001, 2))!!
+        // 28 February 23:50 Paris, confirmed after February was invoiced; then a March donation of the same amount.
+        val late = donation(donor, campaign, "1.07", Instant.parse("2001-02-28T22:50:00Z"))
+        val onTime = donation(donor, campaign, "1.07", Instant.parse("2001-03-12T10:00:00Z"))
+        val createdAt = Instant.parse("2001-04-01T00:30:00.123456Z")
+
+        assertEquals(
+            MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.CREATED, lateLines = 1, unreferencedLateLines = 0),
+            writer.writeFor(association.id!!, march, createdAt),
+        )
+
+        val invoice = invoiceRepository.findByAssociationIdAndPeriodMonth(association.id!!, march)!!
+        // Two lines of 1,07 rounded each: 0,18 / 0,04 / 0,22 (a single line of 2,14 would give 0,20).
+        assertEquals(BigDecimal("2.14"), invoice.baseAmount)
+        assertEquals(BigDecimal("0.18"), invoice.netAmount)
+        assertEquals(BigDecimal("0.04"), invoice.vatAmount)
+        assertEquals(BigDecimal("0.22"), invoice.totalAmount)
+        assertInvoiceIsTheSumOfItsLines(invoice.id, 2)
+        assertEquals(setOf(late.id, onTime.id), linkRepository.findByInvoiceId(invoice.id).map { it.donationId }.toSet())
+
+        val (lateLine, monthLine) = lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id)
+        assertEquals(invoice.id, lateLine.invoiceId)
+        assertEquals(march, lateLine.periodMonth)
+        assertEquals(YearMonth.of(2001, 2), lateLine.sourceMonth)
+        assertEquals(BigDecimal("1.07"), lateLine.baseAmount)
+        assertEquals(BigDecimal("0.0800"), lateLine.feeRate)
+        assertEquals(BigDecimal("0.09"), lateLine.netAmount)
+        assertEquals(BigDecimal("0.2000"), lateLine.vatRate)
+        assertEquals(BigDecimal("0.02"), lateLine.vatAmount)
+        assertEquals(BigDecimal("0.11"), lateLine.totalAmount)
+        assertEquals(february.id, lateLine.referencedInvoiceId)
+        assertEquals(createdAt, lateLine.createdAt)
+        assertEquals(march, monthLine.sourceMonth)
+        assertNull(monthLine.referencedInvoiceId)
+        assertEquals(createdAt, monthLine.createdAt)
+        // The February invoice is untouched and has its own single month line.
+        assertEquals(listOf(YearMonth.of(2001, 2)), lineRepository.findByInvoiceIdOrderBySourceMonthAsc(february.id).map { it.sourceMonth })
+    }
+
+    @Test
+    fun `writer - a late donation alone, its month without invoice - one single line, late, citing nothing`() {
+        val association = association()
+        // 28 February 23:58 Paris, the association's only donation: February was never invoiced for it.
+        val late = donation(donor(), campaignOf(association), "12.00", Instant.parse("2001-02-28T22:58:00Z"))
+
+        assertEquals(
+            MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.CREATED, lateLines = 1, unreferencedLateLines = 1),
+            writer.writeFor(association.id!!, march, now),
+        )
+
+        val invoice = invoiceRepository.findByAssociationIdAndPeriodMonth(association.id!!, march)!!
+        val line = lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id).single()
+        assertEquals(YearMonth.of(2001, 2), line.sourceMonth)
+        assertTrue(line.isLate())
+        assertNull(line.referencedInvoiceId)
+        assertInvoiceIsTheSumOfItsLines(invoice.id, 1)
+        assertEquals(listOf(late.id), linkRepository.findByInvoiceId(invoice.id).map { it.donationId })
+    }
+
+    @Test
+    fun `invoice line CHECK constraints - day other than the 1st, zero base, rate of 1, wrong total, future month, month line citing`() {
+        val associationId = association().id!!
+        val invoiceId = rawInsert(associationId)
+
+        assertThrows(DataIntegrityViolationException::class.java) {
+            rawLine(invoiceId, sourceMonth = LocalDate.of(2001, 2, 2))
+        }
+        assertThrows(DataIntegrityViolationException::class.java) { rawLine(invoiceId, base = "0.00") }
+        assertThrows(DataIntegrityViolationException::class.java) { rawLine(invoiceId, feeRate = "1.0000") }
+        assertThrows(DataIntegrityViolationException::class.java) { rawLine(invoiceId, total = "0.97") }
+        assertThrows(DataIntegrityViolationException::class.java) {
+            rawLine(invoiceId, sourceMonth = LocalDate.of(2001, 4, 1))
+        }
+        // The month line citing an invoice of its own month (the key itself would accept it): only the CHECK refuses it.
+        assertThrows(DataIntegrityViolationException::class.java) { rawLine(invoiceId, referencedInvoiceId = invoiceId) }
+        rawLine(invoiceId)
+        assertEquals(1, lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoiceId).size)
+    }
+
+    @Test
+    fun `invoice line keys - one line per source month, period of the invoice, cited invoice of the source month and existing`() {
+        val associationId = association().id!!
+        val marchInvoice = rawInsert(associationId)
+        val februaryInvoice = rawInsert(associationId, periodMonth = LocalDate.of(2001, 2, 1))
+        rawLine(marchInvoice)
+
+        assertThrows(DataIntegrityViolationException::class.java) { rawLine(marchInvoice) }
+        assertThrows(DataIntegrityViolationException::class.java) {
+            rawLine(marchInvoice, periodMonth = LocalDate.of(2001, 4, 1), sourceMonth = LocalDate.of(2001, 2, 1))
+        }
+        assertThrows(DataIntegrityViolationException::class.java) {
+            rawLine(marchInvoice, sourceMonth = LocalDate.of(2001, 1, 1), referencedInvoiceId = februaryInvoice)
+        }
+        assertThrows(DataIntegrityViolationException::class.java) {
+            rawLine(marchInvoice, sourceMonth = LocalDate.of(2001, 2, 1), referencedInvoiceId = UUID.randomUUID())
+        }
+        rawLine(marchInvoice, sourceMonth = LocalDate.of(2001, 2, 1), referencedInvoiceId = februaryInvoice)
+        rawLine(marchInvoice, sourceMonth = LocalDate.of(2001, 1, 1))
+
+        assertEquals(
+            listOf(YearMonth.of(2001, 1), YearMonth.of(2001, 2), march),
+            lineRepository.findByInvoiceIdOrderBySourceMonthAsc(marchInvoice).map { it.sourceMonth },
+        )
     }
 
     @Test
@@ -300,6 +480,7 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         assertEquals(1, invoices.size)
         assertEquals(BigDecimal("146.00"), invoices.single().baseAmount)
         assertEquals(donations.map { it.id }.toSet(), linkRepository.findByInvoiceId(invoices.single().id).map { it.donationId }.toSet())
+        assertInvoiceIsTheSumOfItsLines(invoices.single().id, 1)
     }
 
     @Test
@@ -325,7 +506,7 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
             val futures = associationIds.map { id ->
                 pool.submit<MonthlyInvoiceOutcome> {
                     barrier.await(10, TimeUnit.SECONDS)
-                    writer.writeFor(id, march, now)
+                    writer.writeFor(id, march, now).outcome
                 }
             }
             return futures.map { it.get(30, TimeUnit.SECONDS) }
@@ -360,16 +541,29 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         assertNotNull(runRepository.findById(march.atDay(1)).get().completedAt)
         assertNull(service.run())
 
-        // Collected on 31 March at 23:50 Paris, confirmed after March was closed: it goes to the April invoice.
-        val late = donation(donor, campaign, "20.00", Instant.parse("2001-03-31T21:50:00Z"))
-        donation(donor, campaign, "30.00", Instant.parse("2001-04-10T09:00:00Z"))
+        // Collected on 31 March at 23:50 Paris, confirmed after March was closed: it goes to the April invoice, on a line
+        // of its own that cites the March invoice. Two lines of 1,07: 0,22, where a single line of 2,14 would give 0,20.
+        val late = donation(donor, campaign, "1.07", Instant.parse("2001-03-31T21:50:00Z"))
+        donation(donor, campaign, "1.07", Instant.parse("2001-04-10T09:00:00Z"))
         val aprilEstimate = service.estimate(association.id!!, Instant.parse("2001-04-20T09:00:00Z"))!!
         service.clock = Clock.fixed(Instant.parse("2001-05-01T00:00:00Z"), ZoneOffset.UTC)
-        assertEquals(1, service.run()!!.created)
+        val aprilReport = service.run()!!
+        assertEquals(1, aprilReport.created)
+        assertEquals(1, aprilReport.lateLines)
+        assertEquals(0, aprilReport.unreferencedLateLines)
 
         val april = invoiceRepository.findByAssociationIdAndPeriodMonth(association.id!!, march.plusMonths(1))!!
-        assertEquals(BigDecimal("50.00"), april.baseAmount)
+        assertEquals(BigDecimal("2.14"), april.baseAmount)
+        assertEquals(BigDecimal("0.22"), april.totalAmount)
+        assertEquals(aprilEstimate.base, april.baseAmount)
+        assertEquals(aprilEstimate.net, april.netAmount)
+        assertEquals(aprilEstimate.vat, april.vatAmount)
         assertEquals(aprilEstimate.total, april.totalAmount)
+        assertEquals(2, aprilEstimate.donationCount)
         assertTrue(late.id in linkRepository.findByInvoiceId(april.id).map { it.donationId })
+        assertInvoiceIsTheSumOfItsLines(april.id, 2)
+        val aprilLines = lineRepository.findByInvoiceIdOrderBySourceMonthAsc(april.id)
+        assertEquals(listOf(march, march.plusMonths(1)), aprilLines.map { it.sourceMonth })
+        assertEquals(listOf(invoice.id, null), aprilLines.map { it.referencedInvoiceId })
     }
 }

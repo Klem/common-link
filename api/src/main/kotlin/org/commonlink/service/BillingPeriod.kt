@@ -1,6 +1,8 @@
 package org.commonlink.service
 
+import org.commonlink.repository.BillableDonationRow
 import org.commonlink.service.accounting.AccountingOperationService
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.time.YearMonth
@@ -34,4 +36,12 @@ object BillingPeriod {
      * (decision Q2).
      */
     fun floorOf(month: YearMonth): Instant = startOf(month.minusMonths(1))
+
+    /**
+     * The donation amounts of [rows] grouped by source month, the Paris month of their `confirmedAt` ([monthOf]), oldest
+     * month first: the input of [BillingCalculator.computeInvoice]. The single grouping of the pass of the 1st and of the
+     * current-month estimate (billing sprint F3 bis), so that both make the same lines.
+     */
+    fun bySourceMonth(rows: Collection<BillableDonationRow>): Map<YearMonth, List<BigDecimal>> =
+        rows.groupBy({ monthOf(it.getConfirmedAt()) }, { it.getAmount() }).toSortedMap()
 }

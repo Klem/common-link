@@ -14,12 +14,13 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * What the current month would be billed if it ended now (block « Ce mois-ci », billing sprint F3, objective 4).
- * Calculated on read, never stored, by the same [BillingCalculator] as the pass of the 1st.
+ * What the current month would be billed if it ended now (block « Ce mois-ci », billing sprint F3, objective 4): the
+ * totals of the invoice the next pass would write, lines included (F3 bis). Calculated on read, never stored, by the
+ * same [BillingPeriod.bySourceMonth] and [BillingCalculator.computeInvoice] as the pass of the 1st.
  *
  * @property base          Sum of the donations the next pass would take.
- * @property net           Amount excluding VAT.
- * @property vat           VAT.
+ * @property net           Amount excluding VAT, sum of the lines'.
+ * @property vat           VAT, sum of the lines'.
  * @property total         Amount including VAT.
  * @property donationCount Number of donations taken.
  */
@@ -39,6 +40,8 @@ data class BillingEstimate(
  * @property skipped             Associations already invoiced for [month] or with nothing left to bill.
  * @property failed              Associations whose invoice failed (the month stays open, retried at the next sweep).
  * @property belowFloorDonations Collected, unbilled donations older than the floor (alerted, never billed automatically).
+ * @property lateLines           Late lines written on the invoices created by this pass (F3 bis).
+ * @property unreferencedLateLines Among [lateLines], those whose month had no invoice to cite.
  */
 data class MonthlyInvoiceRunReport(
     val month: YearMonth,
@@ -46,6 +49,8 @@ data class MonthlyInvoiceRunReport(
     val skipped: Int,
     val failed: Int,
     val belowFloorDonations: Long,
+    val lateLines: Int,
+    val unreferencedLateLines: Int,
 )
 
 /**
@@ -58,7 +63,8 @@ data class MonthlyInvoiceRunReport(
  *   invoice for M is invoiced in a transaction of its own ([MonthlyInvoiceWriter]); a failure is logged, alerted, and
  *   leaves M open for the next pass while the other associations go on;
  * - unbilled donations older than the floor (start of M − 1) are reported, never billed (decision Q2);
- * - M is closed once no association failed: a donation of M found later goes to the association's next invoice.
+ * - M is closed once no association failed: a donation of M found later goes to the association's next invoice, on a
+ *   late line of its own (F3 bis).
  *
  * Replaying the pass creates nothing (unique `(association, month)` and key on the donation); two instances may run it
  * at once, the database decides. A start on the 2nd catches up the 1st; after an outage of more than a month, M − 1 is
@@ -109,9 +115,15 @@ class MonthlyInvoiceService(
         var created = 0
         var skipped = 0
         var failed = 0
+        var lateLines = 0
+        var unreferencedLateLines = 0
         associations.forEach { associationId ->
             runCatching { writer.writeFor(associationId, month, startedAt) }
-                .onSuccess { if (it == MonthlyInvoiceOutcome.CREATED) created++ else skipped++ }
+                .onSuccess {
+                    if (it.outcome == MonthlyInvoiceOutcome.CREATED) created++ else skipped++
+                    lateLines += it.lateLines
+                    unreferencedLateLines += it.unreferencedLateLines
+                }
                 .onFailure {
                     failed++
                     log.warn("Monthly invoice of association {} for {} failed: {}", associationId, month, it.javaClass.simpleName)
@@ -126,16 +138,20 @@ class MonthlyInvoiceService(
         val belowFloor = reportBelowFloor(month, floor)
         if (failed == 0) runRepository.markCompleted(key, now())
         log.info(
-            "Monthly invoices for {}: {} created, {} skipped, {} failed, {} unbilled donations below the floor{}",
-            month, created, skipped, failed, belowFloor, if (failed == 0) "" else " (month left open)",
+            "Monthly invoices for {}: {} created ({} late lines, {} without an invoice to cite), {} skipped, {} failed, " +
+                "{} unbilled donations below the floor{}",
+            month, created, lateLines, unreferencedLateLines, skipped, failed, belowFloor,
+            if (failed == 0) "" else " (month left open)",
         )
-        return MonthlyInvoiceRunReport(month, created, skipped, failed, belowFloor)
+        return MonthlyInvoiceRunReport(month, created, skipped, failed, belowFloor, lateLines, unreferencedLateLines)
     }
 
     /**
      * Estimate of the current Paris month for [associationId] at [now]: the donations the next pass would take for it,
      * i.e. collected, unbilled, in the current month, plus those of the previous month when that month is already
-     * closed (late donations, plan F3.5); otherwise they still wait for the previous month's invoice.
+     * closed (late donations, plan F3.5); otherwise they still wait for the previous month's invoice. Grouped into
+     * lines and totalled exactly as the pass does ([BillingPeriod.bySourceMonth], [BillingCalculator.computeInvoice]):
+     * a late donation is rounded on its own line.
      *
      * @return the estimate, or null when no donation would be billed.
      */
@@ -145,8 +161,8 @@ class MonthlyInvoiceService(
         val from = if (previousClosed) BillingPeriod.floorOf(current) else BillingPeriod.startOf(current)
         val donations = invoiceRepository.findBillableDonations(associationId, from, BillingPeriod.endOf(current))
         if (donations.isEmpty()) return null
-        val amounts = BillingCalculator.compute(donations.map { it.getAmount() })
-        return BillingEstimate(amounts.base, amounts.net, amounts.vat, amounts.total, donations.size)
+        val totals = BillingCalculator.computeInvoice(BillingPeriod.bySourceMonth(donations)).totals
+        return BillingEstimate(totals.base, totals.net, totals.vat, totals.total, donations.size)
     }
 
     /**

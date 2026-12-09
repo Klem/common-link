@@ -5,6 +5,7 @@ import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AssociationStatus
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceDonation
+import org.commonlink.entity.BillingInvoiceLine
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.BillingRun
 import org.commonlink.entity.Campaign
@@ -13,6 +14,7 @@ import org.commonlink.entity.Donation
 import org.commonlink.entity.DonorProfile
 import org.commonlink.service.BillingPeriod
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -28,10 +30,10 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Every new read query of billing sprint F3, executed on the H2 of profile `test` (schema generated from the entities):
- * eligibility of a donation, the associations to invoice, the unbilled donations below the floor, the invoice and the
- * month-run round trips, the links of an invoice. The native `ON CONFLICT` inserts are PostgreSQL-only and proven in
- * [BillingInvoicePostgresTest].
+ * Every new read query of billing sprint F3 and F3 bis, executed on the H2 of profile `test` (schema generated from the
+ * entities): eligibility of a donation and its `confirmedAt`, the associations to invoice, the unbilled donations below
+ * the floor, the invoice, invoice-line and month-run round trips, the links and the lines of an invoice. The native
+ * inserts and the V116 constraints are proven on PostgreSQL in [BillingInvoicePostgresTest].
  *
  * Billed month: January 2027 (Paris winter time, UTC+1). Window = `[floor, end)` = from 1 December 2026 00:00 Paris
  * (`2026-11-30T23:00Z`) to 1 February 2027 00:00 Paris (`2027-01-31T23:00Z`).
@@ -45,6 +47,7 @@ class BillingInvoiceRepositoryTest(
     @Autowired private val donationRepository: DonationRepository,
     @Autowired private val invoiceRepository: BillingInvoiceRepository,
     @Autowired private val linkRepository: BillingInvoiceDonationRepository,
+    @Autowired private val lineRepository: BillingInvoiceLineRepository,
     @Autowired private val runRepository: BillingRunRepository,
     @Autowired private val entityManager: EntityManager,
 ) : AbstractRepositoryTest() {
@@ -121,6 +124,20 @@ class BillingInvoiceRepositoryTest(
         assertEquals(listOf(atFloor.id, lastSecond.id), rows.map { it.getId() })
         assertEquals(BigDecimal("10.00"), rows.first().getAmount().setScale(2))
         assertTrue(rows.none { it.getId() == beforeFloor.id })
+    }
+
+    @Test
+    fun `billable donations - confirmedAt is read, its Paris month is the source month (mid-month dates)`() {
+        donation(Instant.parse("2026-12-15T12:00:00Z"), amount = "12.00")
+        donation(Instant.parse("2027-01-15T12:00:00Z"), amount = "30.00")
+
+        val rows = invoiceRepository.findBillableDonations(association.id!!, floor, end)
+
+        assertEquals(listOf(YearMonth.of(2026, 12), YearMonth.of(2027, 1)), rows.map { BillingPeriod.monthOf(it.getConfirmedAt()) })
+        assertEquals(
+            mapOf(YearMonth.of(2026, 12) to listOf(BigDecimal("12.00")), YearMonth.of(2027, 1) to listOf(BigDecimal("30.00"))),
+            BillingPeriod.bySourceMonth(rows).mapValues { (_, amounts) -> amounts.map { it.setScale(2) } },
+        )
     }
 
     @Test
@@ -224,6 +241,63 @@ class BillingInvoiceRepositoryTest(
         entityManager.clear()
 
         assertEquals(setOf(first.id, second.id), linkRepository.findByInvoiceId(invoice.id).map { it.donationId }.toSet())
+    }
+
+    private fun line(
+        invoice: BillingInvoice,
+        sourceMonth: YearMonth,
+        referencedInvoiceId: UUID? = null,
+        base: String = "12.00",
+    ) = BillingInvoiceLine(
+        id = UUID.randomUUID(),
+        invoiceId = invoice.id,
+        periodMonth = invoice.periodMonth,
+        sourceMonth = sourceMonth,
+        baseAmount = BigDecimal(base),
+        feeRate = BigDecimal("0.0800"),
+        netAmount = BigDecimal("0.96"),
+        vatRate = BigDecimal("0.2000"),
+        vatAmount = BigDecimal("0.19"),
+        totalAmount = BigDecimal("1.15"),
+        referencedInvoiceId = referencedInvoiceId,
+        createdAt = now,
+    ).also {
+        entityManager.persist(it)
+        entityManager.flush()
+    }
+
+    @Test
+    fun `invoice line round trip - every column, reference null and set, lines read by source month`() {
+        val december = persisted(invoice(association.id!!, YearMonth.of(2026, 12)))
+        val january = persisted(invoice(association.id!!, month))
+        val monthLine = line(january, month, base = "30.00")
+        val lateLine = line(january, YearMonth.of(2026, 12), referencedInvoiceId = december.id)
+        val olderLine = line(january, YearMonth.of(2026, 11))
+        entityManager.clear()
+
+        val lines = lineRepository.findByInvoiceIdOrderBySourceMonthAsc(january.id)
+
+        assertEquals(listOf(olderLine.id, lateLine.id, monthLine.id), lines.map { it.id })
+        val late = lines[1]
+        assertEquals(january.id, late.invoiceId)
+        assertEquals(month, late.periodMonth)
+        assertEquals(YearMonth.of(2026, 12), late.sourceMonth)
+        assertEquals(0, BigDecimal("12.00").compareTo(late.baseAmount))
+        assertEquals(0, BigDecimal("0.08").compareTo(late.feeRate))
+        assertEquals(0, BigDecimal("0.96").compareTo(late.netAmount))
+        assertEquals(0, BigDecimal("0.20").compareTo(late.vatRate))
+        assertEquals(0, BigDecimal("0.19").compareTo(late.vatAmount))
+        assertEquals(0, BigDecimal("1.15").compareTo(late.totalAmount))
+        assertEquals(december.id, late.referencedInvoiceId)
+        assertNotNull(late.createdAt)
+        assertTrue(late.isLate())
+
+        val reloadedMonthLine = lines[2]
+        assertNull(reloadedMonthLine.referencedInvoiceId)
+        assertEquals(month, reloadedMonthLine.sourceMonth)
+        assertEquals(0, BigDecimal("30.00").compareTo(reloadedMonthLine.baseAmount))
+        assertFalse(reloadedMonthLine.isLate())
+        assertTrue(lineRepository.findByInvoiceIdOrderBySourceMonthAsc(december.id).isEmpty())
     }
 
     @Test

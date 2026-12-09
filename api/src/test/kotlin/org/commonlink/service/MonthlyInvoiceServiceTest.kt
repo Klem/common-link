@@ -28,7 +28,8 @@ import java.util.UUID
 /**
  * Covers [MonthlyInvoiceService] with mocked repositories and writer: the month billed and the bounds handed to the
  * queries, a closed month left alone, a failed association leaving the month open, the catch-up on the 2nd, the
- * below-floor alert, and which donations the current-month estimate takes.
+ * below-floor alert, the late lines counted in the report, and which donations the current-month estimate takes and how
+ * it rounds them (one line per source month, F3 bis).
  */
 class MonthlyInvoiceServiceTest {
 
@@ -48,11 +49,14 @@ class MonthlyInvoiceServiceTest {
         service.clock = Clock.fixed(instant, ZoneOffset.UTC)
     }
 
-    private fun row(amount: String) = object : BillableDonationRow {
-        private val id = UUID.randomUUID()
-        override fun getId() = id
-        override fun getAmount() = BigDecimal(amount)
-    }
+    /** A donation row; collected by default on 5 February 2027, mid-month in Paris. */
+    private fun row(amount: String, confirmedAt: Instant = Instant.parse("2027-02-05T10:00:00Z")) =
+        object : BillableDonationRow {
+            private val id = UUID.randomUUID()
+            override fun getId() = id
+            override fun getAmount() = BigDecimal(amount)
+            override fun getConfirmedAt() = confirmedAt
+        }
 
     private fun belowFloor(associationId: UUID, count: Long) = object : UnbilledBelowFloorRow {
         override fun getAssociationId() = associationId
@@ -89,8 +93,9 @@ class MonthlyInvoiceServiceTest {
         val from = slot<Instant>()
         val to = slot<Instant>()
         every { invoiceRepository.findAssociationsToBill(capture(month), capture(from), capture(to)) } returns listOf(a, b)
-        every { writer.writeFor(a, january, passTime) } returns MonthlyInvoiceOutcome.CREATED
-        every { writer.writeFor(b, january, passTime) } returns MonthlyInvoiceOutcome.ALREADY_INVOICED
+        every { writer.writeFor(a, january, passTime) } returns
+            MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.CREATED, lateLines = 1, unreferencedLateLines = 1)
+        every { writer.writeFor(b, january, passTime) } returns MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.ALREADY_INVOICED)
         val floor = slot<Instant>()
         every { invoiceRepository.findUnbilledBelowFloor(capture(floor)) } returns emptyList()
 
@@ -100,7 +105,12 @@ class MonthlyInvoiceServiceTest {
         assertEquals(Instant.parse("2026-11-30T23:00:00Z"), from.captured)
         assertEquals(Instant.parse("2027-01-31T23:00:00Z"), to.captured)
         assertEquals(from.captured, floor.captured)
-        assertEquals(MonthlyInvoiceRunReport(january, created = 1, skipped = 1, failed = 0, belowFloorDonations = 0), report)
+        assertEquals(
+            MonthlyInvoiceRunReport(
+                january, created = 1, skipped = 1, failed = 0, belowFloorDonations = 0, lateLines = 1, unreferencedLateLines = 1,
+            ),
+            report,
+        )
         verify(exactly = 1) { runRepository.insertIfMissing(januaryKey, passTime) }
         verify(exactly = 1) { runRepository.markCompleted(januaryKey, passTime) }
         verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
@@ -112,7 +122,7 @@ class MonthlyInvoiceServiceTest {
         val broken = UUID.randomUUID()
         every { invoiceRepository.findAssociationsToBill(any(), any(), any()) } returns listOf(broken, ok)
         every { writer.writeFor(broken, january, passTime) } throws IllegalStateException("boom")
-        every { writer.writeFor(ok, january, passTime) } returns MonthlyInvoiceOutcome.CREATED
+        every { writer.writeFor(ok, january, passTime) } returns MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.CREATED)
 
         val report = service.run()!!
 
@@ -190,6 +200,20 @@ class MonthlyInvoiceServiceTest {
         assertEquals(Instant.parse("2026-12-31T23:00:00Z"), from.captured)
         assertEquals(Instant.parse("2027-02-28T23:00:00Z"), to.captured)
         assertEquals(BillingEstimate(BigDecimal("30.15"), BigDecimal("2.41"), BigDecimal("0.48"), BigDecimal("2.89"), 3), estimate)
+    }
+
+    @Test
+    fun `estimate - a late donation of the closed previous month is rounded on its own line - 1,07 + 1,07 gives 0,22`() {
+        val associationId = UUID.randomUUID()
+        val now = Instant.parse("2027-02-10T10:00:00Z")
+        every { runRepository.findById(januaryKey) } returns Optional.of(BillingRun(januaryKey, passTime, completedAt = passTime))
+        every { invoiceRepository.findBillableDonations(associationId, any(), any()) } returns
+            listOf(row("1.07", Instant.parse("2027-01-31T22:50:00Z")), row("1.07"))
+
+        val estimate = service.estimate(associationId, now)!!
+
+        // Two lines of 1,07 (January, February): 0,09 + 0,09 excl. VAT, 0,02 + 0,02 VAT; one line of 2,14 would give 0,20.
+        assertEquals(BillingEstimate(BigDecimal("2.14"), BigDecimal("0.18"), BigDecimal("0.04"), BigDecimal("0.22"), 2), estimate)
     }
 
     @Test
