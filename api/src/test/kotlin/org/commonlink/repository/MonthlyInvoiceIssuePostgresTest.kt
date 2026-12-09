@@ -3,6 +3,7 @@ package org.commonlink.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.commonlink.config.BillingProperties
 import org.commonlink.config.QontoProperties
 import org.commonlink.config.SepaCreditorProperties
@@ -31,6 +32,7 @@ import org.commonlink.service.QontoGateway
 import org.commonlink.service.QontoInvoice
 import org.commonlink.service.QontoInvoiceDraft
 import org.commonlink.service.QontoTokenManager
+import org.commonlink.service.TechnicalAlertKind
 import org.commonlink.service.TechnicalAlertService
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -60,6 +62,8 @@ import java.util.UUID
  *   announced without mandate).
  * - A creation whose answer is lost stays `ISSUING`; once its lease ends, the search adopts the invoice Qonto made:
  *   **one** invoice at Qonto.
+ * - An e-mail that leaves on the 6th (Paris) for an invoice due on the 15th announces the 15th of the next month: the
+ *   announced date is stored (V118), the printed due date kept, the move alerted once.
  *
  * Driven invoice by invoice ([MonthlyInvoiceIssueService.issueOne], [MonthlyInvoiceDeliverer.deliver]), never the whole
  * pass: the container is shared with the other [RealPostgresTest] classes. Months in 2002, rows deleted after each test.
@@ -204,6 +208,7 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         assertEquals(LocalDate.of(2002, 4, 1), mar.issueDate)
         assertEquals(LocalDate.of(2002, 4, 15), mar.dueDate)
         assertEquals(now, mar.issueRequestedAt)
+        assertEquals(now, mar.issuedAt)
         val marchDraft = drafts.last()
         assertEquals(2, marchDraft.items.size)
         assertEquals(
@@ -220,6 +225,7 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         assertEquals(now, sent.sentAt)
         assertEquals(BillingInvoiceSendChannel.EMAIL, sent.sentChannel)
         assertEquals(BillingInvoiceSettlement.TRANSFER, sent.announcedSettlement)
+        assertEquals(LocalDate.of(2002, 4, 15), sent.announcedSettlementDate, "sent on the 1st: the due date")
         assertNull(sent.claimedAt)
         val document = documentRepository.findById(februaryInvoice.id).get()
         assertEquals("facture-${sent.qontoInvoiceNumber}.pdf", document.fileName)
@@ -228,6 +234,7 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         assertEquals(association.contactEmail, email.recipient)
         assertArrayEquals(document.pdfBytes, email.pdfBytes)
         assertEquals(FakeQontoGateway.DEMO_SETTLEMENT_IBAN, email.creditorIban)
+        assertEquals(LocalDate.of(2002, 4, 15), email.settlementDate)
         assertEquals(MonthlyInvoiceDeliveryOutcome.SKIPPED, deliverer.deliver(februaryInvoice.id, "at", account), "SENT once")
     }
 
@@ -258,5 +265,27 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         assertEquals(1, fake.invoiceCount(association.qontoClientId!!), "the search adopted it: never created twice")
         assertEquals(1, drafts.size)
         assertTrue(issued.totalAmount.compareTo(BigDecimal("9.60")) == 0)
+    }
+
+    @Test
+    fun `e-mail leaving on the 6th in Paris - the 15th of the next month announced and stored, due date kept, alerted once`() {
+        clocks(Instant.parse("2002-04-01T00:30:00Z"))
+        val association = association()
+        donation(donor(), campaignOf(association), "100.00", "2002-03-10T10:00:00Z")
+        writer.writeFor(association.id!!, march, Instant.parse("2002-04-01T00:10:00Z"))
+        val invoice = invoiceRepository.findByAssociationIdAndPeriodMonth(association.id!!, march)!!
+        assertEquals(MonthlyInvoiceIssueOutcome.ISSUED, services().first.issueOne(invoice.id, "at", account))
+
+        // 5 April 2002, 23:30 UTC = 6 April, 01:30 in Paris (summer time): 9 days before the 15th.
+        clocks(Instant.parse("2002-04-05T23:30:00Z"))
+        assertEquals(MonthlyInvoiceDeliveryOutcome.SENT_BY_EMAIL, services().second.deliver(invoice.id, "at", account))
+
+        val sent = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.SENT, sent.status)
+        assertEquals(LocalDate.of(2002, 4, 15), sent.dueDate)
+        assertEquals(LocalDate.of(2002, 5, 15), sent.announcedSettlementDate)
+        assertEquals(LocalDate.of(2002, 5, 15), emails.single().settlementDate)
+        assertEquals(LocalDate.of(2002, 4, 15), emails.single().dueDate)
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), any()) }
     }
 }

@@ -247,12 +247,17 @@ class SmtpEmailServiceTest {
     private val ourIban = "FR7616958000010000000000140"
     private val associationMaskedIban = "FR76 •••• •••• •••• •••• 4521"
 
-    private fun invoiceEmail(channel: BillingInvoiceSendChannel, settlement: BillingInvoiceSettlement) = MonthlyInvoiceEmail(
+    private fun invoiceEmail(
+        channel: BillingInvoiceSendChannel,
+        settlement: BillingInvoiceSettlement,
+        settlementDate: LocalDate = LocalDate.of(2027, 1, 15),
+    ) = MonthlyInvoiceEmail(
         recipient = "contact@asso.example",
         invoiceNumber = "F-2027-001",
         billedMonth = YearMonth.of(2026, 12),
         totalAmount = BigDecimal("1096.00"),
         dueDate = LocalDate.of(2027, 1, 15),
+        settlementDate = settlementDate,
         channel = channel,
         settlement = settlement,
         uniqueMandateReference = if (settlement == BillingInvoiceSettlement.DIRECT_DEBIT) "01M908RXWQY8Z6F7X5V9H5W0SC" else null,
@@ -261,7 +266,7 @@ class SmtpEmailServiceTest {
         creditorIcs = "FR77ZZZ8B4614",
         creditorIban = if (settlement == BillingInvoiceSettlement.TRANSFER) ourIban else null,
         creditorBic = if (settlement == BillingInvoiceSettlement.TRANSFER) "QNTOFRP1XXX" else null,
-        dashboardUrl = "https://app.example.org/fr/dashboard/association/billing",
+        dashboardUrl = "https://app.example.org/fr/dashboard/association",
         pdfFileName = if (channel == BillingInvoiceSendChannel.EMAIL) "facture-F-2027-001.pdf" else null,
         pdfBytes = if (channel == BillingInvoiceSendChannel.EMAIL) byteArrayOf(1, 2, 3) else null,
     )
@@ -305,7 +310,7 @@ class SmtpEmailServiceTest {
             "Prélèvement : le vendredi 15 janvier 2027, sur le compte $associationMaskedIban.",
             "Mandat de prélèvement : référence (RUM) 01M908RXWQY8Z6F7X5V9H5W0SC ; créancier CommonLink SAS, identifiant créancier SEPA (ICS) FR77ZZZ8B4614.",
             "Vous n'avez rien à faire : le montant sera prélevé à cette date.",
-            "Votre espace CommonLink : <a href=\"https://app.example.org/fr/dashboard/association/billing\">",
+            "Votre espace CommonLink : <a href=\"https://app.example.org/fr/dashboard/association\">",
         ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
         assertFalse(html.contains(ourIban), "our IBAN only in the transfer block")
         assertFalse(html.contains("virement"), html)
@@ -353,32 +358,57 @@ class SmtpEmailServiceTest {
     }
 
     @Test
-    fun `monthly invoice - vocabulary checked on the subject and body of each of the four versions`() {
+    fun `monthly invoice - vocabulary checked on the subject and body of each of the eight versions (date kept or moved)`() {
         BillingInvoiceSendChannel.entries.forEach { channel ->
             BillingInvoiceSettlement.entries.forEach { settlement ->
-                val message = sentInvoice(invoiceEmail(channel, settlement))
-                assertVocabulary(message.subject, "$channel/$settlement subject")
-                assertVocabulary(htmlOf(message), "$channel/$settlement body")
+                listOf(LocalDate.of(2027, 1, 15), LocalDate.of(2027, 2, 15)).forEach { date ->
+                    val message = sentInvoice(invoiceEmail(channel, settlement, date))
+                    assertVocabulary(message.subject, "$channel/$settlement/$date subject")
+                    assertVocabulary(htmlOf(message), "$channel/$settlement/$date body")
+                }
             }
         }
     }
 
     @Test
+    fun `monthly invoice - date moved - subject, blocks and one sentence give the new date, the printed due date, no penalty`() {
+        val debit = sentInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 2, 15)))
+        val debitHtml = htmlOf(debit)
+        assertEquals("Votre facture CommonLink de décembre 2026 : prélèvement de 1\u00A0096,00\u00A0€ le 15/02/2027", debit.subject)
+        val sentence = "L'échéance imprimée sur la facture est le 15/01/2027 ; pour vous laisser au moins 10 jours de préavis, " +
+            "elle est reportée au lundi 15 février 2027, sans pénalité."
+        listOf("Prélèvement : le lundi 15 février 2027, sur le compte $associationMaskedIban.", sentence)
+            .forEach { assertTrue(debitHtml.contains(it), "missing: $it\n$debitHtml") }
+        assertFalse(debitHtml.contains("vendredi 15 janvier 2027"), debitHtml)
+
+        val transferHtml = htmlOf(sentInvoice(invoiceEmail(BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.TRANSFER, LocalDate.of(2027, 2, 15))))
+        listOf("à régler par virement au plus tard le lundi 15 février 2027.", sentence)
+            .forEach { assertTrue(transferHtml.contains(it), "missing: $it\n$transferHtml") }
+
+        val kept = htmlOf(sentInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT)))
+        assertFalse(kept.contains("reportée"), "no sentence while the due date is kept\n$kept")
+        assertFalse(kept.contains("pénalité"), kept)
+    }
+
+    @Test
     fun `monthly invoice - an inconsistent e-mail is refused at construction, toString prints no address nor IBAN`() {
         val email = invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER)
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+            invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, LocalDate.of(2027, 1, 14))
+        }
 
         assertFalse(email.toString().contains("@"))
         assertFalse(email.toString().contains(ourIban))
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
             MonthlyInvoiceEmail(
-                "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15),
+                "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15),
                 BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT, "RUM", "FR76 •••• 4521",
                 "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, "https://app.example.org", null, null,
             )
         }
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
             MonthlyInvoiceEmail(
-                "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15),
+                "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15),
                 BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, null, null,
                 "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, "https://app.example.org", null, null,
             )

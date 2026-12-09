@@ -445,9 +445,12 @@ class SmtpEmailService(
      * Sends the monthly invoice e-mail (billing sprint F4, plan F4.5; texts to be validated by Julian, C19), HTML with
      * [SIGNATURE_HTML]: multipart with the PDF attached for the [BillingInvoiceSendChannel.EMAIL] version, plain for the
      * [BillingInvoiceSendChannel.E_INVOICE] version (the invoice went by the e-invoicing network: « vous est envoyée »,
-     * never « a été transmise », since Qonto only accepted it). The settlement block announces the direct debit (date,
-     * masked account, RUM, ICS) or the transfer (our IBAN and BIC, the invoice number as reference); our IBAN appears in
-     * the transfer block only. Every value is HTML-escaped. No sentence about the reminder 5 days before (F5 adds it).
+     * never « a été transmise », since Qonto only accepted it). The settlement block announces the direct debit (the
+     * announced date, masked account, RUM, ICS) or the transfer (our IBAN and BIC, the invoice number as reference, the
+     * announced date as deadline); our IBAN appears in the transfer block only. When the announced date is not the
+     * printed due date (the e-mail left too late for it, or after it), one sentence says the due date is moved to it to
+     * leave the 10 days of notice, without penalty. Every value is HTML-escaped. No sentence about the reminder 5 days
+     * before (F5 adds it).
      */
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
@@ -463,7 +466,7 @@ class SmtpEmailService(
             "<p>$heading vous est envoyée par le réseau de la facture électronique, sur votre plateforme de facturation.</p>"
         }
         val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
-        val due = MonthlyInvoiceTexts.longDate(email.dueDate)
+        val due = MonthlyInvoiceTexts.longDate(email.settlementDate)
         val settlement = when (email.settlement) {
             BillingInvoiceSettlement.DIRECT_DEBIT -> """
                 <ul>
@@ -480,10 +483,16 @@ class SmtpEmailService(
                 </ul>
             """.trimIndent()
         }
+        val moved = if (email.settlementMoved) {
+            "<p>L'échéance imprimée sur la facture est le ${MonthlyInvoiceTexts.date(email.dueDate)} ; pour vous laisser " +
+                "au moins ${BillingPeriod.MIN_NOTICE_DAYS} jours de préavis, elle est reportée au $due, sans pénalité.</p>"
+        } else {
+            null
+        }
         val link = escapeHtml(email.dashboardUrl)
         setSignedHtml(
             helper,
-            listOf("<p>Bonjour,</p>", intro, settlement, "<p>Votre espace CommonLink : <a href=\"$link\">$link</a></p>").joinToString("\n"),
+            listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved, "<p>Votre espace CommonLink : <a href=\"$link\">$link</a></p>").joinToString("\n"),
         )
         if (withPdf) helper.addAttachment(email.pdfFileName!!, ByteArrayDataSource(email.pdfBytes!!, "application/pdf"))
         mailSender.send(message)

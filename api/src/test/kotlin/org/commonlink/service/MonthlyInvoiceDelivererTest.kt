@@ -26,11 +26,14 @@ import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.repository.TestFixtures
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -42,7 +45,9 @@ import java.util.UUID
  * [MonthlyInvoiceDeliverer], step B of the issue pass (billing sprint F4, plan F4.3), every collaborator mocked: the PDF
  * awaited then stored once, the channel (e-invoicing when reachable, its refusal falling back to the PDF, the switch),
  * what the e-mail announces (direct debit with RUM, ICS and masked account, or transfer with our IBAN), the e-mail
- * failure retried at the next pass, and the columns of `SENT`.
+ * failure retried at the next pass, and the columns of `SENT`. The announced date (Klem's decision of 09/12): the due
+ * date while the e-mail leaves 10 days before it (Paris day), otherwise the next 15th, stored and alerted once; an
+ * invoice still waiting for its PDF or for Qonto 24 hours after its issue is recorded `QONTO_DELAYED` and alerted once.
  */
 class MonthlyInvoiceDelivererTest {
 
@@ -64,12 +69,12 @@ class MonthlyInvoiceDelivererTest {
     private lateinit var profile: AssociationProfile
     private lateinit var invoice: BillingInvoice
 
-    private fun deliverer(eInvoicing: Boolean = true) = MonthlyInvoiceDeliverer(
+    private fun deliverer(eInvoicing: Boolean = true, at: Instant = now) = MonthlyInvoiceDeliverer(
         invoiceRepository, documentRepository, profileRepository, mandateRepository, store, gateway, emailService, alerts,
         BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = true, eInvoicingEnabled = eInvoicing, invoicesPagePath = "/fr/dashboard/association")),
         SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS Antibes"),
         "https://app.example.org/",
-    ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+    ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     private fun approvedMandate() = DirectDebitMandate(
         associationId = associationId, status = DirectDebitMandateStatus.APPROVED, uniqueMandateReference = "01M908RXWQY8Z6F7X5V9H5W0SC",
@@ -86,9 +91,11 @@ class MonthlyInvoiceDelivererTest {
             baseAmount = BigDecimal("1000.00"), feeRate = BigDecimal("0.0800"), netAmount = BigDecimal("80.00"),
             vatRate = BigDecimal("0.2000"), vatAmount = BigDecimal("16.00"), totalAmount = BigDecimal("96.00"),
             status = BillingInvoiceStatus.ISSUED, qontoInvoiceId = "qi-1", qontoInvoiceNumber = "F-2027-001",
-            issueDate = LocalDate.of(2027, 1, 1), dueDate = LocalDate.of(2027, 1, 15), createdAt = now, updatedAt = now,
+            issueDate = LocalDate.of(2027, 1, 1), dueDate = LocalDate.of(2027, 1, 15), issuedAt = now, createdAt = now,
+            updatedAt = now,
         )
         every { store.claimForSending(any(), any(), any()) } returns true
+        every { store.markSent(any(), any(), any(), any(), any()) } returns true
         every { store.recordProblem(any(), any(), any(), any()) } returns true
         every { invoiceRepository.findById(invoice.id) } returns Optional.of(invoice)
         every { profileRepository.findById(associationId) } returns Optional.of(profile)
@@ -131,7 +138,7 @@ class MonthlyInvoiceDelivererTest {
         verifyOrder {
             store.storePdf(invoice.id, "facture-F-2027-001.pdf", pdf, now)
             emailService.sendMonthlyInvoice(any())
-            store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT)
+            store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 1, 15))
         }
     }
 
@@ -146,7 +153,7 @@ class MonthlyInvoiceDelivererTest {
         verifyOrder {
             gateway.sendInvoiceByEInvoice("at", "qi-1")
             emailService.sendMonthlyInvoice(any())
-            store.markSent(invoice.id, now, BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT)
+            store.markSent(invoice.id, now, BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 1, 15))
         }
         assertEquals(BillingInvoiceSendChannel.E_INVOICE, email.captured.channel)
         assertNull(email.captured.pdfBytes)
@@ -163,7 +170,7 @@ class MonthlyInvoiceDelivererTest {
         assertEquals(MonthlyInvoiceDeliveryOutcome.SENT_BY_EMAIL, deliverer().deliver(invoice.id, "at", account))
         assertArrayEquals(pdf, email.captured.pdfBytes)
         verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.QONTO_E_INVOICE_SEND_REFUSED, "organisation Qonto de CommonLink", any()) }
-        verify { store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT) }
+        verify { store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 1, 15)) }
     }
 
     @Test
@@ -177,7 +184,7 @@ class MonthlyInvoiceDelivererTest {
 
         verify(exactly = 2) { store.releaseClaim(invoice.id, BillingInvoiceStatus.ISSUED, now) }
         verify(exactly = 0) { emailService.sendMonthlyInvoice(any()) }
-        verify(exactly = 0) { store.markSent(any(), any(), any(), any()) }
+        verify(exactly = 0) { store.markSent(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -203,6 +210,7 @@ class MonthlyInvoiceDelivererTest {
             assertEquals(YearMonth.of(2026, 12), billedMonth)
             assertEquals(BigDecimal("96.00"), totalAmount)
             assertEquals(LocalDate.of(2027, 1, 15), dueDate)
+            assertEquals(LocalDate.of(2027, 1, 15), settlementDate, "sent on the 1st: the due date is announced")
             assertEquals(BillingInvoiceSettlement.DIRECT_DEBIT, settlement)
             assertEquals("01M908RXWQY8Z6F7X5V9H5W0SC", uniqueMandateReference)
             assertEquals("FR76 •••• •••• •••• •••• 0189", maskedIban)
@@ -226,7 +234,7 @@ class MonthlyInvoiceDelivererTest {
         assertEquals("QNTOFRP1XXX", email.captured.creditorBic)
         assertNull(email.captured.uniqueMandateReference)
         assertNull(email.captured.maskedIban)
-        verify { store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER) }
+        verify { store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, LocalDate.of(2027, 1, 15)) }
     }
 
     @Test
@@ -245,10 +253,129 @@ class MonthlyInvoiceDelivererTest {
 
         assertEquals(MonthlyInvoiceDeliveryOutcome.WAITING, deliverer().deliver(invoice.id, "at", account))
         verify { store.recordProblem(invoice.id, BillingInvoiceStatus.ISSUED, BillingInvoiceIssueProblem.EMAIL_FAILED, now) }
-        verify(exactly = 0) { store.markSent(any(), any(), any(), any()) }
+        verify(exactly = 0) { store.markSent(any(), any(), any(), any(), any()) }
 
         assertEquals(MonthlyInvoiceDeliveryOutcome.SENT_BY_EMAIL, deliverer().deliver(invoice.id, "at", account))
-        verify(exactly = 1) { store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT) }
+        verify(exactly = 1) { store.markSent(invoice.id, now, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 1, 15)) }
+    }
+
+    // ── Announced date (R2, Klem's decision of 09/12: « Reporter au 15 suivant ») ──────────────────────────────────────
+
+    @Test
+    fun `e-mail leaving on the 5th in Paris - the due date of the 15th is kept, no alert`() {
+        val email = slot<MonthlyInvoiceEmail>()
+        every { emailService.sendMonthlyInvoice(capture(email)) } returns Unit
+
+        deliverer(at = Instant.parse("2027-01-05T22:59:00Z")).deliver(invoice.id, "at", account)
+
+        assertEquals(LocalDate.of(2027, 1, 15), email.captured.settlementDate)
+        assertFalse(email.captured.settlementMoved)
+        verify { store.markSent(invoice.id, any(), BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 1, 15)) }
+        verify(exactly = 0) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), any()) }
+    }
+
+    @Test
+    fun `e-mail leaving at 23-30 UTC on the 5th, the 6th in Paris - debit moved to the 15th of the next month, stored, alerted once`() {
+        val email = slot<MonthlyInvoiceEmail>()
+        every { emailService.sendMonthlyInvoice(capture(email)) } returns Unit
+        val detail = slot<String>()
+        every { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), capture(detail)) } returns Unit
+
+        deliverer(at = Instant.parse("2027-01-05T23:30:00Z")).deliver(invoice.id, "at", account)
+
+        with(email.captured) {
+            assertEquals(LocalDate.of(2027, 1, 15), dueDate, "the printed due date is kept")
+            assertEquals(LocalDate.of(2027, 2, 15), settlementDate)
+            assertEquals("Votre facture CommonLink de décembre 2026 : prélèvement de 96,00\u00A0€ le 15/02/2027", subject())
+        }
+        verify { store.markSent(invoice.id, any(), BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 2, 15)) }
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), any()) }
+        listOf("facture n° F-2027-001", "parti le 06/01/2027, moins de 10 jours avant l'échéance du 15/01/2027", "prélèvement annoncé le 15/02/2027")
+            .forEach { assertTrue(detail.captured.contains(it), "missing: $it\n${detail.captured}") }
+    }
+
+    @Test
+    fun `transfer, e-mail leaving after the due date - the deadline moves the same way, never a past date`() {
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)) } returns null
+        val email = slot<MonthlyInvoiceEmail>()
+        every { emailService.sendMonthlyInvoice(capture(email)) } returns Unit
+        val detail = slot<String>()
+        every { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), capture(detail)) } returns Unit
+        val sendingDay = LocalDate.of(2027, 1, 20)
+
+        deliverer(at = Instant.parse("2027-01-20T09:00:00Z")).deliver(invoice.id, "at", account)
+
+        assertEquals(BillingInvoiceSettlement.TRANSFER, email.captured.settlement)
+        assertEquals(LocalDate.of(2027, 2, 15), email.captured.settlementDate)
+        assertFalse(email.captured.settlementDate.isBefore(sendingDay.plusDays(BillingPeriod.MIN_NOTICE_DAYS.toLong())))
+        verify { store.markSent(invoice.id, any(), BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, LocalDate.of(2027, 2, 15)) }
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), any()) }
+        assertTrue(detail.captured.contains("parti le 20/01/2027, après l'échéance du 15/01/2027"), detail.captured)
+        assertTrue(detail.captured.contains("virement demandé au plus tard le 15/02/2027"), detail.captured)
+        assertFalse(detail.captured.contains("avant l'échéance"), detail.captured)
+    }
+
+    @Test
+    fun `e-mail failing on the 5th then sent on the 6th - the date is the one of the actual sending`() {
+        every { emailService.sendMonthlyInvoice(any()) } throws IllegalStateException("smtp down") andThen Unit
+
+        assertEquals(MonthlyInvoiceDeliveryOutcome.WAITING, deliverer(at = Instant.parse("2027-01-05T10:00:00Z")).deliver(invoice.id, "at", account))
+        assertEquals(MonthlyInvoiceDeliveryOutcome.SENT_BY_EMAIL, deliverer(at = Instant.parse("2027-01-06T10:00:00Z")).deliver(invoice.id, "at", account))
+
+        verify(exactly = 1) { store.markSent(any(), any(), any(), any(), any()) }
+        verify { store.markSent(invoice.id, any(), BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 2, 15)) }
+    }
+
+    @Test
+    fun `SENT not written (another instance moved it) - no move alert`() {
+        every { store.markSent(any(), any(), any(), any(), any()) } returns false
+
+        deliverer(at = Instant.parse("2027-01-08T10:00:00Z")).deliver(invoice.id, "at", account)
+
+        verify(exactly = 0) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), any()) }
+    }
+
+    // ── Waiting for the PDF or for Qonto more than 24 hours after the issue ──────────────────────────────────────────
+
+    @Test
+    fun `PDF still missing 23 hours after the issue - plain wait, no reason, no alert`() {
+        every { documentRepository.existsById(invoice.id) } returns false
+        every { gateway.getInvoice("at", "qi-1") } returns qonto(attachmentId = null)
+
+        assertEquals(
+            MonthlyInvoiceDeliveryOutcome.PDF_PENDING,
+            deliverer(at = now.plus(Duration.ofHours(23))).deliver(invoice.id, "at", account),
+        )
+        verify(exactly = 0) { store.recordProblem(any(), any(), any(), any()) }
+        verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
+    }
+
+    @Test
+    fun `PDF still missing 25 hours after the issue - QONTO_DELAYED recorded, one alert, none while unchanged`() {
+        every { documentRepository.existsById(invoice.id) } returns false
+        every { gateway.getInvoice("at", "qi-1") } returns qonto(attachmentId = null)
+        every { store.recordProblem(any(), any(), any(), any()) } returnsMany listOf(true, false)
+        val later = now.plus(Duration.ofHours(25))
+
+        assertEquals(MonthlyInvoiceDeliveryOutcome.WAITING, deliverer(at = later).deliver(invoice.id, "at", account))
+        assertEquals(MonthlyInvoiceDeliveryOutcome.WAITING, deliverer(at = later.plusSeconds(900)).deliver(invoice.id, "at", account))
+
+        verify(exactly = 2) { store.recordProblem(invoice.id, BillingInvoiceStatus.ISSUED, BillingInvoiceIssueProblem.QONTO_DELAYED, any()) }
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_WAITING, any(), any()) }
+        verify(exactly = 0) { emailService.sendMonthlyInvoice(any()) }
+    }
+
+    @Test
+    fun `Qonto unavailable for the client 25 hours after the issue - QONTO_DELAYED recorded and alerted`() {
+        every { gateway.getClient("at", "cl-1") } throws QontoUnavailableException("GET", 503)
+
+        assertEquals(
+            MonthlyInvoiceDeliveryOutcome.WAITING,
+            deliverer(at = now.plus(Duration.ofHours(25))).deliver(invoice.id, "at", account),
+        )
+        verify { store.recordProblem(invoice.id, BillingInvoiceStatus.ISSUED, BillingInvoiceIssueProblem.QONTO_DELAYED, any()) }
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_WAITING, any(), any()) }
+        verify(exactly = 0) { store.releaseClaim(any(), any(), any()) }
     }
 
     private fun qonto(attachmentId: String?) = QontoInvoice(

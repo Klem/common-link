@@ -48,7 +48,8 @@ import java.util.concurrent.TimeUnit
  * two threads on the same association, the pass of [MonthlyInvoiceService] with its estimate on the same data, and a
  * late donation going to a line of its own on the next invoice. Billing sprint F4 (V117): every new CHECK refuses its
  * case while a consistent row of each status passes, the three conditional claims of the issue pass, the store's
- * change detection, the PDF inserted twice kept once, and the partial index.
+ * change detection, the PDF inserted twice kept once, and the partial index. V118: the announced date required once
+ * `SENT` and never before the due date, the issue instant required once `ISSUED`, the reason `QONTO_DELAYED`.
  *
  * The container is shared by every [RealPostgresTest] subclass and the pass scans every association: the billed months
  * are in 2001, before any donation another class writes, and every row written here is deleted after each test.
@@ -193,8 +194,9 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
     }
 
     /**
-     * Inserts an invoice row with the F4 columns through plain JDBC (V117), so that each new CHECK can be tried on its
-     * own. The defaults make a consistent `SENT` row.
+     * Inserts an invoice row with the F4 columns through plain JDBC (V117, V118), so that each new CHECK can be tried on
+     * its own. The defaults make a consistent `SENT` row; the issue instant defaults to set for `ISSUED` and `SENT`, the
+     * announced date for `SENT` only.
      */
     private fun rawIssueRow(
         associationId: UUID,
@@ -210,6 +212,8 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         sentAt: Instant? = now,
         sentChannel: String? = "EMAIL",
         announcedSettlement: String? = "DIRECT_DEBIT",
+        issuedAt: Instant? = if (status == "ISSUED" || status == "SENT") now else null,
+        announcedSettlementDate: LocalDate? = if (status == "SENT") LocalDate.of(2001, 4, 15) else null,
     ): UUID {
         val id = UUID.randomUUID()
         jdbc.update(
@@ -217,19 +221,21 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
             INSERT INTO billing_invoices (id, association_id, period_month, base_amount, fee_rate, net_amount, vat_rate,
                                           vat_amount, total_amount, status, qonto_invoice_id, qonto_invoice_number,
                                           issue_date, due_date, issue_requested_at, claimed_at, issue_problem, sent_at,
-                                          sent_channel, announced_settlement, created_at, updated_at)
-            VALUES (?, ?, ?, 10.00, 0.0800, 0.80, 0.2000, 0.16, 0.96, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          sent_channel, announced_settlement, issued_at, announced_settlement_date,
+                                          created_at, updated_at)
+            VALUES (?, ?, ?, 10.00, 0.0800, 0.80, 0.2000, 0.16, 0.96, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             id, associationId, Date.valueOf(periodMonth), status, qontoInvoiceId, number,
             issueDate?.let { Date.valueOf(it) }, dueDate?.let { Date.valueOf(it) },
             issueRequestedAt?.let { Timestamp.from(it) }, claimedAt?.let { Timestamp.from(it) }, issueProblem,
-            sentAt?.let { Timestamp.from(it) }, sentChannel, announcedSettlement, Timestamp.from(now), Timestamp.from(now),
+            sentAt?.let { Timestamp.from(it) }, sentChannel, announcedSettlement, issuedAt?.let { Timestamp.from(it) },
+            announcedSettlementDate?.let { Date.valueOf(it) }, Timestamp.from(now), Timestamp.from(now),
         )
         return id
     }
 
     @Test
-    fun `V117 - each consistency CHECK refuses its case, a consistent row of each status and a bare CALCULATED pass`() {
+    fun `V117 and V118 - each consistency CHECK refuses its case, a consistent row of each status and a bare CALCULATED pass`() {
         val a = association().id!!
         fun refused(label: String, insert: () -> Unit) =
             assertThrows(DataIntegrityViolationException::class.java, { insert() }, label)
@@ -249,6 +255,11 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         refused("unknown settlement") { rawIssueRow(a, announcedSettlement = "CARD") }
         refused("due date on the issue date") { rawIssueRow(a, dueDate = LocalDate.of(2001, 4, 1)) }
         refused("due date before the issue date") { rawIssueRow(a, dueDate = LocalDate.of(2001, 3, 31)) }
+        refused("SENT without announced date") { rawIssueRow(a, announcedSettlementDate = null) }
+        refused("announced date before the due date") { rawIssueRow(a, announcedSettlementDate = LocalDate.of(2001, 4, 14)) }
+        refused("SENT without issue instant") { rawIssueRow(a, issuedAt = null) }
+        refused("ISSUED without issue instant") { rawIssueRow(a, status = "ISSUED", sentAt = null, sentChannel = null,
+            announcedSettlement = null, issuedAt = null) }
 
         rawInsert(a, periodMonth = LocalDate.of(2001, 1, 1))
         rawIssueRow(a, status = "CALCULATED", periodMonth = LocalDate.of(2001, 2, 1), qontoInvoiceId = null, number = null,
@@ -262,7 +273,10 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
             sentChannel = "E_INVOICE", announcedSettlement = "TRANSFER")
         rawIssueRow(a, status = "BLOCKED", periodMonth = LocalDate.of(2001, 6, 1), qontoInvoiceId = null, number = null,
             sentAt = null, sentChannel = null, announcedSettlement = null, issueProblem = "AMBIGUOUS_QONTO_MATCH")
-        assertEquals(6, invoiceRepository.findByAssociationIdOrderByPeriodMonthDesc(a).size)
+        rawIssueRow(a, status = "ISSUED", periodMonth = LocalDate.of(2001, 7, 1), sentAt = null, sentChannel = null,
+            announcedSettlement = null, issueProblem = "QONTO_DELAYED")
+        rawIssueRow(a, status = "SENT", periodMonth = LocalDate.of(2001, 8, 1), announcedSettlementDate = LocalDate.of(2001, 5, 15))
+        assertEquals(8, invoiceRepository.findByAssociationIdOrderByPeriodMonthDesc(a).size)
     }
 
     @Test
@@ -302,13 +316,15 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `V117 - store - a reason is reported changed once, SENT columns written, PDF inserted twice kept once`() {
+    fun `V117 and V118 - store - a reason is reported changed once, SENT columns and announced date written, PDF kept once`() {
         val a = association().id!!
         val issued = rawIssueRow(a, status = "ISSUED", sentAt = null, sentChannel = null, announcedSettlement = null, claimedAt = now)
 
         assertTrue(store.recordProblem(issued, BillingInvoiceStatus.ISSUED, BillingInvoiceIssueProblem.EMAIL_FAILED, now))
         assertFalse(store.recordProblem(issued, BillingInvoiceStatus.ISSUED, BillingInvoiceIssueProblem.EMAIL_FAILED, now))
         assertFalse(store.recordProblem(issued, BillingInvoiceStatus.CALCULATED, BillingInvoiceIssueProblem.NO_CONTACT_EMAIL, now))
+        assertTrue(store.recordProblem(issued, BillingInvoiceStatus.ISSUED, BillingInvoiceIssueProblem.QONTO_DELAYED, now))
+        assertEquals(BillingInvoiceIssueProblem.QONTO_DELAYED, invoiceRepository.findById(issued).get().issueProblem)
         assertNull(invoiceRepository.findById(issued).get().claimedAt, "recording a reason releases the lease")
 
         val pdf = byteArrayOf(37, 80, 68, 70, 45, 9)
@@ -318,13 +334,16 @@ class BillingInvoicePostgresTest : RealPostgresTest() {
         assertTrue(pdf.contentEquals(documentRepository.findById(issued).get().pdfBytes))
 
         val sentAt = now.plusSeconds(30)
-        assertTrue(store.markSent(issued, sentAt, BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.TRANSFER))
-        assertFalse(store.markSent(issued, sentAt, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT))
+        val moved = LocalDate.of(2001, 5, 15)
+        assertTrue(store.markSent(issued, sentAt, BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.TRANSFER, moved))
+        assertFalse(store.markSent(issued, sentAt, BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2001, 4, 15)))
         val sent = invoiceRepository.findById(issued).get()
         assertEquals(BillingInvoiceStatus.SENT, sent.status)
         assertEquals(sentAt, sent.sentAt)
         assertEquals(BillingInvoiceSendChannel.E_INVOICE, sent.sentChannel)
         assertEquals(BillingInvoiceSettlement.TRANSFER, sent.announcedSettlement)
+        assertEquals(moved, sent.announcedSettlementDate)
+        assertEquals(LocalDate.of(2001, 4, 15), sent.dueDate, "the printed due date is kept")
         assertNull(sent.issueProblem)
         assertEquals(
             "billing_invoices",

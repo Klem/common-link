@@ -68,8 +68,8 @@ data class MonthlyInvoiceIssueReport(
  *
  * [issuePending], no transaction (C4):
  * 1. `app.billing.invoice-issue.enabled` false → nothing (C14);
- * 2. one access token and CommonLink's settlement account per pass; none usable → nothing issued,
- *    [TechnicalAlertKind.BILLING_QONTO_NOT_READY];
+ * 2. one access token and CommonLink's settlement account per pass; none usable (no connection, token renewal refused
+ *    or unanswered, account unusable) → nothing issued, [TechnicalAlertKind.BILLING_QONTO_NOT_READY];
  * 3. **step A**, `CALCULATED` and `ISSUING` invoices, oldest billed month first ([issue]);
  * 4. **step B**, `ISSUED` invoices, same order ([MonthlyInvoiceDeliverer.deliver]);
  * 5. a summary at `info`. An unexpected failure on one invoice is logged (id only), alerted, and the others go on.
@@ -183,6 +183,10 @@ class MonthlyInvoiceIssueService(
      * Runs [block] for invoice [invoiceId]; an unexpected failure is logged (id and exception class), alerted, and the
      * pass goes on. A lost connection ([QontoNotConfiguredException], [QontoUnauthorizedException]) ends the pass.
      *
+     * The alert's subject is the exception class, the invoice id goes in the detail: a failure that hits every invoice
+     * gives one e-mail per cooldown, not one per invoice; it repeats at most once per cooldown and per instance while it
+     * lasts (accepted: it is a bug to fix). Never the exception's message, which may carry a row's values (an address).
+     *
      * @return false when [block] failed.
      */
     private fun runOne(invoiceId: UUID, block: () -> Unit): Boolean =
@@ -195,16 +199,30 @@ class MonthlyInvoiceIssueService(
             throw ex
         } catch (ex: Exception) {
             log.warn("Monthly invoice {} failed in the issue pass: {}", invoiceId, ex.javaClass.simpleName)
-            alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_ISSUE_FAILED, "facture $invoiceId", ex.javaClass.simpleName)
+            alerts.reportForSubject(
+                TechnicalAlertKind.BILLING_INVOICE_ISSUE_FAILED,
+                "échec inattendu ${ex.javaClass.simpleName}",
+                "première facture touchée : $invoiceId ; nouvel essai au passage suivant (journal : « failed in the issue pass »)",
+            )
             false
         }
 
-    /** The pass's token and settlement account; null (alerted when it is not a transient outage) when unusable. */
+    /**
+     * The pass's token and settlement account; null when unusable. Alerted ([notReady]) when Qonto is not connected, or
+     * refuses or does not answer the renewal of the token, or refuses the token on the account read; a transient
+     * failure of the account read alone is only logged (retried at the next pass).
+     */
     private fun passContext(): PassContext? {
         val token = try {
             tokenManager.getValidAccessToken()
         } catch (ex: IllegalStateException) {
             notReady("aucune connexion Qonto utilisable (${ex.javaClass.simpleName})")
+            return null
+        } catch (ex: QontoUnauthorizedException) {
+            notReady("Qonto refuse le renouvellement du jeton de CommonLink (${ex.javaClass.simpleName})")
+            return null
+        } catch (ex: QontoException) {
+            notReady("Qonto n'a pas répondu au renouvellement du jeton de CommonLink (${ex.javaClass.simpleName}) ; nouvel essai au passage suivant")
             return null
         }
         val account = try {
@@ -439,7 +457,11 @@ class MonthlyInvoiceIssueService(
             alertDetail(invoice, "${waiting.event} (${waiting.problem}), facture pas encore émise chez Qonto", "nouvel essai automatique toutes les 15 min"),
         )
 
-    /** The Qonto connection or the settlement account is not usable: nothing is issued. */
+    /**
+     * The Qonto connection or the settlement account is not usable: nothing is issued. One subject for the whole pass:
+     * repeated at most once per cooldown and per instance while it lasts, as a reminder (chosen: nothing is invoiced
+     * meanwhile, unlike a reason recorded on one invoice).
+     */
     private fun notReady(event: String) {
         log.warn("Monthly invoice issue pass stopped: Qonto not ready")
         alerts.reportForSubject(

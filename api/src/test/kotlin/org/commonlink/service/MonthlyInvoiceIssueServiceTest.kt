@@ -15,12 +15,14 @@ import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.exception.QontoApiErrors
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoRequestRefusedException
+import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.BillingInvoiceLineRepository
 import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.TestFixtures
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -441,7 +443,45 @@ class MonthlyInvoiceIssueServiceTest {
 
         assertEquals(1, report.failed)
         assertEquals(mapOf(MonthlyInvoiceIssueOutcome.ISSUED to 1), report.issue)
-        verify { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_ISSUE_FAILED, "facture ${broken.id}", "IllegalStateException") }
+        val detail = slot<String>()
+        verify(exactly = 1) {
+            alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_ISSUE_FAILED, "échec inattendu IllegalStateException", capture(detail))
+        }
+        assertTrue(detail.captured.contains(broken.id.toString()), detail.captured)
+        assertFalse(detail.captured.contains("boom"), "never the exception's message")
+    }
+
+    @Test
+    fun `the same unexpected failure on several invoices - one subject per exception class, not one per invoice`() {
+        val first = invoice()
+        val second = invoice()
+        every { invoiceRepository.findToIssue() } returns listOf(first, second)
+        every { invoiceRepository.findToSend() } returns emptyList()
+        every { lineRepository.findByInvoiceIdOrderBySourceMonthAsc(any()) } throws IllegalStateException("boom")
+
+        assertEquals(2, service().issuePending()!!.failed)
+
+        val subjects = mutableListOf<String>()
+        verify(exactly = 2) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_ISSUE_FAILED, capture(subjects), any()) }
+        assertEquals(1, subjects.toSet().size, "throttled under one subject: $subjects")
+    }
+
+    @Test
+    fun `token renewal refused or unanswered by Qonto - nothing issued, BILLING_QONTO_NOT_READY with the « Connecter Qonto » step`() {
+        val details = mutableListOf<String>()
+        every { alerts.reportForSubject(TechnicalAlertKind.BILLING_QONTO_NOT_READY, any(), capture(details)) } returns Unit
+
+        every { tokenManager.getValidAccessToken() } throws QontoUnauthorizedException("POST /oauth2/token", 400, "invalid_grant")
+        assertNull(service().issuePending())
+        every { tokenManager.getValidAccessToken() } throws QontoUnavailableException("POST /oauth2/token", 503)
+        assertNull(service().issuePending())
+
+        assertEquals(2, details.size)
+        assertTrue(details[0].contains("refuse le renouvellement du jeton"), details[0])
+        assertTrue(details[1].contains("n'a pas répondu au renouvellement du jeton"), details[1])
+        details.forEach { assertTrue(it.contains("« Connecter Qonto »"), it) }
+        verify(exactly = 0) { gateway.findSettlementAccount(any(), any()) }
+        verify(exactly = 0) { invoiceRepository.findToIssue() }
     }
 
     @Test

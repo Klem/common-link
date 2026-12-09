@@ -21,7 +21,8 @@ import java.util.UUID
  * - The three **claims** are conditional native updates (status, and lease, in the `WHERE`): of two instances, one
  *   only gets the row; they return whether this call took it.
  * - The other changes read the invoice under a row lock (`SELECT … FOR UPDATE`) and act only when its status is the one
- *   expected: an invoice another instance has moved on is left alone (false returned).
+ *   expected: an invoice another instance has moved on is left alone (false returned). They are written by dirty
+ *   checking at the commit of the method's transaction.
  * - Recording a reason returns whether it **changed**, so that the caller raises an alert once per change and not at
  *   each pass (C5).
  *
@@ -77,7 +78,8 @@ class MonthlyInvoiceIssueStore(
     }
 
     /**
-     * `ISSUING` → `ISSUED` with Qonto's id, number and dates; lease and reason cleared.
+     * `ISSUING` → `ISSUED` with Qonto's id, number and dates, issued at [now] (start of the 24-hour wait for the PDF and
+     * for Qonto); lease and reason cleared.
      *
      * @return false when the invoice is no longer `ISSUING`.
      */
@@ -85,6 +87,7 @@ class MonthlyInvoiceIssueStore(
     fun markIssued(id: UUID, now: Instant, qontoInvoiceId: String, number: String, issueDate: LocalDate, dueDate: LocalDate): Boolean {
         val invoice = invoiceRepository.findForUpdate(id)?.takeIf { it.status == BillingInvoiceStatus.ISSUING } ?: return false
         invoice.status = BillingInvoiceStatus.ISSUED
+        invoice.issuedAt = now
         invoice.qontoInvoiceId = qontoInvoiceId
         invoice.qontoInvoiceNumber = number
         invoice.issueDate = issueDate
@@ -156,18 +159,25 @@ class MonthlyInvoiceIssueStore(
     }
 
     /**
-     * `ISSUED` → `SENT`: our e-mail left at [now] (the prior notification), by [channel], announcing [settlement]; lease
-     * and reason cleared.
+     * `ISSUED` → `SENT`: our e-mail left at [now] (the prior notification), by [channel], announcing [settlement] on
+     * [settlementDate] (the date F5 debits at); lease and reason cleared.
      *
      * @return false when the invoice is no longer `ISSUED`.
      */
     @Transactional
-    fun markSent(id: UUID, now: Instant, channel: BillingInvoiceSendChannel, settlement: BillingInvoiceSettlement): Boolean {
+    fun markSent(
+        id: UUID,
+        now: Instant,
+        channel: BillingInvoiceSendChannel,
+        settlement: BillingInvoiceSettlement,
+        settlementDate: LocalDate,
+    ): Boolean {
         val invoice = invoiceRepository.findForUpdate(id)?.takeIf { it.status == BillingInvoiceStatus.ISSUED } ?: return false
         invoice.status = BillingInvoiceStatus.SENT
         invoice.sentAt = now
         invoice.sentChannel = channel
         invoice.announcedSettlement = settlement
+        invoice.announcedSettlementDate = settlementDate
         invoice.claimedAt = null
         invoice.issueProblem = null
         invoice.updatedAt = now

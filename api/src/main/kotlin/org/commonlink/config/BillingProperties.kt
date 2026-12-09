@@ -44,8 +44,8 @@ data class BillingProperties(
      *   client's reachability is not even read (staging: the sandbox has no e-invoicing); true locally (demo mode) and in
      *   production.
      * @property invoicesPagePath  `BILLING_INVOICES_PAGE_PATH`: path, on `app.frontend-url`, of the link of our invoice
-     *   e-mail; the Billing tab (`/fr/dashboard/association/billing`, F8 part 1) by default, the dashboard home
-     *   (`/fr/dashboard/association`) while that tab is not deployed (C21).
+     *   e-mail; the association's dashboard home (`/fr/dashboard/association`) by default, since the Billing tab does not
+     *   exist yet (C21). F8 part 1 switches the default to its tab, in its own commit.
      */
     data class InvoiceIssue(
         val enabled: Boolean = false,
@@ -54,7 +54,7 @@ data class BillingProperties(
     )
 
     companion object {
-        /** The Billing tab of the association's dashboard (F8 part 1). */
-        const val DEFAULT_INVOICES_PAGE_PATH = "/fr/dashboard/association/billing"
+        /** The home of the association's dashboard, until the Billing tab of F8 part 1 exists. */
+        const val DEFAULT_INVOICES_PAGE_PATH = "/fr/dashboard/association"
     }
 }

@@ -216,7 +216,8 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
 
     /**
      * The issue pass found no usable Qonto connection or settlement account (billing sprint F4): no invoice is issued
-     * nor sent until it is fixed.
+     * nor sent until it is fixed. A condition of the whole pass, under one subject: repeated at most once per cooldown
+     * and per instance while it lasts, as a reminder (wanted: nothing is invoiced meanwhile).
      */
     BILLING_QONTO_NOT_READY("Facturation : connexion Qonto ou compte de règlement inutilisable", "ERROR"),
 
@@ -232,9 +233,18 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
 
     /**
      * An unexpected failure on one invoice during the issue pass (billing sprint F4); the other invoices go on and this
-     * one is retried at the next pass (its lease, if any, ends after 10 minutes).
+     * one is retried at the next pass (its lease, if any, ends after 10 minutes). Throttled per exception class, not per
+     * invoice: one e-mail per cooldown and per instance while the failure lasts, naming the first invoice hit.
      */
     BILLING_INVOICE_ISSUE_FAILED("Facture mensuelle : émission ou envoi en échec inattendu", "ERROR"),
+
+    /**
+     * Our invoice e-mail left with less than 10 days before the printed due date, or after it (PDF late, Qonto
+     * unreachable, e-mail failure; billing sprint F4, Klem's decision of 09/12): the debit or the transfer deadline it
+     * announces moved to the next 15th that leaves 10 days. The Qonto invoice keeps its printed due date; no penalty applies. Raised once per
+     * invoice, at its `SENT` transition.
+     */
+    BILLING_INVOICE_SETTLEMENT_POSTPONED("Facture mensuelle : prélèvement ou virement reporté au 15 suivant", "WARN"),
 }
 
 /**
@@ -320,9 +330,13 @@ class TechnicalAlertService(
 
     /**
      * Reports an event about one [subject] (a donation reference, an association id), throttled per `kind + subject`
-     * instead of per kind: two associations losing their link in the same pass both get an e-mail. For events the
-     * caller already deduplicates (raised once and stamped in the database), so that the cooldown of one subject never
-     * swallows another subject's only alert.
+     * instead of per kind: two associations losing their link in the same pass both get an e-mail. Two uses:
+     * - events the caller already deduplicates (raised once and stamped in the database), so that the cooldown of one
+     *   subject never swallows another subject's only alert;
+     * - a lasting condition the caller cannot stamp, under a subject that names the condition rather than one object (a
+     *   whole pass, an organization, a class of failure: `BILLING_QONTO_NOT_READY`, `QONTO_E_INVOICE_SEND_REFUSED`,
+     *   `BILLING_INVOICE_ISSUE_FAILED`). It is then repeated at most once per cooldown and per instance while the
+     *   condition lasts: the caller accepts it as a reminder.
      *
      * @param kind    Incident class.
      * @param subject What the event is about; part of the throttling key and shown in the e-mail.

@@ -28,11 +28,13 @@ import java.util.UUID
  * Rates are frozen on the row: a later rate change never rewrites a past invoice. The Qonto columns, the dates and
  * [paidAt] stay empty in F3: issue at Qonto (F4), debits (F5) and settlement (F6) fill them.
  *
- * Since F4 (V117), [org.commonlink.service.MonthlyInvoiceIssueService] issues it at Qonto and
+ * Since F4 (V117, V118), [org.commonlink.service.MonthlyInvoiceIssueService] issues it at Qonto and
  * [org.commonlink.service.MonthlyInvoiceDeliverer] sends it ([BillingInvoiceStatus]: `CALCULATED → ISSUING → ISSUED →
- * SENT`, or `BLOCKED`). Every state change goes through a conditional native update of
- * [org.commonlink.service.MonthlyInvoiceIssueStore] (status in the `WHERE`), never through `save`: two instances never
- * both act on one invoice. [claimedAt] is the lease of the instance working on it (10 minutes), [issueProblem] the
+ * SENT`, or `BLOCKED`). Every state change goes through [org.commonlink.service.MonthlyInvoiceIssueStore], one short
+ * transaction each, never a `save` of the issue pass: the three claims are conditional native updates (status, and
+ * lease, in the `WHERE`), of which one instance only gets the row; the other transitions read the row under
+ * `SELECT … FOR UPDATE`, act only when its status is the expected one, and are written by dirty checking. Two instances
+ * never both act on one invoice. [claimedAt] is the lease of the instance working on it (10 minutes), [issueProblem] the
  * reason it waits or is blocked. Its PDF is in [BillingInvoiceDocument].
  */
 @Entity
@@ -99,7 +101,11 @@ class BillingInvoice(
     @Column(name = "issue_date")
     var issueDate: LocalDate? = null,
 
-    /** Due date = date of the first debit, the 15th (F4). */
+    /**
+     * Due date printed on the Qonto invoice, the 15th (F4, [org.commonlink.service.BillingPeriod.dueDateOf]); never
+     * changed once issued. The debit happens at [announcedSettlementDate], which is this date unless our e-mail left too
+     * late.
+     */
     @Column(name = "due_date")
     var dueDate: LocalDate? = null,
 
@@ -129,10 +135,26 @@ class BillingInvoice(
     @Column(name = "sent_channel", length = 16)
     var sentChannel: BillingInvoiceSendChannel? = null,
 
-    /** What our e-mail announced (F4): a direct debit on [dueDate], or a transfer. */
+    /** What our e-mail announced (F4): a direct debit on [announcedSettlementDate], or a transfer by that date. */
     @Enumerated(EnumType.STRING)
     @Column(name = "announced_settlement", length = 16)
     var announcedSettlement: BillingInvoiceSettlement? = null,
+
+    /**
+     * The date our e-mail announced (V118, Klem's decision of 09/12): the debit date, or the transfer deadline. [dueDate]
+     * when the e-mail left at least [org.commonlink.service.BillingPeriod.MIN_NOTICE_DAYS] days before it, otherwise the
+     * next 15th that leaves them ([org.commonlink.service.BillingPeriod.announcedSettlementDateOf]); never before
+     * [dueDate] (CHECK), required once `SENT`. F5 debits at this date.
+     */
+    @Column(name = "announced_settlement_date")
+    var announcedSettlementDate: LocalDate? = null,
+
+    /**
+     * When the invoice became `ISSUED` (V118): start of the wait for its PDF and for Qonto, alerted after 24 hours
+     * ([BillingInvoiceIssueProblem.QONTO_DELAYED]). Required for `ISSUED` and `SENT`.
+     */
+    @Column(name = "issued_at")
+    var issuedAt: Instant? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,

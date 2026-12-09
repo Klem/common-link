@@ -17,7 +17,10 @@ import java.time.YearMonth
  * @param invoiceNumber The number Qonto gave the invoice.
  * @param billedMonth The billed month.
  * @param totalAmount Amount including VAT, scale 2.
- * @param dueDate Date of the debit, or last day of the transfer.
+ * @param dueDate Due date printed on the Qonto invoice.
+ * @param settlementDate The date the e-mail announces: the debit date, or the last day of the transfer. [dueDate] unless
+ *   the e-mail leaves with less than [BillingPeriod.MIN_NOTICE_DAYS] days before it, or after it, then a later 15th
+ *   ([BillingPeriod.announcedSettlementDateOf]); never before [dueDate].
  * @param channel [BillingInvoiceSendChannel.EMAIL]: the PDF is attached; [BillingInvoiceSendChannel.E_INVOICE]: sent by
  *   the e-invoicing network, no attachment.
  * @param settlement What the e-mail announces.
@@ -38,6 +41,7 @@ class MonthlyInvoiceEmail(
     val billedMonth: YearMonth,
     val totalAmount: BigDecimal,
     val dueDate: LocalDate,
+    val settlementDate: LocalDate,
     val channel: BillingInvoiceSendChannel,
     val settlement: BillingInvoiceSettlement,
     val uniqueMandateReference: String?,
@@ -52,6 +56,7 @@ class MonthlyInvoiceEmail(
 ) {
     init {
         require(recipient.isNotBlank()) { "a recipient is required" }
+        require(!settlementDate.isBefore(dueDate)) { "the announced date is never before the printed due date" }
         when (settlement) {
             BillingInvoiceSettlement.DIRECT_DEBIT -> require(!uniqueMandateReference.isNullOrBlank() && !maskedIban.isNullOrBlank() && creditorIban == null) {
                 "a direct debit needs the RUM and the masked account, and never carries our IBAN"
@@ -66,15 +71,18 @@ class MonthlyInvoiceEmail(
         }
     }
 
+    /** True when the announced date is not the printed due date (the e-mail left too late for it). */
+    val settlementMoved: Boolean get() = settlementDate != dueDate
+
     /**
-     * Subject: « Votre facture CommonLink de décembre 2026 : prélèvement de 96,00 € le 15/01/2027 », or « … : 96,00 € à
-     * régler par virement » for a transfer.
+     * Subject: « Votre facture CommonLink de décembre 2026 : prélèvement de 96,00 € le 15/01/2027 » (the announced date),
+     * or « … : 96,00 € à régler par virement » for a transfer.
      */
     fun subject(): String {
         val head = "Votre facture CommonLink de ${MonthlyInvoiceTexts.month(billedMonth)}"
         val amount = MonthlyInvoiceTexts.euros(totalAmount)
         return when (settlement) {
-            BillingInvoiceSettlement.DIRECT_DEBIT -> "$head : prélèvement de $amount le ${MonthlyInvoiceTexts.date(dueDate)}"
+            BillingInvoiceSettlement.DIRECT_DEBIT -> "$head : prélèvement de $amount le ${MonthlyInvoiceTexts.date(settlementDate)}"
             BillingInvoiceSettlement.TRANSFER -> "$head : $amount à régler par virement"
         }
     }

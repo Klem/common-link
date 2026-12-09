@@ -142,8 +142,11 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
 
     /**
      * Invoices step A of the issue pass works on (`CALCULATED`, `ISSUING`), oldest billed month first, then by creation:
-     * an invoice cited by a late line is issued before the one citing it. Literal statuses, so that the partial index
-     * `idx_billing_invoices_in_progress` (V117) serves the filter and the order.
+     * an invoice cited by a late line is issued before the one citing it. The partial index
+     * `idx_billing_invoices_in_progress` (V117) holds these rows and those of [findToSend] in this order:
+     * `(period_month, created_at)` where the status is `CALCULATED`, `ISSUING` or `ISSUED`, so that it stays small
+     * whatever the history. Whether the planner uses it is not proven by a test (a test table of a few rows is read
+     * sequentially).
      */
     @Query("""
         SELECT i FROM BillingInvoice i
@@ -153,7 +156,7 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
     """)
     fun findToIssue(): List<BillingInvoice>
 
-    /** Invoices step B of the issue pass sends (`ISSUED`), in the same order; served by the same partial index. */
+    /** Invoices step B of the issue pass sends (`ISSUED`), in the same order; covered by the same partial index. */
     @Query("""
         SELECT i FROM BillingInvoice i
         WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.ISSUED

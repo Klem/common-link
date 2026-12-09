@@ -204,7 +204,7 @@ app:
     invoice-issue:
       enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:false}
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
   mollie:
     api-key: ${MOLLIE_API_KEY}
     api-base-url: ${MOLLIE_API_BASE_URL:https://api.mollie.com}

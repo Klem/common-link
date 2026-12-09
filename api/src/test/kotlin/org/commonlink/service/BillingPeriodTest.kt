@@ -2,6 +2,7 @@ package org.commonlink.service
 
 import org.commonlink.repository.BillableDonationRow
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
@@ -12,8 +13,9 @@ import java.util.UUID
 
 /**
  * Covers [BillingPeriod]: the Paris month of a donation at the month edges and across daylight saving changes, the
- * month the pass of the 1st bills with its grace hour, the month bounds handed to the queries, and the grouping of the
- * donations by source month (F3 bis), tested here on plain rows only (H2 may shift an `Instant` read by a projection).
+ * month the pass of the 1st bills with its grace hour, the month bounds handed to the queries, the grouping of the
+ * donations by source month (F3 bis), tested here on plain rows only (H2 may shift an `Instant` read by a projection),
+ * and the invoice dates of F4 (due date, date announced by the e-mail, Paris day).
  */
 class BillingPeriodTest {
 
@@ -105,5 +107,37 @@ class BillingPeriodTest {
         assertEquals(LocalDate.of(2028, 1, 15), BillingPeriod.dueDateOf(LocalDate.of(2027, 12, 20)))
         assertEquals(15, BillingPeriod.DUE_DAY)
         assertEquals(10, BillingPeriod.MIN_NOTICE_DAYS)
+    }
+
+    @Test
+    fun `announced date - the due date while the e-mail leaves 10 days before it, otherwise the next 15th that leaves 10 days`() {
+        val january15 = LocalDate.of(2027, 1, 15)
+        assertEquals(january15, BillingPeriod.announcedSettlementDateOf(january15, LocalDate.of(2027, 1, 1)))
+        assertEquals(january15, BillingPeriod.announcedSettlementDateOf(january15, LocalDate.of(2027, 1, 5)), "exactly 10 days")
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.announcedSettlementDateOf(january15, LocalDate.of(2027, 1, 6)))
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.announcedSettlementDateOf(january15, LocalDate.of(2027, 1, 15)))
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.announcedSettlementDateOf(january15, LocalDate.of(2027, 2, 5)))
+        assertEquals(LocalDate.of(2027, 3, 15), BillingPeriod.announcedSettlementDateOf(january15, LocalDate.of(2027, 2, 6)), "past due date")
+        val february15 = LocalDate.of(2027, 2, 15)
+        assertEquals(february15, BillingPeriod.announcedSettlementDateOf(february15, LocalDate.of(2027, 1, 6)), "late issue, e-mail at once")
+        assertEquals(LocalDate.of(2028, 1, 15), BillingPeriod.announcedSettlementDateOf(LocalDate.of(2027, 12, 15), LocalDate.of(2027, 12, 20)))
+
+        // Over two years of sending days: never before the due date, never less than 10 days of notice, always a 15th.
+        var day = LocalDate.of(2027, 1, 1)
+        while (day.isBefore(LocalDate.of(2029, 1, 1))) {
+            val announced = BillingPeriod.announcedSettlementDateOf(january15, day)
+            assertFalse(announced.isBefore(january15), "$day")
+            assertFalse(announced.isBefore(day.plusDays(10)), "$day")
+            assertEquals(15, announced.dayOfMonth, "$day")
+            day = day.plusDays(1)
+        }
+    }
+
+    @Test
+    fun `Paris day of an instant - 23-30 UTC on the 5th of January is the 6th, 21-30 UTC on the 5th of July is the 5th`() {
+        assertEquals(LocalDate.of(2027, 1, 6), BillingPeriod.dayOf(Instant.parse("2027-01-05T23:30:00Z")))
+        assertEquals(LocalDate.of(2027, 1, 5), BillingPeriod.dayOf(Instant.parse("2027-01-05T22:59:00Z")))
+        assertEquals(LocalDate.of(2027, 7, 5), BillingPeriod.dayOf(Instant.parse("2027-07-05T21:30:00Z")))
+        assertEquals(LocalDate.of(2027, 7, 6), BillingPeriod.dayOf(Instant.parse("2027-07-05T22:30:00Z")))
     }
 }

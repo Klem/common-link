@@ -307,12 +307,11 @@ app:
       initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
       grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
     # Issue at Qonto and sending (F4). See application.yml. On in production; BILLING_INVOICE_ISSUE_ENABLED=false stops
-    # the issue without a redeployment. BILLING_INVOICES_PAGE_PATH=/fr/dashboard/association while the Billing tab (F8
-    # part 1) is not deployed.
+    # the issue without a redeployment. The e-mail links to the dashboard home until F8 part 1 adds the Billing tab.
     invoice-issue:
       enabled: ${BILLING_INVOICE_ISSUE_ENABLED:true}
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
 
 
 commonlink:

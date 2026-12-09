@@ -339,8 +339,12 @@ class BillingInvoiceRepositoryTest(
         assertNull(empty.sentAt)
         assertNull(empty.sentChannel)
         assertNull(empty.announcedSettlement)
+        assertNull(empty.announcedSettlementDate)
+        assertNull(empty.issuedAt)
 
         empty.status = BillingInvoiceStatus.SENT
+        empty.announcedSettlementDate = LocalDate.of(2027, 3, 15)
+        empty.issuedAt = Instant.parse("2027-02-01T00:32:00Z")
         empty.issueRequestedAt = Instant.parse("2027-02-01T00:30:00.123456Z")
         empty.claimedAt = Instant.parse("2027-02-01T00:31:00Z")
         empty.issueProblem = BillingInvoiceIssueProblem.REFERENCED_INVOICE_NOT_ISSUED
@@ -358,6 +362,8 @@ class BillingInvoiceRepositoryTest(
         assertNotNull(filled.sentAt)
         assertEquals(BillingInvoiceSendChannel.E_INVOICE, filled.sentChannel)
         assertEquals(BillingInvoiceSettlement.TRANSFER, filled.announcedSettlement)
+        assertEquals(LocalDate.of(2027, 3, 15), filled.announcedSettlementDate)
+        assertNotNull(filled.issuedAt)
     }
 
     @Test

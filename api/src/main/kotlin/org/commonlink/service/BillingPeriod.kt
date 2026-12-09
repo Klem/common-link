@@ -11,7 +11,8 @@ import java.time.YearMonth
 /**
  * Month arithmetic of CommonLink's monthly invoices (billing sprint F3, decisions 5 and 6), in Europe/Paris like the
  * accounting export ([AccountingOperationService.ZONE]). The single source of the month bounds for the pass of the 1st
- * and the current-month estimate, so that both take the same donations.
+ * and the current-month estimate, so that both take the same donations, and of the invoice dates (due date, announced
+ * date, billing sprint F4).
  */
 object BillingPeriod {
 
@@ -19,21 +20,34 @@ object BillingPeriod {
     const val DUE_DAY = 15
 
     /**
-     * Minimum number of days between the invoice, which is the prior notification of the debit, and the debit (decision
-     * 5, accepted in article 22 of the terms of use). A code constant, not a database CHECK: a contractual delay must
-     * not need a migration to change (C17 of billing sprint F4, adjusted on 09/12).
+     * Minimum number of days between our invoice e-mail, which is the prior notification of the debit, and the debit
+     * (decision 5, accepted in article 22 of the terms of use). Applied twice: to the due date printed at the issue
+     * ([dueDateOf]) and to the date the e-mail announces when it leaves ([announcedSettlementDateOf]). A code constant,
+     * not a database CHECK: a contractual delay must not need a migration to change (C17 of billing sprint F4, adjusted
+     * on 09/12).
      */
     const val MIN_NOTICE_DAYS = 10
 
     /**
-     * Due date of an invoice issued on [issueDate] (billing sprint F4, C7): the [DUE_DAY] of the same month when that
-     * leaves at least [MIN_NOTICE_DAYS] days (an issue up to the 5th), otherwise the [DUE_DAY] of the next month, so that
-     * an invoice caught up late never announces a debit at less than [MIN_NOTICE_DAYS] days.
+     * Due date printed on an invoice issued on [issueDate] (billing sprint F4, C7): the [DUE_DAY] of the same month when
+     * that leaves at least [MIN_NOTICE_DAYS] days (an issue up to the 5th), otherwise the [DUE_DAY] of the next month.
+     * Also the first [DUE_DAY] that leaves [MIN_NOTICE_DAYS] days after any day. The e-mail may leave later than the
+     * issue: the date it announces is [announcedSettlementDateOf].
      */
     fun dueDateOf(issueDate: LocalDate): LocalDate {
         val sameMonth = issueDate.withDayOfMonth(DUE_DAY)
         return if (!issueDate.plusDays(MIN_NOTICE_DAYS.toLong()).isAfter(sameMonth)) sameMonth else sameMonth.plusMonths(1)
     }
+
+    /**
+     * The debit date (or transfer deadline) our invoice e-mail announces when it leaves on [sendingDay] (Paris day), for
+     * an invoice whose printed due date is [dueDate] (Klem's decision of 09/12, « Reporter au 15 suivant »): [dueDate]
+     * when it still leaves at least [MIN_NOTICE_DAYS] days, otherwise the next [DUE_DAY] that leaves them
+     * ([dueDateOf] of [sendingDay]), which is after [dueDate]. Never a past date, never less than [MIN_NOTICE_DAYS] days
+     * of notice. The Qonto invoice keeps its printed due date; no penalty applies for the move.
+     */
+    fun announcedSettlementDateOf(dueDate: LocalDate, sendingDay: LocalDate): LocalDate =
+        if (!sendingDay.plusDays(MIN_NOTICE_DAYS.toLong()).isAfter(dueDate)) dueDate else dueDateOf(sendingDay)
 
     /**
      * The month the pass of the 1st bills at [now]: the month before the Paris month of `now − grace`. The grace
@@ -44,6 +58,9 @@ object BillingPeriod {
 
     /** Europe/Paris month of [instant]. */
     fun monthOf(instant: Instant): YearMonth = YearMonth.from(instant.atZone(AccountingOperationService.ZONE))
+
+    /** Europe/Paris day of [instant] (23:30 UTC on the 5th is already the 6th in Paris). */
+    fun dayOf(instant: Instant): LocalDate = LocalDate.ofInstant(instant, AccountingOperationService.ZONE)
 
     /** First instant of [month] in Europe/Paris (inclusive). */
     fun startOf(month: YearMonth): Instant = AccountingOperationService.startOf(month.atDay(1))

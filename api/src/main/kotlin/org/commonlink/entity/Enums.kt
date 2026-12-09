@@ -837,7 +837,7 @@ enum class BillingInvoiceStatus {
 
 /**
  * Why a monthly invoice waits (`CALCULATED` or `ISSUED`) or is `BLOCKED` (billing sprint F4, column `issue_problem`,
- * CHECK `chk_billing_invoices_issue_problem` in V117, identical to these entries). A waiting invoice is retried at each
+ * CHECK `chk_billing_invoices_issue_problem` in V117, replaced in V118, identical to these entries). A waiting invoice is retried at each
  * pass; a technical alert is raised only when the reason changes.
  */
 enum class BillingInvoiceIssueProblem {
@@ -868,6 +868,12 @@ enum class BillingInvoiceIssueProblem {
     /** Our invoice e-mail could not be sent; retried at the next pass. */
     EMAIL_FAILED,
 
+    /**
+     * `ISSUED` for more than 24 hours ([BillingInvoice.issuedAt]) and still waiting for its PDF or for an answer of Qonto
+     * (re-read, client, e-invoicing): recorded once so that the alert is raised once (V118); retried at each pass.
+     */
+    QONTO_DELAYED,
+
     /** `BLOCKED`: Qonto's total or VAT differs from ours. */
     TOTAL_MISMATCH,
 
@@ -889,9 +895,14 @@ enum class BillingInvoiceSendChannel {
  * entries); F5 debits only the invoices announced as [DIRECT_DEBIT].
  */
 enum class BillingInvoiceSettlement {
-    /** A debit on the due date, under the association's approved direct debit mandate (amount, date, RUM, ICS). */
+    /**
+     * A debit on the announced date ([BillingInvoice.announcedSettlementDate]: the due date, or a later 15th when the
+     * e-mail left too late), under the association's approved direct debit mandate (amount, date, RUM, ICS). A mandate
+     * revoked after this announcement changes nothing here: the invoice keeps this value and gets neither transfer
+     * instructions nor a new e-mail (not handled before F6).
+     */
     DIRECT_DEBIT,
 
-    /** No direct debit mandate in force when the e-mail left: to be paid by transfer by the due date. */
+    /** No direct debit mandate in force when the e-mail left: to be paid by transfer by the announced date. */
     TRANSFER,
 }

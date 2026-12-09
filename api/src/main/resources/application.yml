@@ -357,9 +357,9 @@ app:
       # true = an invoice whose client is reachable goes by the e-invoicing network (send_by_einvoice), then our e-mail
       # without PDF; false = always the PDF by our e-mail. On locally for the demo mode.
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
-      # Path, on app.frontend-url, of the link of the invoice e-mail: the Billing tab (F8 part 1); set it to the
-      # dashboard home (/fr/dashboard/association) while that tab is not deployed.
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+      # Path, on app.frontend-url, of the link of the invoice e-mail: the association's dashboard home, since the Billing
+      # tab does not exist yet; F8 part 1 switches this default to its tab.
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
 
 commonlink:
   compliance:
