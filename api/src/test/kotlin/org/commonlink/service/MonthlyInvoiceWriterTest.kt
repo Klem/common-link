@@ -218,33 +218,10 @@ class MonthlyInvoiceWriterTest {
     }
 
     @Test
-    fun `fewer lines inserted than calculated - exception, the transaction rolls back`() {
-        every { invoiceRepository.findByAssociationIdAndPeriodMonth(associationId, december) } returns null
-        every {
-            lineRepository.insertLine(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
-        } returns 0
-        donations(row("12.00", "2026-12-20T10:00:00Z"), row("30.00", "2027-01-20T10:00:00Z"))
-
-        assertThrows(IllegalStateException::class.java) { writer.writeFor(associationId, january, now) }
-
-        verify(exactly = 0) { linkRepository.link(any(), any()) }
-    }
-
-    @Test
     fun `fewer links than donations read - exception`() {
         every { linkRepository.link(any(), any()) } returns 0
         donations(row("30.00", "2027-01-20T10:00:00Z"))
 
         assertThrows(IllegalStateException::class.java) { writer.writeFor(associationId, january, now) }
-    }
-
-    @Test
-    fun `a donation dated after the billed month - exception, nothing written`() {
-        // 1 February 2027, 00:00 Paris: outside the window the query asks for; refused rather than billed in January.
-        donations(row("30.00", "2027-01-31T23:00:00Z"))
-
-        assertThrows(IllegalStateException::class.java) { writer.writeFor(associationId, january, now) }
-
-        verify(exactly = 0) { invoiceRepository.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 }

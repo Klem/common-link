@@ -62,9 +62,9 @@ class MonthlyInvoiceWriter(
      * links (a donation collected meanwhile stays unbilled and goes to the next invoice).
      *
      * @param now Creation instant of the invoice and its lines, truncated to the microsecond by the caller.
-     * @throws IllegalStateException when a donation read is after [month], when fewer lines than calculated were
-     *   inserted, or when fewer links than donations read were inserted (a donation vanished): the transaction rolls
-     *   back, the association is retried at the next pass.
+     * @throws IllegalStateException when fewer links than donations read were inserted (a donation vanished): the
+     *   transaction rolls back, the association is retried at the next pass. The query's window and the line CHECK
+     *   of V116 already exclude a donation dated after [month]; a failed line insert throws.
      */
     @Transactional
     fun writeFor(associationId: UUID, month: YearMonth, now: Instant): MonthlyInvoiceWriteResult {
@@ -74,7 +74,6 @@ class MonthlyInvoiceWriter(
         if (donations.isEmpty()) return MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.NOTHING_TO_BILL)
 
         val amounts = BillingCalculator.computeInvoice(BillingPeriod.bySourceMonth(donations))
-        check(amounts.lines.all { it.sourceMonth <= month }) { "A donation billed for $month is dated after it" }
         // Read after the donations, by association: the cited invoice is always this association's. Should another
         // instance write the invoice of a source month meanwhile with the same donations, the link key rolls this back.
         val references = amounts.lines.filter { it.sourceMonth < month }.associate { line ->
@@ -97,7 +96,7 @@ class MonthlyInvoiceWriter(
         )
         if (inserted == 0) return MonthlyInvoiceWriteResult(MonthlyInvoiceOutcome.ALREADY_INVOICED)
 
-        val written = amounts.lines.sumOf { line ->
+        amounts.lines.forEach { line ->
             lineRepository.insertLine(
                 id = UUID.randomUUID(),
                 invoiceId = invoiceId,
@@ -113,7 +112,6 @@ class MonthlyInvoiceWriter(
                 now = now,
             )
         }
-        check(written == amounts.lines.size) { "Wrote $written lines out of ${amounts.lines.size}" }
 
         val linked = donations.map { it.getId() }.chunked(LINK_CHUNK).sumOf { linkRepository.link(invoiceId, it) }
         check(linked == donations.size) { "Linked $linked donations out of ${donations.size}" }
