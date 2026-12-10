@@ -292,8 +292,12 @@ de Qonto perdue puis prélèvement retrouvé sans doublon ; rejet pour provision
 de présenté de nouveau) et les contraintes de la base (un prélèvement par facture et par date, un rappel par
 association et par date) sont exécutés sur une vraie base PostgreSQL. Exécution du 10 décembre 2026 : les
 22 classes de test sur vraie base PostgreSQL (139 tests) et la suite complète hors conteneurs (2 730 tests,
-dont 4 ignorés), sans échec. Recette dans l'environnement de test de Qonto : non encore faite à la date de
-rédaction ; cet environnement ne présente de toute façon aucun prélèvement à une banque.
+dont 4 ignorés), sans échec. Recette dans l'environnement de test de Qonto le 10 décembre 2026, avec le vrai
+client de la plateforme et un mandat de prélèvement signé : prélèvement de 0,20 € créé (montant, référence, mandat
+et date relus tels qu'envoyés), retrouvé par la recherche qui suit une réponse perdue (et pas à une autre date), sa
+collection relue « en attente », une facture de test marquée payée puis relue « payée », le prélèvement annulé et
+sa collection relue « annulée ». Cet environnement ne présente aucun prélèvement à une banque : l'encaissement, le
+rejet et le remboursement n'y ont pas été observés.
 
 Exécution du 6 décembre 2026 : les cinq classes de test touchées en dernier (98 tests) et la suite
 complète hors conteneurs (2 473 tests), sans échec.
