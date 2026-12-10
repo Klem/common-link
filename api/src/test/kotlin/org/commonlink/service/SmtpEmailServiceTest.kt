@@ -267,7 +267,6 @@ class SmtpEmailServiceTest {
         creditorIcs = "FR77ZZZ8B4614",
         creditorIban = if (settlement == BillingInvoiceSettlement.TRANSFER) ourIban else null,
         creditorBic = if (settlement == BillingInvoiceSettlement.TRANSFER) "QNTOFRP1XXX" else null,
-        dashboardUrl = "https://app.example.org/fr/dashboard/association",
         pdfFileName = if (channel == BillingInvoiceSendChannel.EMAIL) "facture-F-2027-001.pdf" else null,
         pdfBytes = if (channel == BillingInvoiceSendChannel.EMAIL) byteArrayOf(1, 2, 3) else null,
     )
@@ -311,8 +310,10 @@ class SmtpEmailServiceTest {
             "Prélèvement : le vendredi 15 janvier 2027, sur le compte $associationMaskedIban.",
             "Mandat de prélèvement : référence (RUM) 01M908RXWQY8Z6F7X5V9H5W0SC ; créancier CommonLink SAS, identifiant créancier SEPA (ICS) FR77ZZZ8B4614.",
             "Vous n'avez rien à faire : le montant sera prélevé à cette date.",
-            "Votre espace CommonLink : <a href=\"https://app.example.org/fr/dashboard/association\">",
         ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        // No link to the association's space until the Billing screen is online (Julian's text of 10/12/2026).
+        assertFalse(html.contains("Votre espace"), html)
+        assertFalse(html.contains("dashboard"), html)
         assertFalse(html.contains(ourIban), "our IBAN only in the transfer block")
         assertFalse(html.contains("virement"), html)
         val attachment = attachments(message).single()
@@ -404,14 +405,14 @@ class SmtpEmailServiceTest {
             MonthlyInvoiceEmail(
                 "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15),
                 BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT, "RUM", "FR76 •••• 4521",
-                "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, "https://app.example.org", null, null,
+                "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, null, null,
             )
         }
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
             MonthlyInvoiceEmail(
                 "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("1.00"), LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15),
                 BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, null, null,
-                "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, "https://app.example.org", null, null,
+                "CommonLink SAS", "FR77ZZZ8B4614", ourIban, null, null, null,
             )
         }
     }

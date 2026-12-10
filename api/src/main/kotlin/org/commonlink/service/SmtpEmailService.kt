@@ -450,7 +450,8 @@ class SmtpEmailService(
      * announced date as deadline); our IBAN appears in the transfer block only. When the announced date is not the
      * printed due date (the e-mail left too late for it, or after it), one sentence says the due date is moved to it to
      * leave the 10 days of notice, without penalty. Every value is HTML-escaped. The direct debit block says a reminder
-     * leaves 5 days before (F5, C87; text to be validated by Julian).
+     * leaves 5 days before (F5, C87; text to be validated by Julian). No link to the association's space until the
+     * Billing screen is online (Julian's text of 10/12/2026, billing part 2).
      */
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
@@ -489,11 +490,7 @@ class SmtpEmailService(
         } else {
             null
         }
-        val link = escapeHtml(email.dashboardUrl)
-        setSignedHtml(
-            helper,
-            listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved, "<p>Votre espace CommonLink : <a href=\"$link\">$link</a></p>").joinToString("\n"),
-        )
+        setSignedHtml(helper, listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved).joinToString("\n"))
         if (withPdf) helper.addAttachment(email.pdfFileName!!, ByteArrayDataSource(email.pdfBytes!!, "application/pdf"))
         mailSender.send(message)
     }

@@ -4254,7 +4254,7 @@
           "fees": {
             "q": "How much does it cost?",
             "payment": "<strong>On the payment side, nothing</strong>: HelloAsso charges your association no fees.",
-            "platform": "CommonLink charges a commission of 8% excl. VAT (9.6% incl. VAT) on donations paid during the month. It is invoiced separately at the end of the month and paid by bank transfer no later than the end of the following month, so you can use the money before paying it. It is never deducted from donations."
+            "platform": "CommonLink charges a commission of 8% excl. VAT (9.6% incl. VAT) on donations paid during the month. It is invoiced separately on the 1st of the following month and collected by direct debit on the 15th, so you can use the money before paying it. It is never deducted from donations."
           },
           "whyKey": {
             "q": "Why a key, and not a “Log in” button?",
@@ -4335,6 +4335,7 @@
       "label": "I accept the",
       "link": "Terms of Use (CGU)"
     },
+    "remainingFunds": "If part of the funds cannot be used for the project as planned, {associationName} may allocate it to its other activities or its running costs. This choice is stated in the closing report.",
     "consent": {
       "label": "I have read the",
       "link": "privacy policy"

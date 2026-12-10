@@ -11,6 +11,9 @@ import java.time.YearMonth
  * the prior notification of the debit. Built by [MonthlyInvoiceDeliverer]; two versions ([channel]) and two settlement
  * blocks ([settlement]).
  *
+ * No link to the association's space: Julian's text of 10/12/2026 adds « Vous la retrouvez aussi dans votre espace,
+ * rubrique Facturation : {lien} » only once the Billing screen is online (billing part 2, F8).
+ *
  * Not a `data class`: [toString] prints neither the address, nor an IBAN, nor the PDF.
  *
  * @param recipient The association's contact e-mail (decision 11).
@@ -31,7 +34,6 @@ import java.time.YearMonth
  * @param creditorIcs CommonLink's SEPA Creditor Identifier.
  * @param creditorIban **Our** IBAN, for a transfer only (billing invariant on IBANs, decision 30); null otherwise.
  * @param creditorBic Our BIC, for a transfer, when Qonto gives it.
- * @param dashboardUrl Link to the association's space (`app.frontend-url` + `app.billing.invoice-issue.invoices-page-path`).
  * @param pdfFileName Name of the attached PDF; required for the [BillingInvoiceSendChannel.EMAIL] version only.
  * @param pdfBytes The stored PDF; required for the [BillingInvoiceSendChannel.EMAIL] version only.
  */
@@ -50,7 +52,6 @@ class MonthlyInvoiceEmail(
     val creditorIcs: String,
     val creditorIban: String?,
     val creditorBic: String?,
-    val dashboardUrl: String,
     val pdfFileName: String?,
     val pdfBytes: ByteArray?,
 ) {

@@ -4254,7 +4254,7 @@
           "fees": {
             "q": "Combien ça coûte ?",
             "payment": "<strong>Côté paiement, rien</strong> : HelloAsso ne facture aucun frais à votre association.",
-            "platform": "CommonLink perçoit une commission de 8 % HT, soit 9,6 % TTC, sur les dons payés dans le mois. Elle vous est facturée à part en fin de mois et se règle par virement au plus tard à la fin du mois suivant : vous pouvez utiliser l'argent avant de la régler. Elle n'est jamais prélevée sur les dons."
+            "platform": "CommonLink perçoit une commission de 8 % HT, soit 9,6 % TTC, sur les dons payés dans le mois. Elle vous est facturée à part le 1er du mois suivant et prélevée le 15 : vous pouvez utiliser l'argent avant de la régler. Elle n'est jamais déduite des dons."
           },
           "whyKey": {
             "q": "Pourquoi une clé, et pas un bouton « Se connecter » ?",
@@ -4335,6 +4335,7 @@
       "label": "J'accepte les",
       "link": "Conditions Générales d'Utilisation (CGU)"
     },
+    "remainingFunds": "Si une partie des fonds ne peut pas servir au projet comme prévu, {associationName} peut l'affecter à ses autres actions ou à son fonctionnement. Ce choix est indiqué dans le bilan de clôture.",
     "consent": {
       "label": "J'ai pris connaissance de la",
       "link": "politique de confidentialité"

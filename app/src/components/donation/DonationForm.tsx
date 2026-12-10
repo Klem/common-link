@@ -423,6 +423,11 @@ export function DonationForm({
             {t(errors.cguVersion.message as Parameters<typeof t>[0])}
           </p>
         )}
+        {/* Remaining-funds clause (donors' terms art. 18, model agreement art. 1): the donor learns it before
+            giving. Kept out of the HelloAsso block, whose imposed cart text must stay right above its button. */}
+        <p style={{ ...styles.hint, marginTop: 12, marginBottom: 0 }} data-testid="remaining-funds-clause">
+          {t('remainingFunds', { associationName: tracking.associationName })}
+        </p>
       </div>
 
       {submitError && (

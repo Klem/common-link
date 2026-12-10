@@ -56,9 +56,10 @@ data class BillingProperties(
      * @property eInvoicingEnabled `BILLING_E_INVOICING_ENABLED`: false = every invoice goes as a PDF by our e-mail, the
      *   client's reachability is not even read (staging: the sandbox has no e-invoicing); true locally (demo mode) and in
      *   production.
-     * @property invoicesPagePath  `BILLING_INVOICES_PAGE_PATH`: path, on `app.frontend-url`, of the link of our invoice
-     *   e-mail; the association's dashboard home (`/fr/dashboard/association`) by default, since the Billing tab does not
-     *   exist yet (C21). F8 part 1 switches the default to its tab, in its own commit.
+     * @property invoicesPagePath  `BILLING_INVOICES_PAGE_PATH`: path, on `app.frontend-url`, of the link of our debit
+     *   reminder e-mail; the association's dashboard home (`/fr/dashboard/association`) by default, since the Billing
+     *   screen does not exist yet (C21). The invoice e-mail carries no link until then (Julian's text of 10/12/2026); F8
+     *   switches the default to the Billing screen and gives the invoice e-mail its link back, in its own commit.
      */
     data class InvoiceIssue(
         val enabled: Boolean = false,

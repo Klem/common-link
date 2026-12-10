@@ -73,7 +73,6 @@ class MonthlyInvoiceDelivererTest {
         invoiceRepository, documentRepository, profileRepository, mandateRepository, store, gateway, emailService, alerts,
         BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = true, eInvoicingEnabled = eInvoicing, invoicesPagePath = "/fr/dashboard/association")),
         SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS Antibes"),
-        "https://app.example.org/",
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     private fun approvedMandate() = DirectDebitMandate(
@@ -216,7 +215,6 @@ class MonthlyInvoiceDelivererTest {
             assertEquals("FR76 •••• •••• •••• •••• 0189", maskedIban)
             assertEquals("FR77ZZZ8B4614", creditorIcs)
             assertNull(creditorIban)
-            assertEquals("https://app.example.org/fr/dashboard/association", dashboardUrl)
             assertEquals("facture-F-2027-001.pdf", pdfFileName)
         }
     }

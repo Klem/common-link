@@ -547,7 +547,7 @@
         },
         {
           "paragraphs": [
-            "CommonLink : la société identifiée en tête des présentes. Plateforme : l'environnement numérique permettant de présenter des campagnes, de recevoir des dons et de tracer les paiements. Organisme : l'association ou le fonds de dotation utilisant le service. Campagne : l'opération de collecte présentée par l'organisme. Don : le versement effectué sans contrepartie par un donateur au bénéfice de l'organisme. Bénéficiaire : la personne ou l'entité à laquelle l'organisme verse des fonds dans le cadre d'une campagne. Paiement tracé : un paiement effectué par l'organisme depuis la plateforme, enregistré et publié. Prestataire de paiement : l'établissement auprès duquel l'organisme encaisse ses dons, HelloAsso ou Mollie, dans les conditions de l'article 7. Page de paiement : la page du prestataire de paiement sur laquelle le donateur règle son don. Formulaires HelloAsso de l'association : les formulaires de don, d'adhésion ou de billetterie que l'organisme crée lui-même sur helloasso.com, en dehors de la plateforme. Contribution volontaire : la somme facultative que HelloAsso propose au donateur de lui verser, en plus de son don, sur sa page de paiement."
+            "CommonLink : la société identifiée en tête des présentes. Plateforme : l'environnement numérique permettant de présenter des campagnes, de recevoir des dons et de tracer les paiements. Organisme : l'association ou le fonds de dotation utilisant le service. Campagne : l'opération de collecte présentée par l'organisme. Don : le versement effectué sans contrepartie par un donateur au bénéfice de l'organisme. Bénéficiaire : la personne ou l'entité à laquelle l'organisme verse des fonds dans le cadre d'une campagne. Paiement tracé : un paiement effectué par l'organisme depuis la plateforme, enregistré et publié. Prestataire de paiement : l'établissement auprès duquel l'organisme encaisse ses dons, HelloAsso ou Mollie, dans les conditions de l'article 7. Page de paiement : la page du prestataire de paiement sur laquelle le donateur règle son don. Formulaires HelloAsso de l'association : les formulaires de don, d'adhésion ou de billetterie que l'organisme crée lui-même sur helloasso.com, en dehors de la plateforme. Contribution volontaire : la somme facultative que HelloAsso propose au donateur de lui verser, en plus de son don, sur sa page de paiement. Mandat de prélèvement : autorisation donnée par l'organisme à CommonLink de prélever ses factures sur son compte bancaire, par prélèvement SEPA. Il est distinct du mandat fiscal (article 17)."
           ],
           "title": "Article 2. Définitions"
         },
@@ -628,7 +628,8 @@
         {
           "paragraphs": [
             "CommonLink n'exerce aucun contrôle éditorial préalable sur les campagnes et n'apprécie pas la valeur des projets présentés.",
-            "Une campagne publiée peut être retirée si elle relève d'un cas exclu. L'organisme est informé de la décision, peut présenter ses observations et la contester. Chaque retrait est consigné avec son motif et sa date."
+            "Une campagne publiée peut être retirée si elle relève d'un cas exclu. L'organisme est informé de la décision, peut présenter ses observations et la contester. Chaque retrait est consigné avec son motif et sa date.",
+            "La publication d'une campagne suppose un mandat de prélèvement en vigueur (article 22)."
           ],
           "title": "Article 12. Publication et retrait"
         },
@@ -712,8 +713,9 @@
         },
         {
           "paragraphs": [
-            "La commission est facturée en fin de mois, sur la base des dons encaissés au cours du mois. Aucune facture n'est émise pour un mois sans collecte.",
-            "La facture est réglée par virement, au plus tard à la fin du mois suivant celui de son émission.",
+            "La commission est facturée le 1er du mois suivant, sur la base des dons encaissés au cours du mois. Aucune facture n'est émise pour un mois sans don. Les factures sont émises et transmises sous forme électronique.",
+            "Elle est prélevée le 15 de ce mois, par prélèvement SEPA, sur le compte désigné dans le mandat de prélèvement signé par l'organisme. La facture indique le montant et la date du prélèvement. Elle vaut notification préalable : l'organisme accepte qu'elle lui parvienne au moins dix jours avant le prélèvement. Un rappel lui est envoyé cinq jours avant.",
+            "L'organisme signe le mandat de prélèvement en ligne, sur la page de Qonto, la banque de CommonLink, avant de publier une campagne. Après la clôture d'une campagne, si aucune autre de ses campagnes n'est publiée ou en pause, CommonLink met fin au mandat de prélèvement une fois toutes ses factures réglées, sans démarche de l'organisme. Si l'organisme révoque le mandat de prélèvement alors qu'une campagne est publiée ou en pause, ou qu'une facture reste due, la collecte de ses campagnes est suspendue jusqu'à la signature d'un nouveau mandat de prélèvement. Tant qu'aucun nouveau mandat n'est signé, il règle les factures dues par virement. Une fois ce nouveau mandat signé, les factures encore dues sont prélevées le 15, au plus tôt dix jours après la signature, et CommonLink l'en informe lors de la signature. Un mandat de prélèvement qui n'a donné lieu à aucun prélèvement pendant trente-six mois devient caduc : l'organisme en signe un nouveau avant de publier une nouvelle campagne.",
             "La commission n'est jamais déduite des dons.",
             "Un don remboursé ou annulé après facturation donne lieu à régularisation sur la facture suivante. L'organisme informe sans délai CommonLink de tout remboursement ou de toute contestation de paiement intervenu sur son compte Mollie."
           ],
@@ -722,7 +724,8 @@
         {
           "paragraphs": [
             "En cas de retard de paiement, des pénalités sont exigibles de plein droit, sans mise en demeure préalable, au taux d'intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de dix points de pourcentage.",
-            "Une indemnité forfaitaire pour frais de recouvrement de quarante euros est également due par facture en retard. Lorsque les frais de recouvrement exposés sont supérieurs à ce montant, une indemnisation complémentaire peut être demandée sur justificatifs."
+            "Une indemnité forfaitaire pour frais de recouvrement de quarante euros est également due par facture en retard. Lorsque les frais de recouvrement exposés sont supérieurs à ce montant, une indemnisation complémentaire peut être demandée sur justificatifs.",
+            "En cas de rejet d'un prélèvement, ou de remboursement d'un prélèvement obtenu par l'organisme auprès de sa banque, CommonLink le présente à nouveau, après en avoir informé l'organisme au moins dix jours avant. Si l'organisme conteste le montant de la facture, CommonLink ne la présente pas à nouveau avant d'avoir répondu à sa contestation. Si cette nouvelle présentation échoue, la somme due est prélevée le 15, au plus tôt dix jours après cet échec, avec la facture du mois s'il y en a une, et CommonLink l'en informe dès cet échec. L'organisme peut aussi la régler plus tôt par virement. Si ce prélèvement échoue encore, l'article 31 s'applique. À défaut de mandat de prélèvement en vigueur, l'organisme règle la somme due par virement."
           ],
           "title": "Article 23. Retard de paiement"
         },
@@ -779,6 +782,7 @@
           "paragraphs": [
             "CommonLink peut suspendre tout ou partie de l'accès au service dans les cas suivants : soupçon de fraude ou d'usage illicite, non-respect répété de l'obligation de traçage prévue à l'article 14, information d'inscription inexacte ou devenue caduque, perte des conditions d'éligibilité, impayé persistant, ou lorsqu'une obligation légale l'impose.",
             "La suspension est notifiée et motivée. Sauf en cas de fraude, d'usage illicite ou d'obligation légale, elle ne prend effet qu'à l'expiration d'un délai de quinze jours permettant à l'organisme de régulariser.",
+            "Par exception, la suspension de la collecte qui suit la révocation du mandat de prélèvement (article 22) prend effet immédiatement, sans notification préalable ni délai de régularisation. Elle prend fin dès la signature d'un nouveau mandat de prélèvement.",
             "L'organisme est informé des mesures prises, sauf lorsque la loi l'interdit."
           ],
           "title": "Article 31. Suspension"
@@ -805,6 +809,7 @@
             "Les pages des campagnes restent accessibles.",
             "Le compte de paiement ouvert au nom de l'organisme lui demeure acquis. Lorsque l'organisme encaisse par HelloAsso, CommonLink supprime les éléments d'accès à son compte HelloAsso. L'organisme peut retirer de son espace HelloAsso l'adresse de notification de CommonLink et y régénérer ses identifiants.",
             "Les commissions dues au titre des dons encaissés avant la fin du contrat restent exigibles.",
+            "Le mandat de prélèvement reste en vigueur pour le règlement des sommes dues à la fin du contrat. CommonLink y met fin une fois ces sommes réglées.",
             "En cas de cessation d'activité de CommonLink, l'organisme conserve son compte de paiement, son compte bancaire et les fonds qu'il a collectés. Les organismes et les donateurs sont informés préalablement, et les pages des campagnes restent accessibles. CommonLink supprime alors les éléments d'accès aux comptes HelloAsso des organismes et désactive son adresse de notification.",
             "La fin du contrat n'entraîne pas la suppression immédiate des données de l'organisme. CommonLink conserve celles que la loi lui impose de conserver, notamment pendant cinq ans au titre de ses obligations de lutte contre le blanchiment des capitaux et le financement du terrorisme. À l'expiration de ces durées, les données sont supprimées."
           ],
@@ -838,7 +843,7 @@
         },
         {
           "paragraphs": [
-            "Les enregistrements informatiques conservés par CommonLink, notamment ceux relatifs à l'acceptation des présentes, aux campagnes, aux dons et aux paiements, font foi entre les parties, sauf preuve contraire."
+            "Les enregistrements informatiques conservés par CommonLink, notamment ceux relatifs à l'acceptation des présentes, à la signature du mandat de prélèvement, aux campagnes, aux dons et aux paiements, font foi entre les parties, sauf preuve contraire."
           ],
           "title": "Article 38. Convention de preuve"
         },
@@ -948,7 +953,7 @@
         }
       ],
       "intro": "CommonLink, société par actions simplifiée à capital variable au capital de 10 000 euros, siège social 1047 Chemin des Impiniers, 06220 Vallauris, immatriculée au registre du commerce et des sociétés d'Antibes sous le numéro 105 153 928. Courriel : contact@common-link.org. Immatriculation ORIAS 26010395.",
-      "lastUpdated": "Version en vigueur au 24 novembre 2026",
+      "lastUpdated": "Version en vigueur au 10 décembre 2026",
       "title": "Conditions générales d'utilisation applicables aux organismes bénéficiaires"
     },
     "cguDonors": {
@@ -1090,6 +1095,7 @@
         {
           "paragraphs": [
             "CommonLink publie, pour chaque campagne, les versements effectués par l'organisme bénéficiaire vers ses propres bénéficiaires, avec leur destinataire et leur montant, ainsi que le bilan de clôture établi par l'organisme. Lorsque le destinataire est une personne physique, son nom n'est pas publié, sauf s'il s'agit d'un professionnel immatriculé payé pour son activité : le paiement apparaît avec la nature de la dépense et son montant, et les rémunérations en un montant groupé.",
+            "Si une partie des fonds ne peut pas servir au projet comme prévu, l'organisme bénéficiaire peut l'affecter à ses autres actions ou à son fonctionnement. Il l'indique dans le bilan de clôture.",
             "Cette information porte sur les mouvements que CommonLink constate. Elle ne constitue ni un audit, ni une certification, ni une vérification de l'usage réel des sommes versées, qui relèvent de la seule responsabilité de l'organisme bénéficiaire.",
             "Les informations descriptives d'une campagne, notamment son objet, son budget prévisionnel et son résultat attendu, sont fournies par l'organisme bénéficiaire sous sa responsabilité."
           ],
@@ -1236,7 +1242,7 @@
         }
       ],
       "intro": "CommonLink, société par actions simplifiée à capital variable au capital de 10 000 euros, siège social 1047 Chemin des Impiniers, 06220 Vallauris, immatriculée au registre du commerce et des sociétés d'Antibes sous le numéro 105 153 928. Courriel : contact@common-link.org. Immatriculation ORIAS 26010395.",
-      "lastUpdated": "Version en vigueur au 24 novembre 2026",
+      "lastUpdated": "Version en vigueur au 10 décembre 2026",
       "title": "Conditions générales d'utilisation applicables aux donateurs"
     },
     "complaints": {
@@ -1382,7 +1388,8 @@
       "articles": [
         {
           "paragraphs": [
-            "Le donateur verse une somme d'argent à l'organisme bénéficiaire, sans contrepartie et avec une intention libérale, afin de soutenir la campagne qu'il a choisie."
+            "Le donateur verse une somme d'argent à l'organisme bénéficiaire, sans contrepartie et avec une intention libérale, afin de soutenir la campagne qu'il a choisie.",
+            "L'organisme bénéficiaire affecte le don au projet présenté dans la campagne. Si une partie des fonds ne peut pas servir au projet comme prévu, il peut l'affecter à ses autres actions ou à son fonctionnement, et l'indique dans le bilan de clôture de la campagne."
           ],
           "title": "1. Objet du don"
         },
@@ -1443,7 +1450,7 @@
         "title": "L'intermédiaire"
       },
       "intro": "Ce document décrit le cadre applicable à tout don effectué sur CommonLink. Il n'y a rien à signer : il est mis à votre disposition avant votre don, conformément à la réglementation applicable aux intermédiaires en financement participatif.",
-      "lastUpdated": "Version en vigueur au 17 novembre 2026",
+      "lastUpdated": "Version en vigueur au 10 décembre 2026",
       "meta": "Mis à disposition en application de l'article R.548-10 I du code monétaire et financier",
       "parties": {
         "donor": "Le donateur, personne physique identifiée lors de son don par ses nom, prénom, adresse postale et adresse électronique.",
@@ -1485,7 +1492,8 @@
                 "Nous vous demandons également trois documents : vos statuts, votre récépissé de déclaration ou votre insertion au Journal officiel, et la pièce d'identité de votre représentant légal.",
                 "Ces informations et ces documents servent à vérifier l'existence et l'identité de la structure, à permettre la collecte, et à respecter nos obligations de lutte contre le blanchiment des capitaux et le financement du terrorisme.",
                 "Nous produisons également, à partir de ces informations, des alertes de vigilance lorsqu'un contrôle le nécessite.",
-                "Si vous encaissez par HelloAsso, nous conservons aussi, sous forme chiffrée, les éléments d'accès à votre compte HelloAsso, et la trace de l'autorisation que vous nous donnez : qui l'a donnée, quand, et sur quelle version du texte. HelloAsso nous adresse également des notifications sur les autres paiements de votre association, comme les adhésions ou la billetterie : nous les écartons dès leur réception, sans les conserver ni les exploiter. Les documents que HelloAsso vous demande pour sa propre vérification lui sont transmis directement ; nous ne les recevons pas."
+                "Si vous encaissez par HelloAsso, nous conservons aussi, sous forme chiffrée, les éléments d'accès à votre compte HelloAsso, et la trace de l'autorisation que vous nous donnez : qui l'a donnée, quand, et sur quelle version du texte. HelloAsso nous adresse également des notifications sur les autres paiements de votre association, comme les adhésions ou la billetterie : nous les écartons dès leur réception, sans les conserver ni les exploiter. Les documents que HelloAsso vous demande pour sa propre vérification lui sont transmis directement ; nous ne les recevons pas.",
+                "Pour régler nos factures par prélèvement, l'association signe un mandat de prélèvement sur la page de Qonto, notre banque, où elle saisit son IBAN. Nous enregistrons le nom, la fonction et le lieu de signature déclarés par le signataire, l'adresse électronique du compte, l'adresse IP, la date et l'heure de la demande. Qonto nous transmet l'IBAN, la référence et l'état du mandat. Ces données servent au règlement de nos factures et à la preuve du mandat ; ce traitement est nécessaire à l'exécution du contrat."
               ],
               "title": "Si vous inscrivez une association ou un fonds de dotation"
             },
@@ -1553,6 +1561,10 @@
                 "six ans à compter de la fin de l'autorisation, puis suppression"
               ],
               [
+                "Le mandat de prélèvement et les preuves d'acceptation de nos conditions",
+                "pendant toute la durée du contrat, puis cinq ans"
+              ],
+              [
                 "Les informations sur un paiement reçu d'une association",
                 "cinq ans à compter du paiement, puis suppression ; la publication reste visible sur la page de la campagne"
               ]
@@ -1565,6 +1577,7 @@
             "<b>L'organisme bénéficiaire de votre don.</b> Il connaît votre identité, notamment parce que c'est lui le déclarant de votre reçu fiscal. Il ne peut en faire aucun autre usage que ceux liés à cette obligation et à la relation avec ses donateurs. Si vous avez choisi de ne pas apparaître publiquement sur la page de campagne, votre nom n'est pas affiché, mais l'organisme le connaît.",
             "<b>Nos prestataires techniques.</b> Vercel, qui héberge le site vitrine. Clever Cloud, qui héberge la plateforme en France. Proton, qui achemine nos courriers électroniques, y compris votre reçu fiscal.",
             "<b>Les prestataires de paiement.</b> HelloAsso ou Mollie, selon l'association que vous soutenez, encaisse votre don. Bridge exécute les virements que les associations font depuis la plateforme. Ils traitent vos données pour leur propre compte, dans les conditions qu'ils publient. Ils ne sont pas nos sous-traitants.",
+            "<b>Notre banque.</b> Qonto, notre banque, établie en France, qui reçoit la dénomination de l'association, l'adresse de son siège, une adresse électronique et, le cas échéant, son numéro SIREN, pour établir et transmettre nos factures et exécuter les prélèvements.",
             "Nous ne vendons ni ne louons vos données. La plateforme est hébergée dans l'Union européenne. Notre service de messagerie est établi en Suisse, pays reconnu par la Commission européenne comme offrant un niveau de protection adéquat. L'hébergeur du site vitrine, Vercel, est une société établie aux États-Unis : les données de connexion au site vitrine peuvent y être transférées, dans le respect des garanties prévues par le règlement européen sur la protection des données. Aucun autre transfert en dehors de l'Union européenne n'est effectué."
           ],
           "title": "Qui d'autre y accède"
@@ -1599,7 +1612,7 @@
           "title": "Modifications"
         }
       ],
-      "lastUpdated": "Version en vigueur au 24 novembre 2026",
+      "lastUpdated": "Version en vigueur au 10 décembre 2026",
       "title": "Politique de confidentialité"
     },
     "politiqueCookies": {
@@ -1747,7 +1760,7 @@
           "Minimum de facturation"
         ]
       },
-      "factureeEnFinDe": "Facturée en fin de mois",
+      "factureeLe1erPreleveeLe15": "Facturée le 1er du mois, prélevée le 15",
       "htSurLesDons": "8 % HT <t0>sur les dons collectés</t0>",
       "laCommissionEstFacturee": "La commission est facturée ensuite : vous pouvez utiliser l'argent avant de la régler.",
       "notreSeuleCommission": "Notre seule commission",
@@ -1755,7 +1768,7 @@
       "sansEngagement": "Sans engagement",
       "soitTtc": "Soit 9,6 % TTC.",
       "surCollectes": "Sur 100 € collectés,",
-      "surLesDonsDu": "Sur les dons du mois, réglée par virement le mois suivant."
+      "surLesDonsDu": "Sur les dons du mois précédent, par prélèvement SEPA."
     },
     "donor": {
       "associationRecoit": "L'association reçoit",
