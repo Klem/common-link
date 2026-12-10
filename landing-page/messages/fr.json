@@ -456,12 +456,15 @@
     },
     "partners": {
       "agenceDedieeAuxAssociations": "Agence 100 % dédiée aux associations et organisations à but non lucratif, spécialisée dans la gestion de la bourse Google Ad Grants et en publicité digitale. Certifiée Google Partner.",
+      "basicompta": "BasiCompta",
       "cabinetDeConseilEt": "Cabinet de conseil et de formation pour les organismes de l'économie sociale et solidaire. Gouvernance, modèle économique, structuration.",
+      "comptabiliteAssociative": "Comptabilité associative",
       "ekads": "Ekads",
       "ilsConnaissentLeMonde": "Ils connaissent le monde associatif",
+      "logicielDeComptabilite": "Logiciel de comptabilité conçu pour les trésoriers d'associations. Les opérations enregistrées sur CommonLink s'y importent en un seul fichier, prêtes à être validées.",
       "nosPartenaires": "Nos partenaires",
       "nosPartenairesInterviennentNi": "Nos partenaires n'interviennent ni dans la collecte, ni dans le traitement des dons.",
-      "nousAvanconsAvecDes": "Nous avançons avec des acteurs installés dans le secteur, sur la visibilité en ligne et sur la structuration des organisations.",
+      "nousAvanconsAvecDes": "Nous avançons avec des acteurs installés dans le secteur, sur la visibilité en ligne, la structuration des organisations et leur comptabilité.",
       "samsonConseilEtFormation": "Samson Conseil et Formation",
       "structurationEtGouvernance": "Structuration et gouvernance",
       "visibiliteEnLigne": "Visibilité en ligne"

@@ -68,6 +68,11 @@
 >   (filtres, cartes `.campaign-*`) le remplace dans un `.legal-page` transparent.
 > - **320px** : la maquette déborde (badges `nowrap` du hero d'accueil, montants
 >   « 0 € » des tarifs) ; le site reproduit fidèlement ce débordement.
+> - **Accueil, « Nos partenaires »** : la maquette n'a que des cartes texte (Ekads, Samson). À la demande de Klem
+>   (décembre 2026), chaque carte affiche le logo du partenaire (`public/partners/`, bloc de 56px repris de la
+>   version d'avant le 17/11/2026 : c'est la refonte `7f37f94` qui les avait retirés), une 3ᵉ carte BasiCompta est
+>   ajoutée, la grille passe à un minimum de 340px (3 cartes par ligne) et les liens s'ouvrent dans un nouvel onglet.
+>   Ne pas revenir à la maquette sur ce point tant qu'elle n'intègre pas les logos.
 > - Dégradés sérialisés différemment par Chromium entre `file://` et serveur
 >   (`0%` vs `0px`) : cosmétique dans le rapport.
 > - Quelques pixels d'antialiasing par page : bruit de rastérisation.
