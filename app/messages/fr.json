@@ -1894,7 +1894,7 @@
           },
           "notYet": {
             "q": "Pourquoi un don n’apparaît-il pas encore ?",
-            "arrival": "Un don reçu par HelloAsso apparaît ici <strong>une fois l’argent arrivé sur le compte bancaire de l’association</strong>. HelloAsso verse les dons par virement, quelques jours après le paiement : d’ici là, il manque la date de paiement, le don n’est ni affiché ni exporté.",
+            "arrival": "Un don reçu par HelloAsso apparaît ici <strong>une fois l’argent arrivé sur le compte bancaire de l’association</strong>. HelloAsso verse les dons par virement, à la demande ou une fois par mois selon le rythme choisi dans votre espace HelloAsso : d’ici là, il manque la date de paiement, le don n’est ni affiché ni exporté.",
             "export": "Dès son arrivée, il apparaît à la date du don et part avec votre prochain export « Depuis votre dernier export », même si le mois du don a déjà été exporté."
           },
           "dates": {

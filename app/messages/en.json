@@ -1894,7 +1894,7 @@
           },
           "notYet": {
             "q": "Why is a donation not listed yet?",
-            "arrival": "A donation received through HelloAsso shows here <strong>once the money has reached the association’s bank account</strong>. HelloAsso pays donations out by transfer, a few days after the payment: until then the payment date is missing, so the donation is neither shown nor exported.",
+            "arrival": "A donation received through HelloAsso shows here <strong>once the money has reached the association’s bank account</strong>. HelloAsso pays donations out by transfer, on request or once a month depending on the schedule chosen in your HelloAsso space: until then the payment date is missing, so the donation is neither shown nor exported.",
             "export": "As soon as it arrives, it shows at the donation’s date and goes out with your next « Since your last export » export, even if the donation’s month was already exported."
           },
           "dates": {
