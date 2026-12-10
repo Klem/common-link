@@ -80,8 +80,10 @@ class AccountingOperationServiceTest {
         exported: Boolean = false,
         campaign: String = "Classe verte",
         id: UUID = UUID.randomUUID(),
+        paidAt: String = at,
     ) = DonationOperationRow(
-        id, Instant.parse(at), BigDecimal(amount), "7541", UUID.randomUUID(), campaignId, campaign, name, anonymous, null, exported,
+        id, Instant.parse(at), BigDecimal(amount), "7541", UUID.randomUUID(), campaignId, campaign, name, anonymous, null,
+        Instant.parse(paidAt), exported,
     )
 
     private fun payout(
@@ -141,6 +143,21 @@ class AccountingOperationServiceTest {
         val dates = service.loadOperations(associationId, null, null, null).map { it.date }
 
         assertEquals(listOf(LocalDate.of(2026, 4, 1), LocalDate.of(2026, 2, 1), LocalDate.of(2026, 10, 25)), dates)
+    }
+
+    @Test
+    fun `the payment date is the Europe Paris day of the payment for a donation, the operation day for a payout`() {
+        donations = listOf(donation("2026-11-20T10:00:00Z", paidAt = "2026-11-30T23:30:00Z")) // 00:30 on 1 December, CET
+        payouts = listOf(payout("2026-11-03T23:30:00Z")) // 00:30 on 4 November
+
+        val ops = service.loadOperations(associationId, null, null, null).associateBy { it.kind }
+
+        val gift = ops.getValue(AccountingOperationKind.DONATION)
+        assertEquals(LocalDate.of(2026, 11, 20), gift.date)
+        assertEquals(LocalDate.of(2026, 12, 1), gift.paymentDate)
+        val expense = ops.getValue(AccountingOperationKind.PAYOUT)
+        assertEquals(LocalDate.of(2026, 11, 4), expense.date)
+        assertEquals(expense.date, expense.paymentDate)
     }
 
     @Test

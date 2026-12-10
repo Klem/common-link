@@ -109,8 +109,11 @@ data class AccountingChartBar(
 
 /**
  * Read side of the accounting page (« Comptabilité », accounting-export sprint EXP-3): the unified view of an
- * association's operations (confirmed donations and CONFIRMED payouts, §0.2), its summary, table and chart. The export
- * engine (EXP-5) selects its operations through [loadOperations] too, so the screen and the files never disagree.
+ * association's operations (confirmed donations arrived on the association's account and CONFIRMED payouts, §0.2), its
+ * summary, table and chart. The export engine (EXP-5) selects its operations through [loadOperations] too, so the
+ * screen and the files never disagree. A HelloAsso donation not paid out to the association yet is left out everywhere
+ * (summary counters included) until it arrives: it has no payment date, and BasiCompta refuses an empty cell. Only
+ * this page applies the rule; the campaign Donors tab and payment journal still list every confirmed donation.
  *
  * **Query strategy — two projections merged in memory.** Donations and payouts are read by two JPQL constructor
  * projections ([DonationRepository.findAccountingRows], [PayoutRepository.findAccountingRows]) restricted in SQL to
@@ -297,6 +300,7 @@ class AccountingOperationService(
                 publicRef = row.publicRef,
                 confirmedAt = row.confirmedAt,
                 date = dayOf(row.confirmedAt),
+                paymentDate = dayOf(row.paidAt),
                 label = AccountingOperation.DONATION_LABEL,
                 who = AccountingOperation.donorName(row.donorDisplayName, row.donorAnonymous),
                 receipt = row.receiptNumber,
@@ -318,6 +322,7 @@ class AccountingOperationService(
                 publicRef = row.publicRef,
                 confirmedAt = row.confirmedAt,
                 date = dayOf(row.confirmedAt),
+                paymentDate = dayOf(row.confirmedAt),
                 label = row.label,
                 who = row.payeeName,
                 receipt = null,

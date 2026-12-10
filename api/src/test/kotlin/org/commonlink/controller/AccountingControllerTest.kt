@@ -70,6 +70,7 @@ class AccountingControllerTest {
         publicRef = null,
         confirmedAt = Instant.parse("2026-11-03T23:30:00Z"),
         date = LocalDate.of(2026, 11, 4),
+        paymentDate = LocalDate.of(2026, 11, 4),
         label = "Fournitures",
         who = "Papeterie",
         receipt = null,

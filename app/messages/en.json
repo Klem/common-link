@@ -1703,6 +1703,7 @@
           },
           "fields": {
             "date": "Date",
+            "paymentDate": "Payment date",
             "kind": "Receipt or expense",
             "amount": "Amount (+/−)",
             "inAmt": "Receipt amount",
@@ -1774,7 +1775,7 @@
           "loadErrorText": "Check your connection, then try again.",
           "retry": "Try again",
           "emptyTitle": "Nothing to export yet",
-          "emptyText": "Your donations and payments will show up here from the first operation.",
+          "emptyText": "Your donations and payments will show up here from the first operation. A HelloAsso donation shows once it has reached your bank account.",
           "upToDateTitle": "Everything is up to date",
           "upToDateText": "No new operation since your export of {date}.",
           "anotherExport": "Make another export…",
@@ -1871,6 +1872,35 @@
           "redownloadLabel": "Download the export of {date} again",
           "empty": "No export yet.",
           "loading": "Loading the exports…"
+        },
+        "faq": {
+          "title": "Your questions",
+          "groups": {
+            "send": "Send to your accounting",
+            "operations": "Your operations"
+          },
+          "basicompta": {
+            "q": "How do I send my operations to BasiCompta?",
+            "steps": {
+              "format": "Export with the <strong>BasiCompta</strong> format (« I import into BasiCompta » on your first export): the file is ready to import, nothing to set up.",
+              "period": "Keep the <strong>« Since your last export »</strong> period: only the operations not sent yet go out, without duplicates.",
+              "import": "In BasiCompta, import the file with BasiCompta’s import module, then check and validate the proposed entries.",
+              "parts": "BasiCompta accepts 900 lines per import: beyond that, you get a .zip with several numbered files (« part 1 of 3 »…), to import in order."
+            }
+          },
+          "otherSoftware": {
+            "q": "I use another software or an accountant: how do I export?",
+            "text": "Create your own format: <strong>« I choose my columns »</strong> on your first export, <strong>« Create my format »</strong> afterwards. Start from a model (Accountant, Simple or Complete), add, remove, rename or move the columns, and pick Excel, CSV or TSV. Your format is saved for the next exports."
+          },
+          "notYet": {
+            "q": "Why is a donation not listed yet?",
+            "arrival": "A donation received through HelloAsso shows here <strong>once the money has reached the association’s bank account</strong>. HelloAsso pays donations out by transfer, a few days after the payment: until then the payment date is missing, so the donation is neither shown nor exported.",
+            "export": "As soon as it arrives, it shows at the donation’s date and goes out with your next « Since your last export » export, even if the donation’s month was already exported."
+          },
+          "dates": {
+            "q": "Operation date, payment date: what is the difference?",
+            "text": "<strong>Operation date</strong>: the day of the donation, or of the execution of a payment. <strong>Payment date</strong>: the day the money reached your account (for a HelloAsso donation, the day HelloAsso transferred it) or left it. For a payment, both dates are the same. The BasiCompta file holds both; in your own format, add the « Payment date » column."
+          }
         }
       }
     },

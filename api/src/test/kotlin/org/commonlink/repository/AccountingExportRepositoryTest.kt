@@ -83,7 +83,7 @@ class AccountingExportRepositoryTest : RealPostgresTest() {
                 TestFixtures.donorProfile(userRepository.save(TestFixtures.donorUser(email = "d-${UUID.randomUUID()}@example.com"))),
             ),
             campaign, amount = BigDecimal(amount), confirmedAt = at,
-        ),
+        ).also { it.fundsAvailableAt = at }, // non-HelloAsso: on the association's account at confirmation
     )
 
     private fun payout(a: Assoc, at: Instant): Payout {

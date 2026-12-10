@@ -33,7 +33,7 @@ class ExportWritersTest {
     private val donation = operation(
         kind = AccountingOperationKind.DONATION, publicRef = donationRef, label = "Don", who = "Zoé \"Zaza\" Martin",
         receipt = "2026-0042", ledgerCode = "7541", accountLabel = "Dons manuels", category = "Dons",
-        amount = "1234.5", date = LocalDate.of(2026, 11, 4),
+        amount = "1234.5", date = LocalDate.of(2026, 11, 4), paymentDate = LocalDate.of(2026, 11, 12),
     )
     private val payout = operation(
         kind = AccountingOperationKind.PAYOUT, publicRef = payoutRef, label = "=HYPERLINK(\"http://x\")", who = "@Papeterie",
@@ -52,6 +52,7 @@ class ExportWritersTest {
         category: String,
         amount: String,
         date: LocalDate,
+        paymentDate: LocalDate = date,
         proofRef: String? = null,
         id: UUID = UUID.randomUUID(),
     ) = AccountingOperation(
@@ -60,6 +61,7 @@ class ExportWritersTest {
         publicRef = publicRef,
         confirmedAt = date.atStartOfDay(AccountingOperationService.ZONE).toInstant(),
         date = date,
+        paymentDate = paymentDate,
         label = label,
         who = who,
         receipt = receipt,
@@ -87,6 +89,8 @@ class ExportWritersTest {
         fun cell(field: ExportField, op: AccountingOperation) = ExportFieldRenderer.cell(field, op)
 
         assertEquals(ExportCell.Day(LocalDate.of(2026, 11, 4)), cell(ExportField.date, donation))
+        assertEquals(ExportCell.Day(LocalDate.of(2026, 11, 12)), cell(ExportField.paymentDate, donation))
+        assertEquals(ExportCell.Day(LocalDate.of(2026, 1, 9)), cell(ExportField.paymentDate, payout))
         assertEquals(ExportCell.Text("Recette"), cell(ExportField.kind, donation))
         assertEquals(ExportCell.Text("Dépense"), cell(ExportField.kind, payout))
         assertEquals(ExportCell.Amount(BigDecimal("1234.5")), cell(ExportField.amount, donation))
@@ -204,6 +208,9 @@ class ExportWritersTest {
             assertTrue(DateUtil.isCellDateFormatted(date))
             assertEquals(LocalDate.of(2026, 11, 4), date.localDateTimeCellValue.toLocalDate())
             assertEquals("dd/mm/yyyy", date.cellStyle.dataFormatString)
+            val paymentDate = receipt.getCell(col(ExportField.paymentDate))
+            assertTrue(DateUtil.isCellDateFormatted(paymentDate))
+            assertEquals(LocalDate.of(2026, 11, 12), paymentDate.localDateTimeCellValue.toLocalDate())
             val amount = receipt.getCell(col(ExportField.amount))
             assertEquals(CellType.NUMERIC, amount.cellType)
             assertEquals(1234.5, amount.numericCellValue)

@@ -116,7 +116,7 @@ class AccountingExportServiceTest {
         val id = UUID.randomUUID()
         return AccountingOperation(
             kind = kind, id = id, publicRef = publicRef,
-            confirmedAt = day.atStartOfDay(AccountingOperationService.ZONE).toInstant(), date = day,
+            confirmedAt = day.atStartOfDay(AccountingOperationService.ZONE).toInstant(), date = day, paymentDate = day,
             label = if (kind == AccountingOperationKind.DONATION) "Don" else "Fournitures", who = "X", receipt = null,
             campaignId = campaignId, campaignName = "Classe verte", ledgerCode = "606", accountLabel = null,
             category = "Non classé", amount = BigDecimal(amount),
@@ -283,13 +283,13 @@ class AccountingExportServiceTest {
         assertEquals(file.fileName, export.fileName)
         assertSame(file.content, export.content)
         assertEquals(file.content.size.toLong(), export.sizeBytes)
-        // Rows in export order (day ascending), signed amounts.
+        // Rows in export order (day ascending), signed amounts; columns: date, payment date, label, amount.
         XSSFWorkbook(ByteArrayInputStream(file.content)).use { workbook ->
             val sheet = workbook.getSheetAt(0)
-            assertEquals("Don · X · Classe verte", sheet.getRow(1).getCell(1).stringCellValue)
-            assertEquals(25.0, sheet.getRow(1).getCell(2).numericCellValue)
-            assertEquals("Fournitures · X · Classe verte", sheet.getRow(2).getCell(1).stringCellValue)
-            assertEquals(-12.3, sheet.getRow(2).getCell(2).numericCellValue)
+            assertEquals("Don · X · Classe verte", sheet.getRow(1).getCell(2).stringCellValue)
+            assertEquals(25.0, sheet.getRow(1).getCell(3).numericCellValue)
+            assertEquals("Fournitures · X · Classe verte", sheet.getRow(2).getCell(2).stringCellValue)
+            assertEquals(-12.3, sheet.getRow(2).getCell(3).numericCellValue)
         }
     }
 

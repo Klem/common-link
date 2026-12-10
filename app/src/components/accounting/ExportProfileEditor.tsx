@@ -220,9 +220,17 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
   const samples = useMemo(() => {
     const month = today.slice(0, 7);
     const year = today.slice(0, 4);
-    const donation = (who: string, day: string, receipt: string, amount: number, ref: string): SampleOperation => ({
+    const donation = (
+      who: string,
+      day: string,
+      paymentDay: string,
+      receipt: string,
+      amount: number,
+      ref: string,
+    ): SampleOperation => ({
       direction: OperationDirection.IN,
       date: `${month}-${day}`,
+      paymentDate: `${month}-${paymentDay}`,
       label: t('fileValues.donation'),
       who,
       receipt,
@@ -237,6 +245,7 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
     const expense: SampleOperation = {
       direction: OperationDirection.OUT,
       date: `${month}-08`,
+      paymentDate: `${month}-08`,
       label: t('sample.expenseLabel'),
       who: t('sample.payee'),
       receipt: null,
@@ -249,9 +258,9 @@ function EditorDialog({ profile, profiles, associationId, onClose, onSaved, onDe
       publicRef: SAMPLE_REFS[1],
     };
     return composeSamples(real.donations, real.expenses, [
-      donation(t('sample.donor1'), '03', `${year}-0042`, 50, SAMPLE_REFS[0]),
+      donation(t('sample.donor1'), '03', '10', `${year}-0042`, 50, SAMPLE_REFS[0]),
       expense,
-      donation(t('sample.donor2'), '14', `${year}-0043`, 100, SAMPLE_REFS[2]),
+      donation(t('sample.donor2'), '14', '21', `${year}-0043`, 100, SAMPLE_REFS[2]),
     ]);
   }, [real, t, today]);
   const kindText = useCallback((direction: OperationDirection) => t(`fileValues.${direction}`), [t]);

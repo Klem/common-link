@@ -95,6 +95,7 @@ export type CsvSeparator = (typeof CsvSeparator)[keyof typeof CsvSeparator];
  */
 export const ExportField = {
   DATE: 'date',
+  PAYMENT_DATE: 'paymentDate',
   KIND: 'kind',
   AMOUNT: 'amount',
   IN_AMT: 'inAmt',
@@ -237,6 +238,11 @@ export interface AccountingEntryDto {
   publicRef: string | null;
   /** Europe/Paris day of the confirmation, the date to display. */
   date: string;
+  /**
+   * Europe/Paris day the money reached or left the association's account: HelloAsso's payout date for a HelloAsso
+   * donation, `date` otherwise.
+   */
+  paymentDate: string;
   /** Confirmation instant. */
   confirmedAt: string;
   /** « Don » (hard-coded French) for a donation — translate from `kind` on screen; the payout's label otherwise. */

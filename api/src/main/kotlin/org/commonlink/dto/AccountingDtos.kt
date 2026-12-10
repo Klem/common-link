@@ -56,7 +56,7 @@ data class AccountingSummaryDto(
 )
 
 /** One row of the operations table; amounts in euros, positive (the sign is carried by `direction`). */
-@Schema(description = "A confirmed donation (IN) or a confirmed payout (OUT)")
+@Schema(description = "A confirmed donation arrived on the association's account (IN) or a confirmed payout (OUT)")
 data class AccountingEntryDto(
     @field:Schema(description = "DONATION or PAYOUT")
     val kind: AccountingOperationKind,
@@ -68,6 +68,8 @@ data class AccountingEntryDto(
     val publicRef: UUID?,
     @field:Schema(description = "Europe/Paris day of the confirmation, the date to display")
     val date: LocalDate,
+    @field:Schema(description = "Europe/Paris day the money reached or left the association's account: HelloAsso's payout date for a HelloAsso donation, `date` otherwise")
+    val paymentDate: LocalDate,
     @field:Schema(description = "Confirmation instant")
     val confirmedAt: Instant,
     @field:Schema(description = "« Don » for a donation, the payout's label for a payout")
@@ -147,6 +149,7 @@ fun AccountingOperation.toDto() = AccountingEntryDto(
     id = id,
     publicRef = publicRef,
     date = date,
+    paymentDate = paymentDate,
     confirmedAt = confirmedAt,
     label = label,
     who = who,

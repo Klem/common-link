@@ -26,6 +26,7 @@ const donation: AccountingEntryDto = {
   id: 'don-1',
   publicRef: 'ref-don-1',
   date: '2026-11-05',
+  paymentDate: '2026-11-12',
   confirmedAt: '2026-11-05T09:00:00Z',
   label: 'Don',
   who: 'Marie Curie',

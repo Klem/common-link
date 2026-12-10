@@ -1703,6 +1703,7 @@
           },
           "fields": {
             "date": "Date",
+            "paymentDate": "Date de paiement",
             "kind": "Recette ou dépense",
             "amount": "Montant (+/−)",
             "inAmt": "Montant recette",
@@ -1774,7 +1775,7 @@
           "loadErrorText": "Vérifiez votre connexion puis réessayez.",
           "retry": "Réessayer",
           "emptyTitle": "Rien à exporter pour l’instant",
-          "emptyText": "Vos dons et paiements apparaîtront ici dès la première opération.",
+          "emptyText": "Vos dons et paiements apparaîtront ici dès la première opération. Un don HelloAsso apparaît une fois arrivé sur votre compte bancaire.",
           "upToDateTitle": "Tout est à jour",
           "upToDateText": "Aucune nouvelle opération depuis votre export du {date}.",
           "anotherExport": "Faire un autre export…",
@@ -1871,6 +1872,35 @@
           "redownloadLabel": "Retélécharger l’export du {date}",
           "empty": "Aucun export pour l’instant.",
           "loading": "Chargement des exports…"
+        },
+        "faq": {
+          "title": "Vos questions",
+          "groups": {
+            "send": "Envoyer vers votre comptabilité",
+            "operations": "Vos opérations"
+          },
+          "basicompta": {
+            "q": "Comment envoyer mes opérations vers BasiCompta ?",
+            "steps": {
+              "format": "Exportez avec le format <strong>BasiCompta</strong> (« J’importe dans BasiCompta » à votre premier export) : le fichier est prêt à importer, rien à régler.",
+              "period": "Gardez la période <strong>« Depuis votre dernier export »</strong> : seules les opérations pas encore envoyées partent, sans doublon.",
+              "import": "Dans BasiCompta, importez le fichier avec le module d’import de BasiCompta, puis vérifiez et validez les écritures proposées.",
+              "parts": "BasiCompta accepte 900 lignes par import : au-delà, vous recevez un .zip avec plusieurs fichiers numérotés (« partie 1 sur 3 »…), à importer dans l’ordre."
+            }
+          },
+          "otherSoftware": {
+            "q": "J’utilise un autre logiciel ou un expert-comptable : comment exporter ?",
+            "text": "Créez votre propre format : <strong>« Je choisis mes colonnes »</strong> à votre premier export, <strong>« Créer mon format »</strong> ensuite. Partez d’un modèle (Expert-comptable, Simple ou Complet), ajoutez, retirez, renommez ou déplacez les colonnes, et choisissez Excel, CSV ou TSV. Votre format est enregistré pour les exports suivants."
+          },
+          "notYet": {
+            "q": "Pourquoi un don n’apparaît-il pas encore ?",
+            "arrival": "Un don reçu par HelloAsso apparaît ici <strong>une fois l’argent arrivé sur le compte bancaire de l’association</strong>. HelloAsso verse les dons par virement, quelques jours après le paiement : d’ici là, il manque la date de paiement, le don n’est ni affiché ni exporté.",
+            "export": "Dès son arrivée, il apparaît à la date du don et part avec votre prochain export « Depuis votre dernier export », même si le mois du don a déjà été exporté."
+          },
+          "dates": {
+            "q": "Date d’opération, date de paiement : quelle différence ?",
+            "text": "<strong>Date d’opération</strong> : le jour du don, ou de l’exécution d’un paiement. <strong>Date de paiement</strong> : le jour où l’argent est arrivé sur votre compte (pour un don HelloAsso, le jour où HelloAsso l’a viré) ou en est parti. Pour un paiement, les deux dates sont les mêmes. Le fichier BasiCompta contient les deux ; dans votre propre format, ajoutez la colonne « Date de paiement »."
+          }
         }
       }
     },

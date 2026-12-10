@@ -15,8 +15,9 @@ import java.util.UUID
 
 /**
  * One piece of information a custom export format can put in a column (accounting-export sprint §0.6, EXP-4), in the
- * order of the format editor's « + » menu (mock-up `FIELDS`, plus [receipt] and [accountLabel], Q14). The export
- * engine (EXP-5) renders one cell per operation and per column from these semantics (operation = confirmed donation,
+ * order of the format editor's « + » menu (mock-up `FIELDS`, plus [receipt] and [accountLabel], Q14, and [paymentDate],
+ * asked by BasiCompta in December 2026). The export engine (EXP-5) renders one cell per operation and per column from
+ * these semantics (operation = confirmed donation arrived on the association's account,
  * i.e. receipt, or confirmed payout, i.e. expense; sprint §0.2).
  *
  * The constants are deliberately named after their wire key (camelCase, as the front sends them): the JSON of the
@@ -27,6 +28,12 @@ import java.util.UUID
 enum class ExportField {
     /** Operation day, Europe/Paris, from its confirmation instant (mock-up label « Date »). */
     date,
+
+    /**
+     * Day the money reached or left the association's account, Europe/Paris (« Date de paiement »): HelloAsso's payout
+     * date for a HelloAsso donation, the operation day otherwise ([org.commonlink.service.accounting.AccountingOperation.paymentDate]).
+     */
+    paymentDate,
 
     /** « Recette » for a donation, « Dépense » for a payout (« Recette ou dépense »). */
     kind,

@@ -17,8 +17,8 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * [BasicomptaExportWriter] (accounting-export sprint EXP-6, §0.6): the vendor sample's headers byte for byte, typed
- * cells, signed amounts, composed labels without any empty cell, no formula, no total row, and the split into files
+ * [BasicomptaExportWriter] (accounting-export sprint EXP-6, §0.6): the vendor sample's headers byte for byte plus
+ * « Date de paiement » (BasiCompta, December 2026), typed cells, the two dates side by side, signed amounts, composed labels without any empty cell, no formula, no total row, and the split into files
  * of at most 898 operations agreeing with [BasiComptaFormat.fileCount].
  */
 class BasicomptaExportWriterTest {
@@ -28,6 +28,7 @@ class BasicomptaExportWriterTest {
     private fun operation(
         kind: AccountingOperationKind = AccountingOperationKind.DONATION,
         date: LocalDate = LocalDate.of(2026, 11, 4),
+        paymentDate: LocalDate = date.plusDays(3),
         label: String = if (kind == AccountingOperationKind.DONATION) AccountingOperation.DONATION_LABEL else "Fournitures",
         who: String = "Zoé Martin",
         campaignName: String = "Classe verte",
@@ -38,6 +39,7 @@ class BasicomptaExportWriterTest {
         publicRef = UUID.randomUUID(),
         confirmedAt = date.atStartOfDay(AccountingOperationService.ZONE).toInstant(),
         date = date,
+        paymentDate = paymentDate,
         label = label,
         who = who,
         receipt = null,
@@ -83,10 +85,10 @@ class BasicomptaExportWriterTest {
         open(file.content).use { workbook ->
             assertEquals(1, workbook.numberOfSheets)
             val header = workbook.getSheetAt(0).getRow(0)
-            assertEquals(3, header.lastCellNum.toInt())
-            // Expected values written as escapes, independent of the writer's constants: ASCII apostrophe U+0027,
+            assertEquals(4, header.lastCellNum.toInt())
+            // Expected values written as literals, independent of the writer's constants: ASCII apostrophe U+0027,
             // plain space U+0020 before « ( », euro sign U+20AC (what the sample's sharedStrings.xml holds).
-            val expected = listOf("Date d'opération", "Libellé comptable", "Montant (€)")
+            val expected = listOf("Date d'opération", "Date de paiement", "Libellé comptable", "Montant (€)")
             expected.forEachIndexed { index, text ->
                 val cell = header.getCell(index)
                 assertEquals(CellType.STRING, cell.cellType)
@@ -96,9 +98,14 @@ class BasicomptaExportWriterTest {
     }
 
     @Test
-    fun `date and amount are typed cells, the amount signed and rounded to the cent`() {
-        val gift = operation(date = LocalDate.of(2026, 11, 4), amount = "1234.5")
-        val expense = operation(kind = AccountingOperationKind.PAYOUT, date = LocalDate.of(2026, 1, 9), amount = "12.005")
+    fun `dates and amount are typed cells, the amount signed and rounded to the cent`() {
+        val gift = operation(date = LocalDate.of(2026, 11, 4), paymentDate = LocalDate.of(2026, 11, 12), amount = "1234.5")
+        val expense = operation(
+            kind = AccountingOperationKind.PAYOUT,
+            date = LocalDate.of(2026, 1, 9),
+            paymentDate = LocalDate.of(2026, 1, 9),
+            amount = "12.005",
+        )
         val file = BasicomptaExportWriter.write(listOf(gift, expense), baseName).single()
 
         assertEquals("$baseName.xlsx", file.name)
@@ -109,19 +116,23 @@ class BasicomptaExportWriterTest {
             assertEquals(XlsxExportWriter.SHEET_NAME, sheet.sheetName)
             val rows = listOf(sheet.getRow(1), sheet.getRow(2))
             rows.forEach { row ->
-                val date = row.getCell(0)
-                assertEquals(CellType.NUMERIC, date.cellType)
-                assertTrue(DateUtil.isCellDateFormatted(date))
-                assertEquals("dd/mm/yyyy", date.cellStyle.dataFormatString)
-                assertEquals(CellType.STRING, row.getCell(1).cellType)
-                val amount = row.getCell(2)
+                (0..1).forEach { column ->
+                    val date = row.getCell(column)
+                    assertEquals(CellType.NUMERIC, date.cellType)
+                    assertTrue(DateUtil.isCellDateFormatted(date))
+                    assertEquals("dd/mm/yyyy", date.cellStyle.dataFormatString)
+                }
+                assertEquals(CellType.STRING, row.getCell(2).cellType)
+                val amount = row.getCell(3)
                 assertEquals(CellType.NUMERIC, amount.cellType)
                 assertEquals("#,##0.00", amount.cellStyle.dataFormatString)
             }
             assertEquals(LocalDate.of(2026, 11, 4), rows[0].getCell(0).localDateTimeCellValue.toLocalDate())
+            assertEquals(LocalDate.of(2026, 11, 12), rows[0].getCell(1).localDateTimeCellValue.toLocalDate())
             assertEquals(LocalDate.of(2026, 1, 9), rows[1].getCell(0).localDateTimeCellValue.toLocalDate())
-            assertEquals(1234.5, rows[0].getCell(2).numericCellValue)
-            assertEquals(-12.01, rows[1].getCell(2).numericCellValue)
+            assertEquals(LocalDate.of(2026, 1, 9), rows[1].getCell(1).localDateTimeCellValue.toLocalDate())
+            assertEquals(1234.5, rows[0].getCell(3).numericCellValue)
+            assertEquals(-12.01, rows[1].getCell(3).numericCellValue)
         }
     }
 
@@ -176,15 +187,15 @@ class BasicomptaExportWriterTest {
                     assertEquals(parts[index].size, sheet.lastRowNum, "last row of ${file.name}")
                     assertTrue(sheet.physicalNumberOfRows <= BasiComptaFormat.ROWS_PER_FILE_WITH_HEADER)
                     sheet.forEach { row ->
-                        assertEquals(3, row.lastCellNum.toInt(), "cells of row ${row.rowNum} of ${file.name}")
-                        (0 until 3).forEach { column ->
+                        assertEquals(4, row.lastCellNum.toInt(), "cells of row ${row.rowNum} of ${file.name}")
+                        (0 until 4).forEach { column ->
                             val cell = row.getCell(column)
                             assertTrue(filled(cell), "empty cell ($column) row ${row.rowNum} of ${file.name}")
                             assertTrue(cell.cellType != CellType.FORMULA)
                         }
                         if (row.rowNum > 0) {
-                            assertTrue(row.getCell(1).stringCellValue != "TOTAL")
-                            written += row.getCell(2).numericCellValue
+                            assertTrue(row.getCell(2).stringCellValue != "TOTAL")
+                            written += row.getCell(3).numericCellValue
                         }
                     }
                     val firstDay = sheet.getRow(1).getCell(0).localDateTimeCellValue.toLocalDate()
