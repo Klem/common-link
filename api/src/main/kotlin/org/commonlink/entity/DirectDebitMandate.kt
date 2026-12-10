@@ -107,8 +107,9 @@ class DirectDebitMandate(
     var revokedAt: Instant? = null,
 
     /**
-     * Date of the last debit presented under this mandate, even rejected or refunded (36-month lapse); to be written
-     * when debits are presented (not implemented yet).
+     * Date of the last debit presented under this mandate, even rejected or refunded (36-month lapse): the start (Paris)
+     * of the debit's date, written by the debit follow-up (billing sprint F5, C81) once Qonto shows the collection
+     * `on_hold`, `completed`, `rejected`, `returned` or `refunded`; never moved back.
      */
     @Column(name = "last_debit_presented_at")
     var lastDebitPresentedAt: Instant? = null,

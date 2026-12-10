@@ -19,8 +19,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * @property title Human-readable subject line fragment.
  * @property severity Severity label carried in the subject, for mail-client filtering rules.
+ * @property finance  Also sent to `app.technical.finance-notification-email` when it is set (billing sprint F5, C85):
+ *   the settlement alerts someone must act on by hand.
  */
-enum class TechnicalAlertKind(val title: String, val severity: String) {
+enum class TechnicalAlertKind(val title: String, val severity: String, val finance: Boolean = false) {
     /** Catch-all 500: a bug reached the client. Always worth a developer's attention. */
     UNHANDLED_EXCEPTION("Erreur non gérée (HTTP 500)", "ERROR"),
 
@@ -245,6 +247,38 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
      * invoice, at its `SENT` transition.
      */
     BILLING_INVOICE_SETTLEMENT_POSTPONED("Facture mensuelle : prélèvement ou virement reporté au 15 suivant", "WARN"),
+
+    /**
+     * A monthly invoice announced as a direct debit is not debited (billing sprint F5, C83): too late, no mandate in
+     * force, mandate replaced after our e-mail, Qonto invoice not payable, creation refused by Qonto, amount different.
+     * Handled by hand: Julian contacts the association and asks for a transfer. Copied to finances@.
+     */
+    BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté : traitement à la main", "ERROR", finance = true),
+
+    /** A debit was declined, rejected or canceled at Qonto (F5, C83): handled by hand. Copied to finances@. */
+    BILLING_DEBIT_FAILED("Prélèvement de facture rejeté : traitement à la main", "ERROR", finance = true),
+
+    /** A debit was returned by the bank or refunded to the association (F5, C83): handled by hand. Copied to finances@. */
+    BILLING_DEBIT_REVERSED("Prélèvement de facture retourné ou remboursé : traitement à la main", "ERROR", finance = true),
+
+    /**
+     * Several Qonto debits were found for one invoice after an uncertain creation (F5, C78): the oldest is kept, the
+     * others canceled at once; a cancellation refused must be done in Qonto by hand before the debit date. Copied to
+     * finances@.
+     */
+    BILLING_DEBIT_DUPLICATE_CANCELED("Prélèvement de facture en double annulé", "ERROR", finance = true),
+
+    /**
+     * A debit waits for something (F5): Qonto unreachable on the last day of the creation window, no contact e-mail for
+     * the reminder, marking paid at Qonto refused, an unknown Qonto status. Retried at each pass.
+     */
+    BILLING_DEBIT_WAITING("Prélèvement de facture en attente", "WARN"),
+
+    /** An unexpected failure on one debit or reminder (F5); retried at the next pass. */
+    BILLING_DEBIT_STEP_FAILED("Prélèvement de facture : échec inattendu", "ERROR"),
+
+    /** The whole debit pass failed (F5); retried at the next sweep. */
+    BILLING_DEBIT_PASS_FAILED("Prélèvement de facture : passage en échec", "ERROR"),
 }
 
 /**
@@ -443,6 +477,15 @@ class TechnicalAlertService(
             )
             return
         }
+        deliver(kind, recipient, context, stackTrace)
+        val finance = properties.financeNotificationEmail.trim()
+        if (kind.finance && finance.isNotEmpty() && !finance.equals(recipient.trim(), ignoreCase = true)) {
+            deliver(kind, finance, context, stackTrace)
+        }
+    }
+
+    /** E-mails one alert to [recipient]; a failure is logged at WARN, never thrown. */
+    private fun deliver(kind: TechnicalAlertKind, recipient: String, context: Map<String, String>, stackTrace: String?) {
         try {
             emailService.sendTechnicalAlert(
                 recipientEmail = recipient,

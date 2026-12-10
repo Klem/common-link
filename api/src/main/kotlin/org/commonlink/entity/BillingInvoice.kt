@@ -36,6 +36,11 @@ import java.util.UUID
  * `SELECT … FOR UPDATE`, act only when its status is the expected one, and are written by dirty checking. Two instances
  * never both act on one invoice. [claimedAt] is the lease of the instance working on it (10 minutes), [issueProblem] the
  * reason it waits or is blocked. Its PDF is in [BillingInvoiceDocument].
+ *
+ * Since F5 (V119), an invoice announced as a direct debit is debited at its [announcedSettlementDate]
+ * ([org.commonlink.service.BillingDebitService]): `SENT → DEBITING → PAID`, or `SETTLEMENT_FAILED` (reason in
+ * [settlementProblem], handled by hand); `PAID → SETTLEMENT_FAILED` when the debit is returned or refunded. Its debits
+ * are in [BillingDebit]; the changes go through [org.commonlink.service.BillingDebitStore].
  */
 @Entity
 @Table(
@@ -109,7 +114,10 @@ class BillingInvoice(
     @Column(name = "due_date")
     var dueDate: LocalDate? = null,
 
-    /** When the funds reached CommonLink's Qonto account (F5/F6); cleared again if the debit is refunded. */
+    /**
+     * When the invoice became paid (F5): the re-read that saw its debit `completed`, or Qonto's payment date when Qonto
+     * already showed it paid; cleared again if the debit is returned or refunded.
+     */
     @Column(name = "paid_at")
     var paidAt: Instant? = null,
 
@@ -155,6 +163,18 @@ class BillingInvoice(
      */
     @Column(name = "issued_at")
     var issuedAt: Instant? = null,
+
+    /** Why the invoice is `SETTLEMENT_FAILED` (F5, V119); null otherwise. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "settlement_problem", length = 32)
+    var settlementProblem: BillingInvoiceSettlementProblem? = null,
+
+    /**
+     * When the invoice was marked paid at Qonto after its debit was settled (F5, V119); null while still to do (retried
+     * at each pass) or when Qonto already showed it paid.
+     */
+    @Column(name = "qonto_marked_paid_at")
+    var qontoMarkedPaidAt: Instant? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,

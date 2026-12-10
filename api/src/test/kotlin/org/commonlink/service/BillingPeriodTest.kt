@@ -140,4 +140,18 @@ class BillingPeriodTest {
         assertEquals(LocalDate.of(2027, 7, 5), BillingPeriod.dayOf(Instant.parse("2027-07-05T21:30:00Z")))
         assertEquals(LocalDate.of(2027, 7, 6), BillingPeriod.dayOf(Instant.parse("2027-07-05T22:30:00Z")))
     }
+
+    @Test
+    fun `debit creation window - 4th to 3rd business day before, reminder 5 days before (F5, C74, C86)`() {
+        // Friday 15/01/2027: creation from Monday 11/01 to Tuesday 12/01, reminder on Sunday 10/01.
+        assertEquals(LocalDate.of(2027, 1, 11), BillingPeriod.debitCreationDayOf(LocalDate.of(2027, 1, 15)))
+        assertEquals(LocalDate.of(2027, 1, 12), BillingPeriod.lastDebitCreationDayOf(LocalDate.of(2027, 1, 15)))
+        assertEquals(LocalDate.of(2027, 1, 10), BillingPeriod.reminderDayOf(LocalDate.of(2027, 1, 15)))
+        // Monday 15/02/2027: Tuesday 09/02 and Wednesday 10/02.
+        assertEquals(LocalDate.of(2027, 2, 9), BillingPeriod.debitCreationDayOf(LocalDate.of(2027, 2, 15)))
+        assertEquals(LocalDate.of(2027, 2, 10), BillingPeriod.lastDebitCreationDayOf(LocalDate.of(2027, 2, 15)))
+        // Saturday 15/05/2027, sent as is (C75): Tuesday 11/05 and Wednesday 12/05.
+        assertEquals(LocalDate.of(2027, 5, 11), BillingPeriod.debitCreationDayOf(LocalDate.of(2027, 5, 15)))
+        assertEquals(LocalDate.of(2027, 5, 12), BillingPeriod.lastDebitCreationDayOf(LocalDate.of(2027, 5, 15)))
+    }
 }

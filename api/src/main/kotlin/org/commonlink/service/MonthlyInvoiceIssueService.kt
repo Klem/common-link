@@ -1,14 +1,12 @@
 package org.commonlink.service
 
 import org.commonlink.config.BillingProperties
-import org.commonlink.config.QontoProperties
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceIssueProblem
 import org.commonlink.entity.BillingInvoiceLine
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.exception.QontoApiErrors
-import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnauthorizedException
@@ -68,8 +66,9 @@ data class MonthlyInvoiceIssueReport(
  *
  * [issuePending], no transaction (C4):
  * 1. `app.billing.invoice-issue.enabled` false → nothing (C14);
- * 2. one access token and CommonLink's settlement account per pass; none usable (no connection, token renewal refused
- *    or unanswered, account unusable) → nothing issued, [TechnicalAlertKind.BILLING_QONTO_NOT_READY];
+ * 2. one access token and CommonLink's settlement account per pass ([BillingQontoContext.open], shared with the debit
+ *    pass since F5); none usable (no connection, token renewal refused or unanswered, account unusable) → nothing
+ *    issued, [TechnicalAlertKind.BILLING_QONTO_NOT_READY];
  * 3. **step A**, `CALCULATED` and `ISSUING` invoices, oldest billed month first ([issue]);
  * 4. **step B**, `ISSUED` invoices, same order ([MonthlyInvoiceDeliverer.deliver]);
  * 5. a summary at `info`. An unexpected failure on one invoice is logged (id only), alerted, and the others go on.
@@ -104,12 +103,11 @@ class MonthlyInvoiceIssueService(
     private val profileRepository: AssociationProfileRepository,
     private val store: MonthlyInvoiceIssueStore,
     private val clientService: QontoBillingClientService,
-    private val tokenManager: QontoTokenManager,
+    private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val deliverer: MonthlyInvoiceDeliverer,
     private val alerts: TechnicalAlertService,
     private val billingProperties: BillingProperties,
-    private val qontoProperties: QontoProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -141,11 +139,6 @@ class MonthlyInvoiceIssueService(
             ).joinToString(" ; ")
     }
 
-    /** The settlement account and token of one pass; [toString] prints neither the token nor the IBAN. */
-    private class PassContext(val accessToken: String, val account: QontoBankAccount) {
-        override fun toString(): String = "PassContext(account=${account.id})"
-    }
-
     /** Result of the conditions of C5: ready to create, or the reason to wait. */
     private sealed class Conditions {
         class Ready(val clientId: String, val items: List<QontoInvoiceItem>) : Conditions()
@@ -159,7 +152,7 @@ class MonthlyInvoiceIssueService(
      */
     fun issuePending(): MonthlyInvoiceIssueReport? {
         if (!billingProperties.invoiceIssue.enabled) return null
-        val context = passContext() ?: return null
+        val context = qontoContext.open() ?: return null
         val issue = mutableMapOf<MonthlyInvoiceIssueOutcome, Int>()
         val delivery = mutableMapOf<MonthlyInvoiceDeliveryOutcome, Int>()
         var failed = 0
@@ -171,9 +164,9 @@ class MonthlyInvoiceIssueService(
                 if (!runOne(invoice.id) { delivery.merge(deliverer.deliver(invoice.id, context.accessToken, context.account), 1, Int::plus) }) failed++
             }
         } catch (ex: QontoNotConfiguredException) {
-            notReady("la connexion Qonto de CommonLink n'est plus utilisable (${ex.javaClass.simpleName})")
+            qontoContext.notReady("la connexion Qonto de CommonLink n'est plus utilisable (${ex.javaClass.simpleName})")
         } catch (ex: QontoUnauthorizedException) {
-            notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
+            qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
         log.info("Monthly invoice issue pass: issue {}, sending {}, {} failed", issue, delivery, failed)
         return MonthlyInvoiceIssueReport(issue, delivery, failed)
@@ -208,55 +201,21 @@ class MonthlyInvoiceIssueService(
         }
 
     /**
-     * The pass's token and settlement account; null when unusable. Alerted ([notReady]) when Qonto is not connected, or
-     * refuses or does not answer the renewal of the token, or refuses the token on the account read; a transient
-     * failure of the account read alone is only logged (retried at the next pass).
-     */
-    private fun passContext(): PassContext? {
-        val token = try {
-            tokenManager.getValidAccessToken()
-        } catch (ex: IllegalStateException) {
-            notReady("aucune connexion Qonto utilisable (${ex.javaClass.simpleName})")
-            return null
-        } catch (ex: QontoUnauthorizedException) {
-            notReady("Qonto refuse le renouvellement du jeton de CommonLink (${ex.javaClass.simpleName})")
-            return null
-        } catch (ex: QontoException) {
-            notReady("Qonto n'a pas répondu au renouvellement du jeton de CommonLink (${ex.javaClass.simpleName}) ; nouvel essai au passage suivant")
-            return null
-        }
-        val account = try {
-            gateway.findSettlementAccount(token, qontoProperties.bankAccountId)
-        } catch (ex: QontoUnauthorizedException) {
-            notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
-            return null
-        } catch (ex: QontoException) {
-            log.warn("Monthly invoice issue pass skipped: Qonto did not give the settlement account ({})", ex.javaClass.simpleName)
-            return null
-        }
-        if (account == null) {
-            notReady("le compte de règlement (QONTO_BANK_ACCOUNT_ID) est introuvable, fermé, externe ou pas en euros")
-            return null
-        }
-        return PassContext(token, account)
-    }
-
-    /**
      * Step A for invoice [invoiceId] alone, with a given token and settlement account: what [issuePending] does for each
      * invoice, for the tests that share a database with others (they never run the whole pass).
      */
     internal fun issueOne(invoiceId: UUID, accessToken: String, account: QontoBankAccount): MonthlyInvoiceIssueOutcome =
-        issue(invoiceRepository.findById(invoiceId).orElseThrow(), PassContext(accessToken, account))
+        issue(invoiceRepository.findById(invoiceId).orElseThrow(), BillingQontoContext.Pass(accessToken, account))
 
     /** One step-A invoice, by status. */
-    private fun issue(invoice: BillingInvoice, context: PassContext): MonthlyInvoiceIssueOutcome = when (invoice.status) {
+    private fun issue(invoice: BillingInvoice, context: BillingQontoContext.Pass): MonthlyInvoiceIssueOutcome = when (invoice.status) {
         BillingInvoiceStatus.CALCULATED -> issueCalculated(invoice, context)
         BillingInvoiceStatus.ISSUING -> resumeIssuing(invoice, context)
         else -> MonthlyInvoiceIssueOutcome.SKIPPED
     }
 
     /** A `CALCULATED` invoice: conditions, then `ISSUING` committed, then the creation. */
-    private fun issueCalculated(invoice: BillingInvoice, context: PassContext): MonthlyInvoiceIssueOutcome {
+    private fun issueCalculated(invoice: BillingInvoice, context: BillingQontoContext.Pass): MonthlyInvoiceIssueOutcome {
         val profile = profileRepository.findById(invoice.associationId).orElseThrow()
         val ready = when (val conditions = conditions(invoice, profile)) {
             is Conditions.Waiting -> {
@@ -274,7 +233,7 @@ class MonthlyInvoiceIssueService(
     }
 
     /** An `ISSUING` invoice whose lease ended: search at Qonto, then adopt, create again, or block. */
-    private fun resumeIssuing(stale: BillingInvoice, context: PassContext): MonthlyInvoiceIssueOutcome {
+    private fun resumeIssuing(stale: BillingInvoice, context: BillingQontoContext.Pass): MonthlyInvoiceIssueOutcome {
         val claimedAt = now()
         if (!store.claimIssuing(stale.id, claimedAt, claimedAt.minus(LEASE))) return MonthlyInvoiceIssueOutcome.SKIPPED
         val invoice = invoiceRepository.findById(stale.id).orElseThrow()
@@ -329,7 +288,7 @@ class MonthlyInvoiceIssueService(
         ready: Conditions.Ready,
         issueDate: LocalDate,
         dueDate: LocalDate,
-        context: PassContext,
+        context: BillingQontoContext.Pass,
     ): MonthlyInvoiceIssueOutcome {
         val draft = QontoInvoiceDraft(
             clientId = ready.clientId,
@@ -456,20 +415,6 @@ class MonthlyInvoiceIssueService(
             alertSubject(profile, invoice, waiting.problem),
             alertDetail(invoice, "${waiting.event} (${waiting.problem}), facture pas encore émise chez Qonto", "nouvel essai automatique toutes les 15 min"),
         )
-
-    /**
-     * The Qonto connection or the settlement account is not usable: nothing is issued. One subject for the whole pass:
-     * repeated at most once per cooldown and per instance while it lasts, as a reminder (chosen: nothing is invoiced
-     * meanwhile, unlike a reason recorded on one invoice).
-     */
-    private fun notReady(event: String) {
-        log.warn("Monthly invoice issue pass stopped: Qonto not ready")
-        alerts.reportForSubject(
-            TechnicalAlertKind.BILLING_QONTO_NOT_READY,
-            "facturation de CommonLink",
-            "$event ; aucune facture n'est émise ni envoyée ; prochaine étape : « Connecter Qonto » dans l'espace curateur, ou corriger QONTO_BANK_ACCOUNT_ID",
-        )
-    }
 
     /** The Paris day of now: the issue date sent to Qonto. */
     private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), AccountingOperationService.ZONE)

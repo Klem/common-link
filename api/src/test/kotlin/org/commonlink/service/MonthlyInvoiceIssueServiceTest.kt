@@ -66,9 +66,9 @@ class MonthlyInvoiceIssueServiceTest {
     private lateinit var profile: AssociationProfile
 
     private fun service(enabled: Boolean = true) = MonthlyInvoiceIssueService(
-        invoiceRepository, lineRepository, profileRepository, store, clientService, tokenManager, gateway, deliverer, alerts,
+        invoiceRepository, lineRepository, profileRepository, store, clientService,
+        BillingQontoContext(tokenManager, gateway, alerts, QontoProperties(bankAccountId = "ba-1")), gateway, deliverer, alerts,
         BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = enabled)),
-        QontoProperties(bankAccountId = "ba-1"),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** The invoice of December 2026: a late line of November (citing [citedId]) and the month line. */

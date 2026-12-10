@@ -80,4 +80,19 @@ class BusinessDayCalendarTest {
         assertEquals(d("2026-11-14"), BusinessDayCalendar.dayOf(Instant.parse("2026-11-13T23:30:00Z")))
         assertEquals(d("2026-11-13"), BusinessDayCalendar.dayOf(Instant.parse("2026-11-13T22:30:00Z")))
     }
+
+    @Test
+    fun `business days backwards - weekend, Good Friday and 1 January skipped, 0 is the day itself, negative refused`() {
+        // Friday 15/01/2027 - 4 = Monday 11/01; Monday 15/02/2027 - 1 = Friday 12/02.
+        assertEquals(d("2027-01-11"), BusinessDayCalendar.minusBusinessDays(d("2027-01-15"), 4))
+        assertEquals(d("2027-02-12"), BusinessDayCalendar.minusBusinessDays(d("2027-02-15"), 1))
+        // Saturday 15/05/2027 - 1 = Friday 14/05.
+        assertEquals(d("2027-05-14"), BusinessDayCalendar.minusBusinessDays(d("2027-05-15"), 1))
+        // Tuesday 30/03/2027 - 1 skips Easter Monday 29/03, the weekend and Good Friday 26/03: Thursday 25/03.
+        assertEquals(d("2027-03-25"), BusinessDayCalendar.minusBusinessDays(d("2027-03-30"), 1))
+        // Monday 04/01/2027 - 1 = Thursday 31/12/2026 (1 January is a holiday).
+        assertEquals(d("2026-12-31"), BusinessDayCalendar.minusBusinessDays(d("2027-01-04"), 1))
+        assertEquals(d("2027-05-15"), BusinessDayCalendar.minusBusinessDays(d("2027-05-15"), 0))
+        assertThrows<IllegalArgumentException> { BusinessDayCalendar.minusBusinessDays(d("2027-01-15"), -1) }
+    }
 }

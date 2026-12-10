@@ -162,4 +162,20 @@ class TechnicalAlertServiceTest {
     }
 
     private fun slotOfContext() = io.mockk.slot<Map<String, String>>()
+
+    @Test
+    fun `a settlement alert is copied to finances when set, a technical one is not, none without the address`() {
+        val withFinance = TechnicalAlertService(
+            emailService,
+            TechnicalAlertProperties(notificationEmail = "dev@common-link.org", financeNotificationEmail = "finances@common-link.org"),
+        )
+        withFinance.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, "facture F-1")
+        withFinance.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_STEP_FAILED, "échec")
+
+        verify(exactly = 1) { emailService.sendTechnicalAlert("finances@common-link.org", any(), any(), any(), any()) }
+        verify(exactly = 2) { emailService.sendTechnicalAlert("dev@common-link.org", any(), any(), any(), any()) }
+
+        service().reportForSubject(TechnicalAlertKind.BILLING_DEBIT_REVERSED, "facture F-2")
+        verify(exactly = 1) { emailService.sendTechnicalAlert("finances@common-link.org", any(), any(), any(), any()) }
+    }
 }

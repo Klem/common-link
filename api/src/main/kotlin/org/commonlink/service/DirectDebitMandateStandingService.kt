@@ -59,8 +59,8 @@ class DirectDebitMandateStanding(
  * ([DirectDebitMandateDocumentService]) and the "Mandat de prélèvement" tab. Database reads only, never a call to Qonto.
  *
  * - **Lapse** (decisions 16 and 24): a signed mandate lapses after [LAPSE_MONTHS] months without a debit, counted from
- *   the last debit presented (even rejected or refunded; to be written when debits are presented, not implemented
- *   yet), else from its signature date.
+ *   the last debit presented (even rejected or refunded; written by the debit follow-up since billing sprint F5), else
+ *   from its signature date.
  *   The signature date is read in UTC, as shown in the tab and on the PDF (Qonto returns it at midnight UTC); the other
  *   instants in Paris time. A lapsed mandate stays `APPROVED`: nothing is written, nothing is sent to Qonto; it
  *   blocks the next publication only, never a collection, and is replaced by a new signature.

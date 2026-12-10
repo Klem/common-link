@@ -138,6 +138,14 @@ class EmailServiceStub : EmailService {
         )
     }
 
+    /** Logs the debit reminder instead of sending it: its date and invoice count only, no address, no account. */
+    override fun sendDirectDebitReminder(email: DirectDebitReminderEmail) {
+        logger.info(
+            "Direct debit reminder for {} — would send ({} invoices) to 1 recipient",
+            email.collectionDate, email.invoices.size,
+        )
+    }
+
     /** Logs the monthly invoice e-mail instead of sending it: its number, version and size only, no address, no IBAN. */
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         logger.info(

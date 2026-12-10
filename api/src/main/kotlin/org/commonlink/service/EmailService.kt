@@ -241,4 +241,11 @@ interface EmailService {
      * @param email The recipient, the invoice's information and, for the PDF version, the stored PDF.
      */
     fun sendMonthlyInvoice(email: MonthlyInvoiceEmail)
+
+    /**
+     * Sends the reminder of an association's debits on one date, 5 days before (billing sprint F5, C86).
+     *
+     * @param email The recipient, the debit date, the invoices debited that day and the mandate's references.
+     */
+    fun sendDirectDebitReminder(email: DirectDebitReminderEmail)
 }

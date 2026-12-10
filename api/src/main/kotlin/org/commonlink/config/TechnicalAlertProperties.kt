@@ -26,6 +26,10 @@ import java.time.Duration
  * is normal traffic, two hundred in five minutes is someone probing.
  *
  * @property notificationEmail Mailbox notified of technical failures. Blank disables alerting.
+ * @property financeNotificationEmail `APP_FINANCE_NOTIFICATION_EMAIL`, optional (billing sprint F5, C85): also receives
+ *   the alerts marked [org.commonlink.service.TechnicalAlertKind.finance] (a debit not presented, rejected, reversed or
+ *   doubled), which someone must handle by hand. Blank = technical mailbox only. Sent only when the technical mailbox
+ *   is set too.
  * @property alertsEnabled Master switch; `false` keeps the logging but sends nothing.
  * @property cooldown Minimum delay between two e-mails for the same failure signature.
  * @property burstThreshold Occurrences within [burstWindow] before a burst alert is raised.
@@ -39,4 +43,5 @@ data class TechnicalAlertProperties(
     val cooldown: Duration = Duration.ofMinutes(30),
     val burstThreshold: Int = 20,
     val burstWindow: Duration = Duration.ofMinutes(5),
+    val financeNotificationEmail: String = "",
 )

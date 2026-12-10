@@ -223,4 +223,41 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         nativeQuery = true,
     )
     fun claimForSending(@Param("id") id: UUID, @Param("now") now: Instant, @Param("cutoff") cutoff: Instant): Int
+
+    // ── Debits (billing sprint F5) ───────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * `SENT` invoices announced as a direct debit whose announced date is on or before [until], earliest date first: the
+     * candidates of the debit creation. The caller passes a bound wide enough to hold the creation window (C74) and
+     * keeps those whose first creation day has come. Covered by the partial index `idx_billing_invoices_to_debit` (V119).
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.SENT
+          AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
+          AND i.announcedSettlementDate <= :until
+        ORDER BY i.announcedSettlementDate ASC, i.createdAt ASC
+    """)
+    fun findToDebit(@Param("until") until: LocalDate): List<BillingInvoice>
+
+    /**
+     * Invoices announced as a direct debit, `SENT` or `DEBITING`, whose announced date is between [from] and [to]
+     * (inclusive): the invoices of the reminders 5 days before (C86). Same partial index.
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status IN (org.commonlink.entity.BillingInvoiceStatus.SENT,
+                           org.commonlink.entity.BillingInvoiceStatus.DEBITING)
+          AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
+          AND i.announcedSettlementDate BETWEEN :from AND :to
+        ORDER BY i.associationId ASC, i.announcedSettlementDate ASC, i.periodMonth ASC
+    """)
+    fun findToRemind(@Param("from") from: LocalDate, @Param("to") to: LocalDate): List<BillingInvoice>
+
+    /** `PAID` invoices not marked paid at Qonto yet (C82); partial index `idx_billing_invoices_to_mark_paid` (V119). */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.PAID AND i.qontoMarkedPaidAt IS NULL
+    """)
+    fun findToMarkPaid(): List<BillingInvoice>
 }

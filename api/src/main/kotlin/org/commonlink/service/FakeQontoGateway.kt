@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   `unpaid` invoices numbered `DEMO-<year>-NNNN` whose PDF id appears after creation and whose PDF is generated on
  *   the spot, totals computed line by line (F4), sending by e-invoice accepted and replayable (F4, 403 when
  *   [eInvoicingActivated] is false), one-off direct debits on an approved mandate with one collection each, cancellation as documented, and
- *   [settleCollection] to play the bank's answer. No dev route yet (F5 adds it with the webhooks). Its refusals
+ *   [settleCollection] to play the bank's answer (tests only: F5 follows debits by re-reading, no webhook, no dev route). Its refusals
  *   include those the sandbox answered on 2026-12-08 (`customer_not_found`, `issue_date_in_future`, 422 `required` for
  *   a client without billing address or `tax_identification_number`, 400 `invalid`
  *   « mandate status not allowed » on a canceled mandate, 404 « Subscription not found », `subscription_not_cancelable`);
@@ -136,6 +136,7 @@ class FakeQontoGateway(
         @Volatile var status: String = "pending",
         @Volatile var statusReason: String? = null,
         @Volatile var statusReasonGroup: String? = null,
+        @Volatile var statusReasonCode: String? = null,
     )
 
     /** Clock of the simulated signature dates; replaced in tests. */
@@ -590,17 +591,23 @@ class FakeQontoGateway(
     }
 
     /**
-     * Demo outcome of collection [collectionId] (what the debtor's bank would do), for tests and, from F5, a dev route:
-     * sets its [status] (`on_hold`, `completed`, `declined`, `rejected`, `returned`, `refunded`…) and
-     * [statusReasonGroup]. Its one-off subscription follows: `pending` → `scheduled`, `on_hold` → `in_progress`,
+     * Demo outcome of collection [collectionId] (what the debtor's bank would do), for tests (no dev route: F5 follows
+     * the debits by re-reading them, without webhook): sets its [status] (`on_hold`, `completed`, `declined`,
+     * `rejected`, `returned`, `refunded`…), [statusReasonGroup] and the ISO 20022 [statusReasonCode]. Its one-off subscription follows: `pending` → `scheduled`, `on_hold` → `in_progress`,
      * `canceled` → `canceled`, any other → `completed` (the schedule has run). Assumed, to align on the sandbox (Q1).
      *
      * @return false when the collection is unknown.
      */
-    fun settleCollection(collectionId: String, status: String, statusReasonGroup: String? = null): Boolean {
+    fun settleCollection(
+        collectionId: String,
+        status: String,
+        statusReasonGroup: String? = null,
+        statusReasonCode: String? = null,
+    ): Boolean {
         val collection = collections[collectionId] ?: return false
         collection.status = status
         collection.statusReasonGroup = statusReasonGroup
+        collection.statusReasonCode = statusReasonCode
         directDebits[collection.subscriptionId]?.status = when (status) {
             "pending" -> "scheduled"
             "on_hold" -> "in_progress"
@@ -681,7 +688,7 @@ class FakeQontoGateway(
             reference = draft.reference,
             status = c.status,
             statusReason = c.statusReason,
-            statusReasonCode = null,
+            statusReasonCode = c.statusReasonCode,
             statusReasonGroup = c.statusReasonGroup,
             uniqueMandateReference = c.uniqueMandateReference,
         )

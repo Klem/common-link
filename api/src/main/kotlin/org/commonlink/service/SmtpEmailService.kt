@@ -449,8 +449,8 @@ class SmtpEmailService(
      * announced date, masked account, RUM, ICS) or the transfer (our IBAN and BIC, the invoice number as reference, the
      * announced date as deadline); our IBAN appears in the transfer block only. When the announced date is not the
      * printed due date (the e-mail left too late for it, or after it), one sentence says the due date is moved to it to
-     * leave the 10 days of notice, without penalty. Every value is HTML-escaped. No sentence about the reminder 5 days
-     * before (F5 adds it).
+     * leave the 10 days of notice, without penalty. Every value is HTML-escaped. The direct debit block says a reminder
+     * leaves 5 days before (F5, C87; text to be validated by Julian).
      */
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
@@ -474,7 +474,7 @@ class SmtpEmailService(
                 <li>Prélèvement : le $due, sur le compte ${escapeHtml(email.maskedIban!!)}.</li>
                 <li>Mandat de prélèvement : référence (RUM) ${escapeHtml(email.uniqueMandateReference!!)} ; créancier ${escapeHtml(email.creditorName)}, identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}.</li>
                 </ul>
-                <p>Vous n'avez rien à faire : le montant sera prélevé à cette date.</p>
+                <p>Vous n'avez rien à faire : le montant sera prélevé à cette date. Un rappel vous sera envoyé ${BillingPeriod.REMINDER_DAYS} jours avant le prélèvement.</p>
             """.trimIndent()
             BillingInvoiceSettlement.TRANSFER -> """
                 <ul>
@@ -495,6 +495,40 @@ class SmtpEmailService(
             listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved, "<p>Votre espace CommonLink : <a href=\"$link\">$link</a></p>").joinToString("\n"),
         )
         if (withPdf) helper.addAttachment(email.pdfFileName!!, ByteArrayDataSource(email.pdfBytes!!, "application/pdf"))
+        mailSender.send(message)
+    }
+
+    /**
+     * Sends the reminder of an association's debits on one date (billing sprint F5, C86; draft to be validated by
+     * Julian, C87): the date, the debited account (masked), the mandate's RUM and CommonLink's ICS, one line per invoice
+     * (number, billed month, amount including VAT) and the total. Never our IBAN. Every value is HTML-escaped.
+     */
+    override fun sendDirectDebitReminder(email: DirectDebitReminderEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val lines = email.invoices.joinToString("\n") {
+            "<li>facture n° ${escapeHtml(it.number)} (${MonthlyInvoiceTexts.month(it.billedMonth)}) : ${MonthlyInvoiceTexts.euros(it.totalAmount)} TTC</li>"
+        }
+        val perInvoice = if (email.invoices.size > 1) ", en un prélèvement par facture" else ""
+        val link = escapeHtml(email.dashboardUrl)
+        setSignedHtml(
+            helper,
+            """
+            <p>Bonjour,</p>
+            <p>Le ${MonthlyInvoiceTexts.longDate(email.collectionDate)}, nous prélèverons sur le compte ${escapeHtml(email.maskedIban)}
+            (mandat de prélèvement, référence (RUM) ${escapeHtml(email.uniqueMandateReference)} ; créancier ${escapeHtml(email.creditorName)},
+            identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}) :</p>
+            <ul>
+            $lines
+            </ul>
+            <p>Total : ${MonthlyInvoiceTexts.euros(email.total)}$perInvoice.</p>
+            <p>Merci de vérifier que le compte est suffisamment approvisionné à cette date. Vous n'avez rien d'autre à faire.</p>
+            <p>Votre espace CommonLink : <a href="$link">$link</a></p>
+            """.trimIndent(),
+        )
         mailSender.send(message)
     }
 

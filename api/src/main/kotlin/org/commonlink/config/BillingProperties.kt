@@ -9,12 +9,25 @@ import java.time.Duration
  *
  * @property invoiceSweep The pass of the 1st ([org.commonlink.service.MonthlyInvoiceScheduler]).
  * @property invoiceIssue The issue of the invoices at Qonto and their sending ([org.commonlink.service.MonthlyInvoiceIssueService]).
+ * @property debit The debit of the invoices (billing sprint F5, [org.commonlink.service.BillingDebitService]).
  */
 @ConfigurationProperties(prefix = "app.billing")
 data class BillingProperties(
     val invoiceSweep: InvoiceSweep = InvoiceSweep(),
     val invoiceIssue: InvoiceIssue = InvoiceIssue(),
+    val debit: Debit = Debit(),
 ) {
+    /**
+     * The debit pass of billing sprint F5 ([org.commonlink.service.BillingDebitService], C90), run by the same sweep
+     * after the issue pass: reminders 5 days before, creation of the debits at Qonto, re-read of their outcome, invoices
+     * marked paid at Qonto.
+     *
+     * @property enabled `BILLING_DEBIT_ENABLED`: false = nothing is debited nor reminded (local and staging by default,
+     *   the Kotlin default too); true in production, where false stops the debits without stopping the invoices and
+     *   without a redeployment. Independent of [InvoiceIssue.enabled].
+     */
+    data class Debit(val enabled: Boolean = false)
+
     /**
      * The pass of the 1st: a `fixedDelay` sweep that bills the previous month once, then reads one row per interval.
      *

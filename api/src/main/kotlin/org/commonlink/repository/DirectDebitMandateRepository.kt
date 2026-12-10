@@ -2,9 +2,11 @@ package org.commonlink.repository
 
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 
@@ -89,4 +91,26 @@ interface DirectDebitMandateRepository : Repository<DirectDebitMandate, UUID> {
      */
     @Query(value = "SELECT * FROM direct_debit_mandates WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
     fun lockById(@Param("id") id: UUID): DirectDebitMandate?
+
+    /**
+     * Records that a debit dated [presentedAt] was presented under mandate [id] (billing sprint F5, decision 23: even
+     * rejected or refunded), for the 36-month lapse: `last_debit_presented_at` becomes the later of its value and
+     * [presentedAt], never moved back. One atomic statement, no entity read. Must run inside a transaction.
+     *
+     * @return the number of rows changed (0 when the value was already later or equal).
+     */
+    @Modifying
+    @Query(
+        value = """
+            UPDATE direct_debit_mandates
+            SET last_debit_presented_at = :presentedAt, updated_at = :now
+            WHERE id = :id AND (last_debit_presented_at IS NULL OR last_debit_presented_at < :presentedAt)
+        """,
+        nativeQuery = true,
+    )
+    fun recordDebitPresented(
+        @Param("id") id: UUID,
+        @Param("presentedAt") presentedAt: Instant,
+        @Param("now") now: Instant,
+    ): Int
 }

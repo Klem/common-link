@@ -50,6 +50,37 @@ object BillingPeriod {
         if (!sendingDay.plusDays(MIN_NOTICE_DAYS.toLong()).isAfter(dueDate)) dueDate else dueDateOf(sendingDay)
 
     /**
+     * How many TARGET2 business days before its date a debit is created at the earliest (billing sprint F5, C74): the
+     * latest Qonto accepts is [LAST_DEBIT_CREATION_BUSINESS_DAYS] (Qonto's help centre), one more business day leaves a
+     * margin for an outage of Qonto.
+     */
+    const val DEBIT_CREATION_BUSINESS_DAYS = 4
+
+    /** How many TARGET2 business days before its date a debit is created at the latest (Qonto's minimum, C74). */
+    const val LAST_DEBIT_CREATION_BUSINESS_DAYS = 3
+
+    /** How many calendar days before the debit our reminder e-mail leaves at the earliest (decision 13, C86). */
+    const val REMINDER_DAYS = 5
+
+    /**
+     * First day (Paris) on which the debit of [collectionDate] is created at Qonto: the
+     * [DEBIT_CREATION_BUSINESS_DAYS]th business day before it (11/01/2027 for the 15/01/2027).
+     */
+    fun debitCreationDayOf(collectionDate: LocalDate): LocalDate =
+        BusinessDayCalendar.minusBusinessDays(collectionDate, DEBIT_CREATION_BUSINESS_DAYS)
+
+    /**
+     * Last day (Paris) on which the debit of [collectionDate] can still be created: the
+     * [LAST_DEBIT_CREATION_BUSINESS_DAYS]th business day before it (12/01/2027 for the 15/01/2027). After it, the invoice
+     * is not debited (`TOO_LATE_TO_PRESENT`).
+     */
+    fun lastDebitCreationDayOf(collectionDate: LocalDate): LocalDate =
+        BusinessDayCalendar.minusBusinessDays(collectionDate, LAST_DEBIT_CREATION_BUSINESS_DAYS)
+
+    /** First day (Paris) on which the reminder of the debit of [collectionDate] leaves: [REMINDER_DAYS] days before. */
+    fun reminderDayOf(collectionDate: LocalDate): LocalDate = collectionDate.minusDays(REMINDER_DAYS.toLong())
+
+    /**
      * The month the pass of the 1st bills at [now]: the month before the Paris month of `now − grace`. The grace
      * delays the pass of month M to 1 a.m. on the 1st by default, so that a payment of 23:59 re-read by the HelloAsso
      * reconciler within the hour is still billed in M. Before that hour, it gives M − 1, already billed.

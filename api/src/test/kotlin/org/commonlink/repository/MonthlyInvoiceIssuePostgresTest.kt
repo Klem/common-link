@@ -16,6 +16,7 @@ import org.commonlink.entity.Campaign
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.DonorProfile
 import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.service.BillingQontoContext
 import org.commonlink.service.EmailService
 import org.commonlink.service.FakeQontoGateway
 import org.commonlink.service.MonthlyInvoiceDeliverer
@@ -130,8 +131,8 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
             alerts, properties, creditor, "http://localhost:3000",
         ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
         val service = MonthlyInvoiceIssueService(
-            invoiceRepository, lineRepository, associationProfileRepository, store, clientService, tokenManager, gateway, deliverer,
-            alerts, properties, QontoProperties(mock = true),
+            invoiceRepository, lineRepository, associationProfileRepository, store, clientService,
+            BillingQontoContext(tokenManager, gateway, alerts, QontoProperties(mock = true)), gateway, deliverer, alerts, properties,
         ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
         return service to deliverer
     }

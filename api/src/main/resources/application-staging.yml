@@ -114,6 +114,9 @@ app:
     # guard, because refusing to boot over an unset dev mailbox is worse than the incident.
     notification-email: ${APP_TECHNICAL_NOTIFICATION_EMAIL:}
     alerts-enabled: ${APP_TECHNICAL_ALERTS_ENABLED:true}
+    # Optional second mailbox for the settlement alerts handled by hand (a debit not presented, rejected,
+    # reversed or doubled; billing sprint F5). Blank = technical mailbox only. Prod: finances@common-link.org.
+    finance-notification-email: ${APP_FINANCE_NOTIFICATION_EMAIL:}
     # The sources are exception handlers, so an incident produces one event per request. Without
     # these two throttles a single outage becomes thousands of e-mails and a blacklisted sender.
     cooldown: PT30M
@@ -205,6 +208,11 @@ app:
       enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:false}
       invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+    # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
+    # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
+    # reminded; stops the debits without stopping the invoices.
+    debit:
+      enabled: ${BILLING_DEBIT_ENABLED:false}
   mollie:
     api-key: ${MOLLIE_API_KEY}
     api-base-url: ${MOLLIE_API_BASE_URL:https://api.mollie.com}

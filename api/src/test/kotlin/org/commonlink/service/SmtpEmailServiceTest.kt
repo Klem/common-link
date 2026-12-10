@@ -144,6 +144,7 @@ class SmtpEmailServiceTest {
             "sendTechnicalAlert" to { smtp.sendTechnicalAlert(to, "ERROR", "Titre", mapOf("k" to "v"), null) },
             "sendDirectDebitMandateCopy" to { smtp.sendDirectDebitMandateCopy(mandateCopy(listOf(to))) },
             "sendMonthlyInvoice" to { smtp.sendMonthlyInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER)) },
+            "sendDirectDebitReminder" to { smtp.sendDirectDebitReminder(reminder("96.00")) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -420,5 +421,70 @@ class SmtpEmailServiceTest {
         is String -> if (part.isMimeType("text/html")) content else ""
         is Multipart -> (0 until content.count).joinToString("") { htmlOf(content.getBodyPart(it)) }
         else -> ""
+    }
+
+    /** Sends the reminder [email] on a real [MimeMessage] and returns it, saved. */
+    private fun sentReminder(email: DirectDebitReminderEmail): MimeMessage {
+        every { env.activeProfiles } returns arrayOf("prod")
+        val sent = mutableListOf<MimeMessage>()
+        val realSender: JavaMailSender = mockk()
+        every { realSender.createMimeMessage() } answers { MimeMessage(Session.getInstance(Properties())).also { sent += it } }
+        every { realSender.send(any<MimeMessage>()) } returns Unit
+        SmtpEmailService(realSender, from, env).sendDirectDebitReminder(email)
+        return sent.single().apply { saveChanges() }
+    }
+
+    private fun reminder(vararg amounts: String) = DirectDebitReminderEmail(
+        recipient = "contact@asso.example",
+        collectionDate = LocalDate.of(2027, 1, 15),
+        invoices = amounts.mapIndexed { i, amount ->
+            DirectDebitReminderEmail.Invoice("F-2027-00${i + 1}", YearMonth.of(2026, 12).minusMonths(i.toLong()), BigDecimal(amount))
+        },
+        uniqueMandateReference = "01M908RXWQY8Z6F7X5V9H5W0SC",
+        maskedIban = associationMaskedIban,
+        creditorName = "CommonLink SAS",
+        creditorIcs = "FR77ZZZ8B4614",
+        dashboardUrl = "https://app.example.org/fr/dashboard/association",
+    )
+
+    @Test
+    fun `debit reminder - two invoices - subject with the total and long date, one line each, account, RUM, ICS, never our IBAN`() {
+        val message = sentReminder(reminder("96.00", "4.80"))
+        val html = htmlOf(message)
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Rappel : prélèvement de 100,80\u00A0€ le vendredi 15 janvier 2027", message.subject)
+        listOf(
+            "Le vendredi 15 janvier 2027, nous prélèverons sur le compte $associationMaskedIban",
+            "référence (RUM) 01M908RXWQY8Z6F7X5V9H5W0SC",
+            "identifiant créancier SEPA (ICS) FR77ZZZ8B4614",
+            "facture n° F-2027-001 (décembre 2026) : 96,00\u00A0€ TTC",
+            "facture n° F-2027-002 (novembre 2026) : 4,80\u00A0€ TTC",
+            "Total : 100,80\u00A0€, en un prélèvement par facture.",
+            "Merci de vérifier que le compte est suffisamment approvisionné à cette date.",
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        assertFalse(html.contains(ourIban))
+        assertEquals(1, html.split(SmtpEmailService.SIGNATURE_HTML).size - 1)
+        assertVocabulary(message.subject, "reminder subject")
+        assertVocabulary(html.substringBefore(SmtpEmailService.SIGNATURE_HTML), "reminder body")
+    }
+
+    @Test
+    fun `debit reminder - one invoice - no « one debit per invoice », toString prints no address nor account`() {
+        val email = reminder("96.00")
+        val html = htmlOf(sentReminder(email))
+
+        assertTrue(html.contains("Total : 96,00\u00A0€."), html)
+        assertFalse(html.contains("un prélèvement par facture"), html)
+        assertFalse(email.toString().contains("contact@") || email.toString().contains(associationMaskedIban))
+    }
+
+    @Test
+    fun `monthly invoice - the direct debit block announces the reminder 5 days before, the transfer block does not`() {
+        val debit = htmlOf(sentInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT)))
+        val transfer = htmlOf(sentInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER)))
+
+        assertTrue(debit.contains("Un rappel vous sera envoyé 5 jours avant le prélèvement."), debit)
+        assertFalse(transfer.contains("rappel"), transfer)
     }
 }
