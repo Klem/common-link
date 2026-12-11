@@ -30,6 +30,7 @@ class AssociationService(
     private val associationProfileRepository: AssociationProfileRepository,
     private val campaignRepository: CampaignRepository,
     private val onboardingGate: OnboardingGateService,
+    private val sirenRules: AssociationSirenRules,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -70,20 +71,24 @@ class AssociationService(
      * @return Updated [AssociationProfileDto].
      * @throws UserNotFoundException if no profile exists for this user.
      * @throws NotFoundException if the destination campaign does not belong to this association.
-     * @throws ConflictException if the destination campaign is not LIVE, or if contact fields change
-     *   once the payment provider onboarding has started.
+     * @throws ConflictException if the destination campaign is not LIVE, if contact fields change
+     *   once the payment provider onboarding has started, if the creation year changes once verified, if the SIREN
+     *   changes once verified while one is already set, or if it differs from the identifier of an association
+     *   identified by its SIREN (see [AssociationSirenRules]).
+     * @throws org.commonlink.exception.SirenAlreadyRegisteredException (409) if another profile carries the new SIREN.
+     * @throws org.commonlink.exception.AssociationSirenException `SIREN_RNA_MISMATCH` (422) if the registry ties the new
+     *   SIREN to another RNA.
      */
     @Transactional
     fun updateProfile(userId: UUID, req: UpdateAssociationProfileRequest): AssociationProfileDto {
         val profile = associationProfileRepository.findByUserId(userId)
             .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }
 
-        // SIREN and creation year are immutable once the association is VERIFIED (legal identifiers).
+        // The creation year is immutable once the association is VERIFIED (the SIREN too, once set: see AssociationSirenRules).
         // Guard triggers only when a *different* value is submitted — resending the stored value is a no-op.
         if (profile.verificationStatus == VerificationStatus.VERIFIED &&
-            ((req.siren != null && req.siren != profile.siren) ||
-             (req.creationYear != null && req.creationYear != profile.creationYear))) {
-            throw ConflictException("SIREN and creation year cannot be modified once the association is verified")
+            req.creationYear != null && req.creationYear != profile.creationYear) {
+            throw ConflictException("Creation year cannot be modified once the association is verified")
         }
         // Contact name and email are immutable once the payment provider link has been *started* — the
         // provider may capture them before the link completes (Mollie: when the client-link is created,
@@ -96,14 +101,15 @@ class AssociationService(
              (req.contactEmail != null && req.contactEmail != profile.contactEmail))) {
             throw ConflictException("Contact name and email cannot be modified once the payment provider onboarding has started")
         }
+        // SIREN checked before any other field is written: "" or null keeps it (a SIREN is never erased), added freely
+        // while none is set, frozen once set on a verified association, equal to the identifier when that is a SIREN, no
+        // duplicate, consistent with the RNA.
+        sirenRules.apply(profile, req.siren)
 
         req.contactName?.let { profile.contactName = it }
         req.city?.let { profile.city = it }
         req.postalCode?.let { profile.postalCode = it }
         req.description?.let { profile.description = it }
-        // A cleared form field arrives as "", which must land as NULL: downstream registry lookups
-        // read blank as "no SIREN", and an empty query term is rejected by Recherche d'entreprises.
-        req.siren?.let { profile.siren = it.trim().ifBlank { null } }
         req.creationYear?.let { profile.creationYear = it }
         req.contactEmail?.let { profile.contactEmail = it }
         req.phone?.let { profile.phone = it }

@@ -72,6 +72,15 @@ export function AdminShell({ children }: AdminShellProps) {
                 {t('nav.helloassoLinkAttempts')}
               </Link>
             </li>
+            <li>
+              <Link
+                href={`/${locale}${ROUTES.admin.qonto}`}
+                className={pathname.startsWith(ROUTES.admin.qonto) ? 'active' : ''}
+              >
+                <span className="icon">🏦</span>
+                {t('nav.qonto')}
+              </Link>
+            </li>
           </ul>
         </div>
 

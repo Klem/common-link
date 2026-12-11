@@ -66,7 +66,8 @@ describe('modelColumns', () => {
     const full = modelColumns(ExportProfileModel.FULL, headerOf, labelOf);
     expect(full.map((c) => c.field)).toEqual([...EXPORT_FIELDS]);
     expect(full.map((c) => c.field)).toEqual([
-      'date', 'kind', 'amount', 'inAmt', 'outAmt', 'label', 'who', 'receipt', 'camp', 'cat', 'code', 'accountLabel', 'ref', 'id',
+      'date', 'paymentDate', 'kind', 'amount', 'inAmt', 'outAmt', 'label', 'who', 'receipt', 'camp', 'cat', 'code',
+      'accountLabel', 'ref', 'id',
     ]);
     expect(full[0]).toEqual({ field: 'date', header: 'l:date' });
   });
@@ -74,7 +75,7 @@ describe('modelColumns', () => {
   it('counts the columns of each model (tile stripes)', () => {
     expect(modelColumnCount(ExportProfileModel.ACCOUNTANT)).toBe(8);
     expect(modelColumnCount(ExportProfileModel.SIMPLE)).toBe(4);
-    expect(modelColumnCount(ExportProfileModel.FULL)).toBe(14);
+    expect(modelColumnCount(ExportProfileModel.FULL)).toBe(15);
   });
 });
 
@@ -200,7 +201,7 @@ describe('column moves', () => {
 
   it('unusedFields lists the fields no column uses, in the backend order', () => {
     expect(unusedFields(modelColumns(ExportProfileModel.ACCOUNTANT, headerOf, labelOf)))
-      .toEqual(['kind', 'amount', 'who', 'receipt', 'ref', 'id']);
+      .toEqual(['paymentDate', 'kind', 'amount', 'who', 'receipt', 'ref', 'id']);
     expect(unusedFields(modelColumns(ExportProfileModel.FULL, headerOf, labelOf))).toEqual([]);
   });
 
@@ -257,6 +258,7 @@ describe('sample rows', () => {
   const donation: SampleOperation = {
     direction: OperationDirection.IN,
     date: '2026-11-05',
+    paymentDate: '2026-11-12',
     label: 'Don',
     who: 'Marie D.',
     receipt: '2026-0042',
@@ -278,6 +280,7 @@ describe('sample rows', () => {
     accountLabel: null,
     category: 'Déplacements',
     amount: 320.4,
+    paymentDate: '2026-11-05',
     proofReference: 'FAC-1',
   };
   const kind = (d: OperationDirection) => (d === OperationDirection.IN ? 'Recette' : 'Dépense');
@@ -285,6 +288,8 @@ describe('sample rows', () => {
   it('renders each field as the CSV file writes it', () => {
     const cell = (field: ExportField, op: SampleOperation) => sampleCell(field, op, kind);
     expect(cell(ExportField.DATE, donation)).toBe('05/11/2026');
+    expect(cell(ExportField.PAYMENT_DATE, donation)).toBe('12/11/2026');
+    expect(cell(ExportField.PAYMENT_DATE, expense)).toBe('05/11/2026');
     expect(cell(ExportField.KIND, donation)).toBe('Recette');
     expect(cell(ExportField.KIND, expense)).toBe('Dépense');
     expect(cell(ExportField.AMOUNT, donation)).toBe('1250,50');
@@ -321,6 +326,7 @@ describe('sample rows', () => {
       id: 'id-1',
       publicRef: 'pub-1',
       date: '2026-11-04',
+      paymentDate: '2026-11-04',
       confirmedAt: '2026-11-04T10:00:00Z',
       label: 'Bancs',
       who: 'Menuiserie',
@@ -335,7 +341,7 @@ describe('sample rows', () => {
       isNew: true,
     };
     expect(sampleOfEntry(entry)).toEqual({
-      direction: 'OUT', date: '2026-11-04', label: 'Bancs', who: 'Menuiserie', receipt: null, campaignName: 'Cour',
+      direction: 'OUT', date: '2026-11-04', paymentDate: '2026-11-04', label: 'Bancs', who: 'Menuiserie', receipt: null, campaignName: 'Cour',
       code: '606', accountLabel: 'Achats', category: 'Matériel', amount: 99, proofReference: 'FAC-9', publicRef: 'pub-1',
     });
   });

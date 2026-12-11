@@ -19,10 +19,12 @@ import java.util.UUID
  * unknown `signerName` / `signerRole` sent here is ignored.
  *
  * @param contactName Name of the primary contact person (min 2 characters when provided).
- * @param city City of the association's headquarters.
+ * @param city City of the association's headquarters (at most 50 characters, Qonto's limit for a billing address).
  * @param postalCode French postal code (exactly 5 digits when provided).
  * @param description Public description of the association's mission.
- * @param siren French SIREN number (exactly 9 alphanumeric characters when provided).
+ * @param siren French SIREN number (exactly 9 digits when provided). "" means no change: a SIREN is never erased.
+ *   Rules (frozen once set on a verified association, equal to the identifier when that is a SIREN, duplicate, RNA
+ *   consistency): [org.commonlink.service.AssociationSirenRules].
  * @param creationYear Year the association was founded (1800–2100).
  * @param contactEmail Association contact email address.
  * @param phone Association phone number (6–20 chars, digits/spaces/+/parens/dots/hyphens).
@@ -32,7 +34,7 @@ data class UpdateAssociationProfileRequest(
     @field:Size(min = 2, message = "Contact name must be at least 2 characters")
     val contactName: String?,
 
-    @field:Size(max = 255)
+    @field:Size(max = 50)
     val city: String?,
 
     @field:Pattern(regexp = "^\\d{5}$", message = "Postal code must be exactly 5 digits")
@@ -41,10 +43,7 @@ data class UpdateAssociationProfileRequest(
     @field:Size(max = 1000)
     val description: String?,
 
-    @field:Pattern(
-        regexp = "^[A-Za-z0-9]{9}$",
-        message = "SIREN must be exactly 9 alphanumeric characters",
-    )
+    @field:Pattern(regexp = "^$|$SIREN_REGEX", message = SIREN_FORMAT_MESSAGE)
     val siren: String?,
 
     @field:Min(1800)
@@ -66,8 +65,8 @@ data class UpdateAssociationProfileRequest(
      */
     val widgetDestinationCampaignId: UUID?,
 
-    /** Full street address of the registered office. Printed on Cerfa receipts. */
-    @field:Size(max = 255)
+    /** Full street address of the registered office. Printed on Cerfa receipts. At most 250 characters (Qonto's limit). */
+    @field:Size(max = 250)
     val addressLine1: String? = null,
 
     /** Official purpose / objet social. Printed on Cerfa receipts. */

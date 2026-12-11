@@ -116,6 +116,27 @@ part et d'autre — tolérance comprise, afin que l'interface ne déclare jamais
 que le serveur refuserait. **Le verrou de vérification du dossier d'identification est inchangé** :
 ces conditions s'ajoutent à lui et ne s'y substituent en rien.
 
+### 4.2 Complément du 6 décembre 2026 — mandat de prélèvement SEPA
+
+Depuis le 6 décembre 2026 (non encore déployé), deux règles liées au mandat de prélèvement SEPA, par lequel l'association
+autorise le paiement des factures de CommonLink, s'ajoutent aux conditions d'ouverture et de maintien
+d'une collecte :
+
+| Condition | Règle appliquée |
+|---|---|
+| Mandat de prélèvement en vigueur à la publication | Chaque publication d'une campagne en brouillon exige un mandat signé et non caduc (36 mois sans prélèvement) ; la remise en ligne après une pause et une transition faite par l'administration n'y repassent pas (`mandat-prelevement-sepa.md`, point 8.1). À défaut, la publication est refusée et le refus est journalisé (motif `DIRECT_DEBIT_MANDATE_MISSING`, voir `E6-tracage-refus-metriques-rapport-annuel.md`). |
+| Collecte suspendue après une révocation | Quand l'association révoque son mandat et qu'aucun nouveau mandat signé ne le remplace, les dons sont refusés avant tout paiement et le formulaire de don est désactivé (grisé), avec le message générique d'indisponibilité. La collecte reprend dès qu'un nouveau mandat est signé. Un mandat caduc ne suspend jamais une collecte en cours. Depuis le 7 décembre 2026 (non encore déployé), un mandat signé annulé directement chez Qonto ou auprès de la banque est traité comme une révocation une fois vu par la relecture quotidienne des mandats signés, soit au plus un jour après par défaut (`mandat-prelevement-sepa.md`, point 8.3). |
+
+Ces règles ne relèvent pas du dispositif LCB-FT ; elles sont mentionnées ici parce que la présente
+fiche énumère les conditions d'une collecte. Elles sont appliquées par le serveur. Depuis le 6 décembre
+2026, l'interface de l'association les annonce aussi : l'onglet « Mandat de prélèvement » de son profil
+montre l'état du mandat (non signé, signature en cours, signé, caduc, révoqué) et, après une révocation,
+que la collecte est suspendue jusqu'à la signature d'un nouveau mandat ; la liste de ce qui manque avant
+publication signale l'absence de mandat en vigueur (« non signé » pour un mandat jamais signé, en cours de
+signature ou révoqué ; « caduc » pour un mandat caduc), avec un lien vers cet onglet. L'interface ne
+décide rien : une demande envoyée sans passer par elle est refusée de la même façon par le serveur.
+**Le verrou de vérification du dossier d'identification est inchangé.**
+
 ## 5. Les éléments de preuve
 
 La correction est accompagnée de **six contrôles automatisés** ajoutés au patrimoine de tests de
@@ -215,5 +236,5 @@ redondance qui avait produit la faille.
 
 ---
 
-*Document établi le 5 août 2026, complété le 21 août 2026 (point 4.1 — deux conditions d'ouverture supplémentaires, hors dispositif LCB-FT). Une fiche de même nature sera produite pour chaque contrôle du
+*Document établi le 5 août 2026, complété le 21 août 2026 (point 4.1 — deux conditions d'ouverture supplémentaires, hors dispositif LCB-FT) et le 6 décembre 2026 (point 4.2 — mandat de prélèvement SEPA, hors dispositif LCB-FT : les deux règles, leur périmètre — publication d'une campagne en brouillon — et l'interface de l'association qui les annonce). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

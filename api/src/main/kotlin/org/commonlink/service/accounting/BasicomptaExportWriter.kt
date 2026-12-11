@@ -13,16 +13,20 @@ import java.math.RoundingMode
  * Writer of the fixed BasiCompta format (accounting-export sprint §0.6, EXP-6), built from the vendor's import tutorial
  * and sample file (`app/minisite/`): « Prêt à importer, rien à régler ».
  *
- * Each file is an `.xlsx` with one sheet and exactly three columns ([HEADER_DATE], [HEADER_LABEL], [HEADER_AMOUNT],
- * the sample's header strings), then one row per operation, in the order received ([ExportOrder], applied by
+ * Each file is an `.xlsx` with one sheet and exactly four columns ([HEADER_DATE], [HEADER_PAYMENT_DATE],
+ * [HEADER_LABEL], [HEADER_AMOUNT]), then one row per operation, in the order received ([ExportOrder], applied by
  * [AccountingExportService]):
- * - date → date cell formatted [DATE_FORMAT] (the tutorial asks for a « date » cell JJ/MM/AAAA);
+ * - date → date cell formatted [DATE_FORMAT] (the tutorial asks for a « date » cell JJ/MM/AAAA): the operation's day;
+ * - payment date → date cell formatted [DATE_FORMAT]: the day the money reached (or left) the association's account
+ *   ([AccountingOperation.paymentDate]). The tutorial prefers both dates in two columns, and BasiCompta asked for both
+ *   (exchange of 7 December 2026); the date column and its sample header come first, the two dates side by side;
  * - label → string cell `{label} · {who} · {campaign}`, i.e. `Don · {donor or « Anonyme »} · {campaign}` for a
  *   donation and `{payout label} · {payee} · {campaign}` for a payout (see [label]);
  * - amount → numeric cell formatted [AMOUNT_FORMAT], signed: receipts positive, expenses negative (the tutorial's
  *   « single column » option), rounded to the cent (HALF_UP) on the [BigDecimal] before the conversion to double.
  *
- * The tutorial refuses any empty cell inside the table, any formula and any total row: every row has its three cells,
+ * The tutorial refuses any empty cell inside the table, any formula and any total row: every row has its four cells
+ * (a donation without payment date, i.e. not arrived yet, is not an operation at all),
  * an empty part of the label is written [EMPTY_PLACEHOLDER], text is always written as a string cell (never evaluated,
  * so a label starting with `=` stays text) and no total row is added (the sample's TOTAL row, with an empty date and a
  * `SUM` formula, is exactly what the tutorial forbids). The label parts are bounded by their columns (payout label 500,
@@ -59,8 +63,15 @@ object BasicomptaExportWriter : ExportFormatWriter {
      */
     const val HEADER_AMOUNT = "Montant (€)"
 
-    /** The three headers, in column order. */
-    val HEADERS: List<String> = listOf(HEADER_DATE, HEADER_LABEL, HEADER_AMOUNT)
+    /**
+     * Header of the payment date column, the wording of the tutorial and of BasiCompta's request.
+     * Code points: U+0044 U+0061 U+0074 U+0065 U+0020 U+0064 U+0065 U+0020 U+0070 U+0061 U+0069 U+0065 U+006D U+0065
+     * U+006E U+0074.
+     */
+    const val HEADER_PAYMENT_DATE = "Date de paiement"
+
+    /** The four headers, in column order. */
+    val HEADERS: List<String> = listOf(HEADER_DATE, HEADER_PAYMENT_DATE, HEADER_LABEL, HEADER_AMOUNT)
 
     /** Separator of the label parts: space, U+00B7 MIDDLE DOT, space (sprint §0.6, mock-up l.1048). */
     const val LABEL_SEPARATOR = " · "
@@ -74,8 +85,8 @@ object BasicomptaExportWriter : ExportFormatWriter {
     /** Excel number format of the amount cells. */
     const val AMOUNT_FORMAT = XlsxExportWriter.AMOUNT_FORMAT
 
-    /** Column widths, in characters, taken from the vendor sample (date, label, amount). */
-    private val COLUMN_WIDTHS = intArrayOf(18, 45, 16)
+    /** Column widths, in characters, taken from the vendor sample (date, label, amount); payment date as wide as date. */
+    private val COLUMN_WIDTHS = intArrayOf(18, 18, 45, 16)
 
     override val fileType: ExportFileType = ExportFileType.XLSX
 
@@ -140,8 +151,12 @@ object BasicomptaExportWriter : ExportFormatWriter {
                     setCellValue(operation.date)
                     cellStyle = dateStyle
                 }
-                row.createCell(1).setCellValue(label(operation))
-                row.createCell(2).apply {
+                row.createCell(1).apply {
+                    setCellValue(operation.paymentDate)
+                    cellStyle = dateStyle
+                }
+                row.createCell(2).setCellValue(label(operation))
+                row.createCell(3).apply {
                     setCellValue(signedAmount(operation).toDouble())
                     cellStyle = amountStyle
                 }

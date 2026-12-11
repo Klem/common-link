@@ -1,6 +1,8 @@
 package org.commonlink.service
 
 import jakarta.mail.util.ByteArrayDataSource
+import org.commonlink.entity.BillingInvoiceSendChannel
+import org.commonlink.entity.BillingInvoiceSettlement
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Profile
@@ -405,6 +407,123 @@ class SmtpEmailService(
             $trace
             <p style="font-size:12px;color:#666">Alerte technique automatique CommonLink. Le canal est
             limité en débit : consultez les logs applicatifs pour le volume réel.</p>
+            """.trimIndent(),
+        )
+        mailSender.send(message)
+    }
+
+    /**
+     * Sends the copy of a signed SEPA direct debit mandate, multipart with its PDF attached (like the donation
+     * receipt). Every value from the mandate or the association is HTML-escaped.
+     */
+    override fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, true, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(copy.recipients.toTypedArray())
+        helper.setSubject("Votre mandat de prélèvement SEPA — ${copy.associationName}")
+        setSignedHtml(
+            helper,
+            """
+            <p>Bonjour,</p>
+            <p>Le mandat de prélèvement SEPA de <strong>${escapeHtml(copy.associationName)}</strong> au profit de CommonLink est signé.
+            Vous en trouverez le récapitulatif en pièce jointe.</p>
+            <ul>
+            <li>Référence unique de mandat (RUM) : ${escapeHtml(copy.uniqueMandateReference)}</li>
+            <li>Compte débité : ${escapeHtml(copy.maskedIban)}</li>
+            <li>Signé le ${escapeHtml(copy.signedOn)}, par ${escapeHtml(copy.signerName)} (${escapeHtml(copy.signerRole)})</li>
+            <li>Créancier : ${escapeHtml(copy.creditorName)}, identifiant créancier SEPA (ICS) ${escapeHtml(copy.creditorIcs)}</li>
+            </ul>
+            <p>Vous retrouverez ce mandat de prélèvement dans vos Paramètres, onglet « Mandat de prélèvement ».</p>
+            """.trimIndent(),
+        )
+        helper.addAttachment(copy.fileName, ByteArrayDataSource(copy.pdfBytes, "application/pdf"))
+        mailSender.send(message)
+    }
+
+    /**
+     * Sends the monthly invoice e-mail (billing sprint F4, plan F4.5; texts to be validated by Julian, C19), HTML with
+     * [SIGNATURE_HTML]: multipart with the PDF attached for the [BillingInvoiceSendChannel.EMAIL] version, plain for the
+     * [BillingInvoiceSendChannel.E_INVOICE] version (the invoice went by the e-invoicing network: « vous est envoyée »,
+     * never « a été transmise », since Qonto only accepted it). The settlement block announces the direct debit (the
+     * announced date, masked account, RUM, ICS) or the transfer (our IBAN and BIC, the invoice number as reference, the
+     * announced date as deadline); our IBAN appears in the transfer block only. When the announced date is not the
+     * printed due date (the e-mail left too late for it, or after it), one sentence says the due date is moved to it to
+     * leave the 10 days of notice, without penalty. Every value is HTML-escaped. The direct debit block says a reminder
+     * leaves 5 days before (F5, C87; text to be validated by Julian). No link to the association's space until the
+     * Billing screen is online (Julian's text of 10/12/2026, billing part 2).
+     */
+    override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
+        val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, withPdf, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val heading = "Votre facture CommonLink n° ${escapeHtml(email.invoiceNumber)} (${MonthlyInvoiceTexts.month(email.billedMonth)})"
+        val intro = if (withPdf) {
+            "<p>$heading est jointe à cet e-mail.</p>"
+        } else {
+            "<p>$heading vous est envoyée par le réseau de la facture électronique, sur votre plateforme de facturation.</p>"
+        }
+        val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
+        val due = MonthlyInvoiceTexts.longDate(email.settlementDate)
+        val settlement = when (email.settlement) {
+            BillingInvoiceSettlement.DIRECT_DEBIT -> """
+                <ul>
+                <li>Montant : $amount TTC.</li>
+                <li>Prélèvement : le $due, sur le compte ${escapeHtml(email.maskedIban!!)}.</li>
+                <li>Mandat de prélèvement : référence (RUM) ${escapeHtml(email.uniqueMandateReference!!)} ; créancier ${escapeHtml(email.creditorName)}, identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}.</li>
+                </ul>
+                <p>Vous n'avez rien à faire : le montant sera prélevé à cette date. Un rappel vous sera envoyé ${BillingPeriod.REMINDER_DAYS} jours avant le prélèvement.</p>
+            """.trimIndent()
+            BillingInvoiceSettlement.TRANSFER -> """
+                <ul>
+                <li>Montant : $amount TTC, à régler par virement au plus tard le $due.</li>
+                <li>Bénéficiaire : ${escapeHtml(email.creditorName)} ; IBAN ${escapeHtml(email.creditorIban!!)}${email.creditorBic?.let { " ; BIC " + escapeHtml(it) } ?: ""} ; référence à indiquer : ${escapeHtml(email.invoiceNumber)}.</li>
+                </ul>
+            """.trimIndent()
+        }
+        val moved = if (email.settlementMoved) {
+            "<p>L'échéance imprimée sur la facture est le ${MonthlyInvoiceTexts.date(email.dueDate)} ; pour vous laisser " +
+                "au moins ${BillingPeriod.MIN_NOTICE_DAYS} jours de préavis, elle est reportée au $due, sans pénalité.</p>"
+        } else {
+            null
+        }
+        setSignedHtml(helper, listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved).joinToString("\n"))
+        if (withPdf) helper.addAttachment(email.pdfFileName!!, ByteArrayDataSource(email.pdfBytes!!, "application/pdf"))
+        mailSender.send(message)
+    }
+
+    /**
+     * Sends the reminder of an association's debits on one date (billing sprint F5, C86; draft to be validated by
+     * Julian, C87): the date, the debited account (masked), the mandate's RUM and CommonLink's ICS, one line per invoice
+     * (number, billed month, amount including VAT) and the total. Never our IBAN. Every value is HTML-escaped.
+     */
+    override fun sendDirectDebitReminder(email: DirectDebitReminderEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val lines = email.invoices.joinToString("\n") {
+            "<li>facture n° ${escapeHtml(it.number)} (${MonthlyInvoiceTexts.month(it.billedMonth)}) : ${MonthlyInvoiceTexts.euros(it.totalAmount)} TTC</li>"
+        }
+        val perInvoice = if (email.invoices.size > 1) ", en un prélèvement par facture" else ""
+        val link = escapeHtml(email.dashboardUrl)
+        setSignedHtml(
+            helper,
+            """
+            <p>Bonjour,</p>
+            <p>Le ${MonthlyInvoiceTexts.longDate(email.collectionDate)}, nous prélèverons sur le compte ${escapeHtml(email.maskedIban)}
+            (mandat de prélèvement, référence (RUM) ${escapeHtml(email.uniqueMandateReference)} ; créancier ${escapeHtml(email.creditorName)},
+            identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}) :</p>
+            <ul>
+            $lines
+            </ul>
+            <p>Total : ${MonthlyInvoiceTexts.euros(email.total)}$perInvoice.</p>
+            <p>Merci de vérifier que le compte est suffisamment approvisionné à cette date. Vous n'avez rien d'autre à faire.</p>
+            <p>Votre espace CommonLink : <a href="$link">$link</a></p>
             """.trimIndent(),
         )
         mailSender.send(message)

@@ -20,7 +20,8 @@
     },
     "nav": {
       "verifications": "Associations / Verifications",
-      "helloassoLinkAttempts": "HelloAsso links"
+      "helloassoLinkAttempts": "HelloAsso links",
+      "qonto": "Qonto"
     },
     "registryCheck": {
       "bodacc": {
@@ -163,6 +164,64 @@
         "ORGANIZATION_UNRESOLVED": "Keys without a single organization",
         "HELLOASSO_UNAVAILABLE": "HelloAsso unavailable",
         "HELLOASSO_RATE_LIMITED": "HelloAsso rate limit reached"
+      }
+    },
+    "qonto": {
+      "title": "Qonto",
+      "subtitle": "Connection of CommonLink's Qonto organization: SEPA direct debit mandates, then invoicing.",
+      "loading": "Loading…",
+      "loadError": "Unable to read the Qonto connection state.",
+      "demoMode": "Demo mode",
+      "connection": {
+        "title": "Connection",
+        "status": "State",
+        "organization": "Qonto organization",
+        "organizationUnknown": "Not recorded: reconnect Qonto to show it",
+        "connectedAt": "Connected on",
+        "connectedBy": "By",
+        "lastRefreshAt": "Last renewal",
+        "brokenAt": "Refused by Qonto on"
+      },
+      "status": {
+        "NOT_CONNECTED": "Not connected",
+        "ACTIVE": "Connected",
+        "BROKEN": "To reconnect"
+      },
+      "webhook": {
+        "label": "Webhooks",
+        "NOT_CONFIGURED": "Not configured on this server",
+        "ABSENT": "No subscription",
+        "ACTIVE": "Subscription active",
+        "since": "since {date}"
+      },
+      "scopes": {
+        "granted": "Granted permissions",
+        "missing": "Missing permissions"
+      },
+      "brokenHint": "Qonto refused to renew the connection. Reconnect Qonto to restore it.",
+      "hint": "The button opens Qonto's page: log in with an account that has access to CommonLink's organization, then click \"Authorize\".",
+      "connect": "Connect Qonto",
+      "reconnect": "Reconnect Qonto",
+      "connectError": {
+        "notConfigured": "The Qonto application is not configured on this server.",
+        "failed": "The Qonto connection could not start. Please try again."
+      },
+      "callback": {
+        "connected": "Qonto is connected.",
+        "webhook": {
+          "subscribed": "The webhook subscription is active.",
+          "not-configured": "No webhook subscription: their URL is not configured on this server.",
+          "failed": "The webhook subscription failed: reconnect Qonto to try again."
+        },
+        "error": {
+          "denied": "The connection was refused on Qonto's page.",
+          "missing-params": "Qonto sent back an incomplete answer. Please try again.",
+          "state-invalid": "This connection request expired or was already used. Click \"Connect Qonto\" again.",
+          "exchange-failed": "Qonto refused the connection. Please try again in a few minutes.",
+          "wrong-organization": "This Qonto organization is not CommonLink's: nothing was saved and the current connection is kept. Reconnect Qonto with an account of CommonLink's organization.",
+          "unknown": "The Qonto connection failed. Please try again."
+        },
+        "receivedOrganization": "Organization received:"
       }
     }
   },
@@ -382,7 +441,9 @@
       "rateLimitExceeded": "Too many requests. Please wait {seconds} seconds.",
       "receiptDownloadFailed": "Unable to download the receipt.",
       "serverError": "An error occurred. Please try again.",
-      "sessionExpired": "Your session has expired. Please log in again."
+      "sessionExpired": "Your session has expired. Please log in again.",
+      "sirenAlreadyRegistered": "This SIREN is already linked to another association on CommonLink. Contact us if you think this is a mistake.",
+      "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us."
     },
     "landingConfigSaved": "Landing page updated.",
     "landingLogoSaved": "Logo saved.",
@@ -460,7 +521,10 @@
     "exportProfileGone": "Format “{name}” no longer exists (deleted from another tab): the list of formats was reloaded.",
     "exportProfileConflict": "Format “{name}” was modified elsewhere (another tab or user): the list of formats was reloaded, reopen it to start from its latest version.",
     "paymentProofNotSaved": "Payment issued; proof not saved — add it from the payment journal.",
-    "donorsExportError": "Could not download the donor list. Please try again."
+    "donorsExportError": "Could not download the donor list. Please try again.",
+    "directDebitMandateSigned": "Direct debit mandate signed. A PDF copy is sent to you by e-mail.",
+    "directDebitMandateReplaced": "New direct debit mandate signed, the previous one is revoked. A PDF copy is sent to you by e-mail.",
+    "directDebitMandateRevoked": "Direct debit mandate revoked. Collection is suspended."
   },
   "compliance": {
     "alerts": {
@@ -556,7 +620,8 @@
           "KYB_NOT_VERIFIED": "Association's identification file not verified",
           "SCHEDULE_MISSING": "Start or end date missing",
           "FISCAL_MANDATE_MISSING": "Fiscal mandate not signed",
-          "RECEIPT_PREREQUISITES_MISSING": "Tax receipt information incomplete (signature, purpose or registered office address)"
+          "RECEIPT_PREREQUISITES_MISSING": "Tax receipt information incomplete (signature, purpose or registered office address)",
+          "DIRECT_DEBIT_MANDATE_MISSING": "No SEPA direct debit mandate in force (never signed, revoked or lapsed)"
         },
         "title": "Publish-attempt history"
       },
@@ -1115,7 +1180,9 @@
           "phoneFormat": "Please enter a valid phone number (6–20 characters).",
           "postalCodeFormat": "Postal code must be 5 digits.",
           "rnaFormat": "RNA must be W followed by 9 digits (e.g. W123456789).",
-          "sirenFormat": "SIREN must be exactly 9 alphanumeric characters."
+          "sirenFormat": "The SIREN must be exactly 9 digits.",
+          "cityMax": "The city cannot exceed 50 characters.",
+          "addressMax": "The address cannot exceed 250 characters."
         },
         "identifier": "N° RNA",
         "infos": {
@@ -1265,7 +1332,8 @@
         "readOnly": {
           "mollieCompleted": "Locked — submitted to Mollie during KYC",
           "permanent": "Non modifiable",
-          "verified": "Locked after verification"
+          "verified": "Locked after verification",
+          "sirenIsIdentifier": "Locked — your association's identifier"
         },
         "rna": "RNA number",
         "save": "Save",
@@ -1283,7 +1351,7 @@
         "signerRole": "Signer role / title",
         "signerRolePlaceholder": "Treasurer",
         "signerRoleTip": "Role of the person who will appear on tax receipts.",
-        "siren": "SIREN",
+        "siren": "SIREN, if your association has one",
         "subtitle": "Manage your association's information and verification.",
         "setupNotice": {
           "title": "None of these steps is required to start creating campaigns.",
@@ -1324,6 +1392,14 @@
             "ACTIVE": "Active",
             "PENDING": "Waiting for HelloAsso",
             "NOT_LINKED": "Not linked"
+          },
+          "debitMandate": "Direct debit mandate",
+          "debitMandateBadge": {
+            "notSigned": "Not signed",
+            "signing": "Signature in progress",
+            "active": "Active",
+            "lapsed": "To renew",
+            "revoked": "Revoked"
           }
         },
         "title": "Settings",
@@ -1333,7 +1409,106 @@
           "title": "Verification",
           "verified": "Your association is verified."
         },
-        "verified": "Verified"
+        "verified": "Verified",
+        "directDebit": {
+          "loading": "Loading the direct debit mandate…",
+          "loadError": "Your direct debit mandate could not be loaded. Please try again in a moment.",
+          "intro": {
+            "title": "Direct debit mandate",
+            "text": "Your CommonLink invoices are paid by direct debit on the 15th of each month. An active direct debit mandate is required to publish a campaign. You sign it on the secure page of Qonto, CommonLink's bank."
+          },
+          "signer": {
+            "title": "Signer",
+            "changeTitle": "Change account",
+            "changeInfo": "A new direct debit mandate will replace the current one. You will sign it on the Qonto page with the new account; the current one stays active until then, and is revoked once the new one is signed.",
+            "name": {
+              "label": "Full name",
+              "hint": "You: the signed-in person who signs.",
+              "required": "Enter your full name."
+            },
+            "role": {
+              "label": "Role in the association",
+              "hint": "For example: president, treasurer, director.",
+              "required": "Enter your role in the association."
+            },
+            "place": {
+              "label": "Place of signature",
+              "hint": "City of the association's head office, editable.",
+              "required": "Enter the place of signature."
+            },
+            "tooLong": "{max} characters at most.",
+            "authorised": "I am authorised to approve direct debits on the account of the association {name}.",
+            "authorisedRequired": "Tick this box to sign the direct debit mandate.",
+            "submit": "Sign the direct debit mandate",
+            "opening": "Opening the Qonto page…",
+            "note": "You will enter the IBAN of the account to debit on the Qonto page, which opens in a new tab.",
+            "cancel": "Cancel",
+            "linkExpired": "The signing link is no longer valid. Check your details, then sign the direct debit mandate again."
+          },
+          "signing": {
+            "title": "Signature in progress on the Qonto page",
+            "replacingTitle": "New direct debit mandate awaiting signature",
+            "text": "Finish signing on the Qonto page opened in another tab.",
+            "replacingText": "The current direct debit mandate stays active until the new one is signed, then it is revoked.",
+            "update": "This tab updates as soon as Qonto confirms the signature.",
+            "requested": "Requested on {date} at {time} by {name}, {role}.",
+            "suspended": "Collection for your campaigns stays suspended until this signature.",
+            "resume": "Resume the signature",
+            "resumeNote": "Reopens the Qonto page in a new tab."
+          },
+          "active": {
+            "title": "Active direct debit mandate",
+            "text": "Your invoices are paid by direct debit on the 15th of each month."
+          },
+          "details": {
+            "title": "Direct debit mandate details"
+          },
+          "rows": {
+            "rum": "Direct debit mandate reference (UMR)",
+            "account": "Debited account",
+            "accountShort": "Account",
+            "paymentType": "Payment type",
+            "recurring": "Recurring",
+            "signed": "Signed on",
+            "signedValue": "{date} by {name}, {role}",
+            "place": "Place of signature",
+            "creditor": "Creditor",
+            "creditorValue": "{name} · SCI {ics}",
+            "lastDebit": "Last direct debit",
+            "lapsedSince": "Lapsed since",
+            "revokedOn": "Revoked on"
+          },
+          "pdf": "Download the direct debit mandate (PDF)",
+          "change": "Change account",
+          "revoke": "Revoke the direct debit mandate",
+          "lapsed": {
+            "warning": "Your direct debit mandate is no longer valid: no direct debit for 36 months.",
+            "text": "Your running collections go on. Sign a new direct debit mandate before publishing your next campaign.",
+            "title": "Lapsed direct debit mandate"
+          },
+          "revoked": {
+            "warning": "Direct debit mandate revoked on {date}. Collection for your campaigns is suspended.",
+            "invoices": "Invoices already issued remain due and are paid by bank transfer.",
+            "signNew": "Sign a new direct debit mandate",
+            "title": "Revoked direct debit mandate"
+          },
+          "revokeModal": {
+            "title": "Revoke the direct debit mandate?",
+            "suspend": "Collection for your campaigns will be suspended until a new direct debit mandate is signed.",
+            "cancel": "Cancel",
+            "confirm": "Confirm the revocation",
+            "close": "Close"
+          },
+          "errors": {
+            "qontoDown": "Qonto is not responding at the moment. Please try again in a few minutes.",
+            "notAvailable": "Signing the direct debit mandate is not available at the moment. Please try again later.",
+            "bankFirst": "First complete the \"Donation collection\" step.",
+            "stateChanged": "Your direct debit mandate changed in the meantime: the tab is up to date.",
+            "notCancelable": "This direct debit mandate cannot be canceled because a direct debit is being processed. Please try again later.",
+            "generic": "Something went wrong. Please try again in a moment."
+          }
+        },
+        "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },
       "profileCompletion": {
         "fields": {
@@ -1528,6 +1703,7 @@
           },
           "fields": {
             "date": "Date",
+            "paymentDate": "Payment date",
             "kind": "Receipt or expense",
             "amount": "Amount (+/−)",
             "inAmt": "Receipt amount",
@@ -1599,7 +1775,7 @@
           "loadErrorText": "Check your connection, then try again.",
           "retry": "Try again",
           "emptyTitle": "Nothing to export yet",
-          "emptyText": "Your donations and payments will show up here from the first operation.",
+          "emptyText": "Your donations and payments will show up here from the first operation. A HelloAsso donation shows once it has reached your bank account.",
           "upToDateTitle": "Everything is up to date",
           "upToDateText": "No new operation since your export of {date}.",
           "anotherExport": "Make another export…",
@@ -1696,6 +1872,35 @@
           "redownloadLabel": "Download the export of {date} again",
           "empty": "No export yet.",
           "loading": "Loading the exports…"
+        },
+        "faq": {
+          "title": "Your questions",
+          "groups": {
+            "send": "Send to your accounting",
+            "operations": "Your operations"
+          },
+          "basicompta": {
+            "q": "How do I send my operations to BasiCompta?",
+            "steps": {
+              "format": "Export with the <strong>BasiCompta</strong> format (« I import into BasiCompta » on your first export): the file is ready to import, nothing to set up.",
+              "period": "Keep the <strong>« Since your last export »</strong> period: only the operations not sent yet go out, without duplicates.",
+              "import": "In BasiCompta, import the file with BasiCompta’s import module, then check and validate the proposed entries.",
+              "parts": "BasiCompta accepts 900 lines per import: beyond that, you get a .zip with several numbered files (« part 1 of 3 »…), to import in order."
+            }
+          },
+          "otherSoftware": {
+            "q": "I use another software or an accountant: how do I export?",
+            "text": "Create your own format: <strong>« I choose my columns »</strong> on your first export, <strong>« Create my format »</strong> afterwards. Start from a model (Accountant, Simple or Complete), add, remove, rename or move the columns, and pick Excel, CSV or TSV. Your format is saved for the next exports."
+          },
+          "notYet": {
+            "q": "Why is a donation not listed yet?",
+            "arrival": "A donation received through HelloAsso shows here <strong>once the money has reached the association’s bank account</strong>. HelloAsso pays donations out by transfer, on request or once a month depending on the schedule chosen in your HelloAsso space: until then the payment date is missing, so the donation is neither shown nor exported.",
+            "export": "As soon as it arrives, it shows at the donation’s date and goes out with your next « Since your last export » export, even if the donation’s month was already exported."
+          },
+          "dates": {
+            "q": "Operation date, payment date: what is the difference?",
+            "text": "<strong>Operation date</strong>: the day of the donation, or of the execution of a payment. <strong>Payment date</strong>: the day the money reached your account (for a HelloAsso donation, the day HelloAsso transferred it) or left it. For a payment, both dates are the same. The BasiCompta file holds both; in your own format, add the « Payment date » column."
+          }
         }
       }
     },
@@ -2282,7 +2487,10 @@
           },
           "receiptsMissing": "Tax receipt information incomplete (signature, purpose or registered office address) — required to publish",
           "completeReceipts": "Complete",
-          "mandateMissing": "Fiscal mandate not signed — required to publish"
+          "mandateMissing": "Fiscal mandate not signed — required to publish",
+          "directDebitMissing": "Direct debit mandate not signed — required to publish",
+          "directDebitLapsed": "Direct debit mandate lapsed (no direct debit for 36 months) — to renew before publishing",
+          "signDirectDebit": "Sign"
         },
         "add": "Add",
         "cgu": {
@@ -4046,7 +4254,7 @@
           "fees": {
             "q": "How much does it cost?",
             "payment": "<strong>On the payment side, nothing</strong>: HelloAsso charges your association no fees.",
-            "platform": "CommonLink charges a commission of 8% excl. VAT (9.6% incl. VAT) on donations paid during the month. It is invoiced separately at the end of the month and paid by bank transfer no later than the end of the following month, so you can use the money before paying it. It is never deducted from donations."
+            "platform": "CommonLink charges a commission of 8% excl. VAT (9.6% incl. VAT) on donations paid during the month. It is invoiced separately on the 1st of the following month and collected by direct debit on the 15th, so you can use the money before paying it. It is never deducted from donations."
           },
           "whyKey": {
             "q": "Why a key, and not a “Log in” button?",
@@ -4127,6 +4335,7 @@
       "label": "I accept the",
       "link": "Terms of Use (CGU)"
     },
+    "remainingFunds": "If part of the funds cannot be used for the project as planned, {associationName} may allocate it to its other activities or its running costs. This choice is stated in the closing report.",
     "consent": {
       "label": "I have read the",
       "link": "privacy policy"

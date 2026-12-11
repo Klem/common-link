@@ -235,6 +235,8 @@ export interface SampleOperation {
   direction: OperationDirection;
   /** ISO `yyyy-MM-dd`. */
   date: string;
+  /** ISO `yyyy-MM-dd`: day the money reached or left the association's account. */
+  paymentDate: string;
   /** As written in the file (« Don » for a donation). */
   label: string;
   who: string;
@@ -254,6 +256,7 @@ export function sampleOfEntry(entry: AccountingEntryDto): SampleOperation {
   return {
     direction: entry.direction,
     date: entry.date,
+    paymentDate: entry.paymentDate,
     label: entry.label,
     who: entry.who,
     receipt: entry.receipt,
@@ -290,6 +293,7 @@ export function sampleCell(field: ExportField, op: SampleOperation, kindText: (d
   const isIn = op.direction === OperationDirection.IN;
   switch (field) {
     case ExportField.DATE: return fileDay(op.date);
+    case ExportField.PAYMENT_DATE: return fileDay(op.paymentDate);
     case ExportField.KIND: return kindText(op.direction);
     case ExportField.AMOUNT: return (isIn ? '' : '-') + fileAmount(op.amount);
     case ExportField.IN_AMT: return isIn ? fileAmount(op.amount) : '';

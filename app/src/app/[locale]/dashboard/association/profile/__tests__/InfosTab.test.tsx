@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => ({ get: () => null }),
 }));
 
-const mockUpdateProfile = vi.fn().mockResolvedValue(undefined);
+const mockUpdateProfile = vi.fn().mockResolvedValue(true);
 const mockProfile: AssociationProfileDto = {
   id: 'uuid-1',
   name: 'Les Petits Écoliers',
@@ -41,9 +41,12 @@ const mockProfile: AssociationProfileDto = {
   gtmContainerId: null,
 };
 
+/** The profile the mocked hook returns; a test may swap it (e.g. a verified association). */
+let currentProfile: AssociationProfileDto = mockProfile;
+
 vi.mock('@/hooks/dashboard/useAssociationProfile', () => ({
   useAssociationProfile: () => ({
-    profile: mockProfile,
+    profile: currentProfile,
     isLoading: false,
     error: null,
     isSuccess: false,
@@ -55,6 +58,20 @@ vi.mock('@/hooks/dashboard/useAssociationProfile', () => ({
 // The mandate state is re-read after every profile save: its receipt prerequisites (legal object,
 // head-office address) come from the Informations fields.
 const mockRefreshMandate = vi.fn().mockResolvedValue(undefined);
+// SEPA direct debit mandate tab (S6.2): state not read, no network.
+vi.mock('@/hooks/dashboard/useDirectDebitMandate', () => ({
+  useDirectDebitMandate: () => ({
+    state: null,
+    isLoading: true,
+    loadFailed: false,
+    refresh: vi.fn(),
+    sign: vi.fn(),
+    resume: vi.fn(),
+    revoke: vi.fn(),
+    downloadPdf: vi.fn(),
+  }),
+}));
+
 vi.mock('@/hooks/dashboard/useMandate', () => ({
   useMandate: () => ({
     state: { signed: false, mandateDocs: [], blocked: false, receiptPrerequisitesMissing: ['HEAD_OFFICE_ADDRESS'] },
@@ -99,6 +116,7 @@ describe('Onglet Informations — profile/page.tsx', () => {
   beforeEach(() => {
     mockUpdateProfile.mockClear();
     mockRefreshMandate.mockClear();
+    currentProfile = mockProfile;
   });
 
   it('affiche les champs read-only Nom et SIRET désactivés', () => {
@@ -192,6 +210,105 @@ describe('Onglet Informations — profile/page.tsx', () => {
     await waitFor(() => {
       expect(mockUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ postalCode: '75009', city: 'Paris' }));
     });
+  });
+
+  // ── SIREN, si votre association en a un (billing sprint F2) ─────────────────
+
+  describe('SIREN field', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const sirenInput = () => screen.getByLabelText('association.profile.siren');
+
+    it('a verified association with a SIREN cannot change it', () => {
+      currentProfile = { ...mockProfile, verificationStatus: 'VERIFIED' };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).toBeDisabled();
+      expect(screen.getAllByText('association.profile.readOnly.verified').length).toBeGreaterThan(0);
+      expect(screen.queryByText('association.profile.sirenFinalOnceSaved')).not.toBeInTheDocument();
+    });
+
+    it('a verified association without SIREN may add one, warned that it is final, and it is autosaved', async () => {
+      currentProfile = { ...mockProfile, verificationStatus: 'VERIFIED', siren: null };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).not.toBeDisabled();
+      expect(screen.getByText('association.profile.sirenFinalOnceSaved')).toBeInTheDocument();
+
+      fireEvent.change(sirenInput(), { target: { value: '404833048' } });
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(800); });
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({ siren: '404833048' }, true);
+    });
+
+    it('a SIREN refused by the API stays unsaved: the form stays dirty, the Save button available', async () => {
+      currentProfile = { ...mockProfile, siren: null };
+      mockUpdateProfile.mockResolvedValueOnce(false);
+      render(<AssociationProfilePage />);
+
+      fireEvent.change(sirenInput(), { target: { value: '404833048' } });
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(800); });
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({ siren: '404833048' }, true);
+      expect(screen.getByRole('button', { name: /association\.profile\.save/i })).not.toBeDisabled();
+    });
+
+    // Billing sprint F2 bis: an association identified by its SIREN may only record that SIREN (mirror of the
+    // backend `AssociationSirenRules`, 409 otherwise).
+    it.each([
+      ['unverified, no SIREN stored yet', 'PENDING', null],
+      ['verified, its SIREN stored', 'VERIFIED', '404833048'],
+    ] as const)('an association identified by its SIREN (%s) sees it prefilled and locked', (_, status, siren) => {
+      currentProfile = { ...mockProfile, identifier: ' 404833048 ', siren, verificationStatus: status };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).toHaveValue('404833048');
+      expect(sirenInput()).toBeDisabled();
+      expect(screen.getByText('association.profile.readOnly.sirenIsIdentifier')).toBeInTheDocument();
+      expect(screen.queryByText('association.profile.sirenFinalOnceSaved')).not.toBeInTheDocument();
+    });
+
+    it('an association identified by its RNA keeps an editable SIREN field, without the identifier hint', () => {
+      currentProfile = { ...mockProfile, identifier: 'W751234567', siren: null };
+      render(<AssociationProfilePage />);
+
+      expect(sirenInput()).toHaveValue('');
+      expect(sirenInput()).not.toBeDisabled();
+      expect(screen.queryByText('association.profile.readOnly.sirenIsIdentifier')).not.toBeInTheDocument();
+    });
+
+    it.each(['12345678A', '12345678', '404 833 048'])('refuses %s (9 digits only) and sends nothing', async (value) => {
+      currentProfile = { ...mockProfile, siren: null };
+      render(<AssociationProfilePage />);
+
+      fireEvent.change(sirenInput(), { target: { value } });
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(800); });
+
+      expect(screen.getByText('dashboard.association.profile.errors.sirenFormat')).toBeInTheDocument();
+      expect(mockUpdateProfile).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['association.profile.city', 'C'.repeat(51), 'dashboard.association.profile.errors.cityMax'],
+    ['association.profile.addressLine1', 'A'.repeat(251), 'dashboard.association.profile.errors.addressMax'],
+  ])('refuses %s over the Qonto limit (mirror of the backend @Size)', async (label, value, error) => {
+    render(<AssociationProfilePage />);
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /association\.profile\.save/i })); });
+
+    await waitFor(() => expect(screen.getByText(error)).toBeInTheDocument());
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
   });
 
   // ── Debounced autosave ──────────────────────────────────────────────────────

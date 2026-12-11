@@ -23,13 +23,18 @@ val AccountingOperationKind.direction: AccountingDirection
     }
 
 /**
- * One accounting operation of an association (sprint §0.2): a confirmed donation (receipt) or a CONFIRMED payout
- * (expense), with everything the accounting page and the export files show, already resolved server side.
+ * One accounting operation of an association (sprint §0.2): a confirmed donation arrived on the association's account
+ * (receipt; a HelloAsso donation not paid out yet is incomplete and is not an operation until it arrives) or a CONFIRMED
+ * payout (expense), with everything the accounting page and the export files show, already resolved server side.
  *
  * @property id Internal id of the donation or payout (the payout id is the one the proof endpoints take).
  * @property publicRef Public reference of the operation (« N° d'opération »); null when the operation has none.
  * @property confirmedAt Confirmation instant: the operation's date.
- * @property date [confirmedAt] as a Europe/Paris day, the date displayed and exported.
+ * @property date [confirmedAt] as a Europe/Paris day, the date displayed and exported (« Date d'opération »).
+ * @property paymentDate Europe/Paris day the money was credited to or debited from the association's account
+ *   (« Date de paiement »): HelloAsso's payout date for a HelloAsso donation (see
+ *   [org.commonlink.repository.DonationRepository.findAccountingRows]), [date] for any other donation and for a payout
+ *   (confirmed once Bridge executed it).
  * @property label « Don » for a donation, the payout's label for a payout.
  * @property who Donor as the campaign Donors tab shows them (« Anonyme » when anonymous), or the payee's name.
  * @property receipt Tax receipt number of a donation, null when none was issued (always null for a payout).
@@ -47,6 +52,7 @@ data class AccountingOperation(
     val publicRef: UUID?,
     val confirmedAt: Instant,
     val date: LocalDate,
+    val paymentDate: LocalDate,
     val label: String,
     val who: String,
     val receipt: String?,

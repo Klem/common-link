@@ -40,6 +40,24 @@ object BusinessDayCalendar {
         return current
     }
 
+    /**
+     * The day that is [days] business days before [date], the mirror of [addBusinessDays]: [date] itself when [days] is
+     * 0; otherwise each preceding business day counts one (a Monday − 1 is the Friday before, a Saturday − 1 the Friday).
+     * Gives the creation window of a debit (billing sprint F5, C74).
+     *
+     * @throws IllegalArgumentException if [days] is negative.
+     */
+    fun minusBusinessDays(date: LocalDate, days: Int): LocalDate {
+        require(days >= 0) { "days must not be negative: $days" }
+        var current = date
+        var remaining = days
+        while (remaining > 0) {
+            current = current.minusDays(1)
+            if (isBusinessDay(current)) remaining--
+        }
+        return current
+    }
+
     /** The calendar day of [instant] in [ZONE]. */
     fun dayOf(instant: Instant): LocalDate = instant.atZone(ZONE).toLocalDate()
 

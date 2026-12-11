@@ -26,8 +26,10 @@ import { MollieOnboardingStatus } from '@/types/mollie-connect';
 import { useSetPassword } from '@/hooks/auth/useSetPassword';
 import { VerificationTab } from '@/components/settings/VerificationTab';
 import { MandateTab } from '@/components/settings/MandateTab';
+import { DirectDebitMandateTab, directDebitTabBadge } from '@/components/settings/DirectDebitMandateTab';
 import { DiffusionTab } from '@/components/settings/diffusion/DiffusionTab';
 import { useMandate } from '@/hooks/dashboard/useMandate';
+import { useDirectDebitMandate } from '@/hooks/dashboard/useDirectDebitMandate';
 import { useDebouncedPatchSave } from '@/hooks/campaign/useDebouncedSave';
 import { VerificationStatus } from '@/types/association';
 import type {
@@ -39,6 +41,18 @@ import type {
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+/** Exactly 9 digits: mirror of the backend `SIREN_REGEX`. */
+const SIREN_PATTERN = /^[0-9]{9}$/;
+
+/**
+ * @return the association's identifier when it is a SIREN (trimmed, 9 digits), null for an RNA. Mirror of the backend
+ *   `isSiren`: such an association may only record that SIREN (`AssociationSirenRules`, billing sprint F2 bis).
+ */
+const sirenOfIdentifier = (identifier: string | null | undefined): string | null => {
+  const trimmed = identifier?.trim() ?? '';
+  return SIREN_PATTERN.test(trimmed) ? trimmed : null;
+};
+
 const profileSchema = z.object({
   contactName: z
     .string()
@@ -47,9 +61,9 @@ const profileSchema = z.object({
   siren: z
     .string()
     .optional()
-    // 9 alphanumeric characters — mirror of the backend @Pattern (Mollie refuses
-    // the client-link with a 422 if the registrationNumber does not have this format).
-    .refine((v) => !v || /^[A-Za-z0-9]{9}$/.test(v), 'dashboard.association.profile.errors.sirenFormat'),
+    // Optional, exactly 9 digits — mirror of the backend `SIREN_REGEX` (billing sprint F2: the SIREN is the
+    // Qonto client's identifier and e-invoicing address). Empty = no change: the API never erases a SIREN.
+    .refine((v) => !v || SIREN_PATTERN.test(v), 'dashboard.association.profile.errors.sirenFormat'),
   creationYear: z
     .number()
     .int()
@@ -65,13 +79,14 @@ const profileSchema = z.object({
     .string()
     .optional()
     .refine((v) => !v || /^[0-9 +().\-]{6,20}$/.test(v), 'dashboard.association.profile.errors.phoneFormat'),
-  addressLine1: z.string().max(255).optional(),
+  // Qonto's billing address limits (street 250, city 50), mirrored by the backend @Size (rule 8).
+  addressLine1: z.string().max(250, 'dashboard.association.profile.errors.addressMax').optional(),
   // Mirrors of the backend `UpdateAssociationProfileRequest` constraints (rule 8).
   postalCode: z
     .string()
     .optional()
     .refine((v) => !v || /^\d{5}$/.test(v), 'dashboard.association.profile.errors.postalCodeFormat'),
-  city: z.string().max(255).optional(),
+  city: z.string().max(50, 'dashboard.association.profile.errors.cityMax').optional(),
   legalObject: z.string().max(2000).optional(),
 });
 
@@ -90,11 +105,14 @@ const EMPTY_PROFILE_FORM: ProfileFormData = {
   legalObject: '',
 };
 
-/** Maps the server profile onto the form fields. */
+/**
+ * Maps the server profile onto the form fields. The SIREN of an association identified by its SIREN is that
+ * identifier, the only value the API accepts for it.
+ */
 function toFormData(profile: AssociationProfileDto): ProfileFormData {
   return {
     contactName: profile.contactName ?? '',
-    siren: profile.siren ?? '',
+    siren: sirenOfIdentifier(profile.identifier) ?? profile.siren ?? '',
     creationYear: profile.creationYear ?? undefined,
     contactEmail: profile.contactEmail ?? '',
     phone: profile.phone ?? '',
@@ -110,6 +128,7 @@ const SettingsTab = {
   VERIF: 'verif',
   BANK: 'bank',
   MANDATE: 'mandate',
+  DEBIT_MANDATE: 'debitMandate',
   DIFFUSION: 'diffusion',
 } as const;
 type SettingsTab = typeof SettingsTab[keyof typeof SettingsTab];
@@ -193,11 +212,20 @@ export default function AssociationProfilePage() {
     downloadPdf,
     refresh: refreshMandate,
   } = useMandate();
+  const directDebit = useDirectDebitMandate();
+  const directDebitBadge = directDebitTabBadge(directDebit.state);
 
   // ─── Sequential tab locking ────────────────────────────────────────────────
   // Each tab unlocks once its DIRECT prerequisite is done (= the condition of the
   // prerequisite's "ok" badge, so that lock and badge never diverge).
   const verifDone = (verifStatus ?? profile?.verificationStatus) === VerificationStatus.VERIFIED;
+  /** The association is identified by a SIREN: the SIREN field holds it and cannot change (`AssociationSirenRules`). */
+  const identifierIsSiren = sirenOfIdentifier(profile?.identifier) !== null;
+  /**
+   * The SIREN is frozen when the identifier is a SIREN, or once set on a verified association (mirror of
+   * `AssociationSirenRules`).
+   */
+  const sirenLocked = identifierIsSiren || (verifDone && !!profile?.siren);
   const mandateDone = mandateState?.signed === true;
   // Contact name and email are frozen as soon as the Mollie KYC is *started* — they are sent to Mollie
   // when the client-link is created, before the OAuth callback (which alone creates the MollieConnection). A
@@ -218,8 +246,12 @@ export default function AssociationProfilePage() {
     verif: true,
     mandate: verifDone || (verifStatus ?? profile?.verificationStatus) === VerificationStatus.PENDING,
     bank: mandateDone,
+    // SEPA direct debit mandate: after "Encaissement des dons" (decision 11), the same predicate as the backend's
+    // `OnboardingGateService.requireBankReady` on the signature request (rule 8).
+    debitMandate: bankDone,
     // Widget, landing page and HTML page serve the same donation form on the same published
-    // campaign: a more permissive gate would show codes answering 409.
+    // campaign: a more permissive gate would show codes answering 409. Not chained to the direct debit
+    // mandate (S6.2 arbitrage 3): publication is gated by the server and PrePublishModal.
     diffusion: bankDone,
   };
 
@@ -336,9 +368,11 @@ export default function AssociationProfilePage() {
 
   const { schedule, cancel } = useDebouncedPatchSave<UpdateAssociationProfileRequest>(
     async (patch) => {
-      await updateProfile(patch, true);
-      if (Object.keys(errorsRef.current).length === 0) reset(getValues());
-      addToast('success', 'profileUpdated');
+      const saved = await updateProfile(patch, true);
+      // A refused save (e.g. a SIREN already registered) already shows its own error toast: the refused value must
+      // neither become the clean baseline nor be announced as saved.
+      if (saved && Object.keys(errorsRef.current).length === 0) reset(getValues());
+      if (saved) addToast('success', 'profileUpdated');
       await refreshMandate();
     },
   );
@@ -368,7 +402,7 @@ export default function AssociationProfilePage() {
 
   const onSubmit = handleSubmit(async (data) => {
     cancel();
-    await updateProfile({
+    const saved = await updateProfile({
       contactName: data.contactName || undefined,
       siren: data.siren || undefined,
       creationYear: data.creationYear,
@@ -379,7 +413,8 @@ export default function AssociationProfilePage() {
       city: data.city || undefined,
       legalObject: data.legalObject || undefined,
     });
-    reset(data);
+    // A refused save keeps the form dirty, so the Save button stays available.
+    if (saved) reset(data);
     await refreshMandate();
   });
 
@@ -495,6 +530,22 @@ export default function AssociationProfilePage() {
             )}
           </button>
           <button
+            className={`set-tab${activeTab === 'debitMandate' ? ' active' : ''}${tabUnlocked.debitMandate ? '' : ' locked'}`}
+            onClick={() => tabUnlocked.debitMandate && setActiveTab('debitMandate')}
+            disabled={!tabUnlocked.debitMandate}
+            title={tabUnlocked.debitMandate ? undefined : t('association.profile.tabs.locked')}
+          >
+            {tabUnlocked.debitMandate ? '🏦' : '🔒'} {t('association.profile.tabs.debitMandate')}
+            {directDebitBadge && (
+              <>
+                {' '}
+                <span className={`set-tab-badge${directDebitBadge.tone ? ` ${directDebitBadge.tone}` : ''}`}>
+                  {t(`association.profile.tabs.debitMandateBadge.${directDebitBadge.label}`)}
+                </span>
+              </>
+            )}
+          </button>
+          <button
             className={`set-tab${activeTab === 'diffusion' ? ' active' : ''}${tabUnlocked.diffusion ? '' : ' locked'}`}
             onClick={() => tabUnlocked.diffusion && setActiveTab('diffusion')}
             disabled={!tabUnlocked.diffusion}
@@ -533,12 +584,22 @@ export default function AssociationProfilePage() {
                           id="siren"
                           type="text"
                           className="fi"
+                          inputMode="numeric"
+                          maxLength={9}
                           placeholder="123456789"
-                          disabled={verifDone}
+                          // Locked when the identifier is a SIREN (prefilled with it). Otherwise a verified association
+                          // may add its SIREN while it has none; once set, it is locked.
+                          disabled={sirenLocked}
                           {...autosave('siren')}
                         />
-                        {verifDone && (
+                        {identifierIsSiren && (
+                          <p className="fhint">{t('association.profile.readOnly.sirenIsIdentifier')}</p>
+                        )}
+                        {sirenLocked && !identifierIsSiren && (
                           <p className="fhint">{t('association.profile.readOnly.verified')}</p>
+                        )}
+                        {verifDone && !sirenLocked && (
+                          <p className="fhint">{t('association.profile.sirenFinalOnceSaved')}</p>
                         )}
                         {errors.siren && (
                           <p className="fhint error">{t(errors.siren.message as Parameters<typeof t>[0])}</p>
@@ -646,9 +707,13 @@ export default function AssociationProfilePage() {
                           id="addressLine1"
                           type="text"
                           className="fi"
+                          maxLength={250}
                           placeholder={t('association.profile.addressLine1Placeholder')}
                           {...autosave('addressLine1')}
                         />
+                        {errors.addressLine1 && (
+                          <p className="fhint error">{t(errors.addressLine1.message as Parameters<typeof t>[0])}</p>
+                        )}
                       </div>
                     </div>
 
@@ -679,10 +744,13 @@ export default function AssociationProfilePage() {
                           id="city"
                           type="text"
                           className="fi"
-                          maxLength={255}
+                          maxLength={50}
                           placeholder="Paris"
                           {...autosave('city')}
                         />
+                        {errors.city && (
+                          <p className="fhint error">{t(errors.city.message as Parameters<typeof t>[0])}</p>
+                        )}
                       </div>
                     </div>
 
@@ -803,6 +871,23 @@ export default function AssociationProfilePage() {
               onGoToInfos={() => setActiveTab('infos')}
               onRevoke={revoke}
               onDownloadPdf={downloadPdf}
+            />
+          </div>
+        )}
+
+        {/* ══ Tab: SEPA direct debit mandate (SEPA mandate sprint S6.2, maquette 7) ════════════ */}
+        {activeTab === 'debitMandate' && (
+          <div className="set-tab-content active">
+            <DirectDebitMandateTab
+              state={directDebit.state}
+              isLoading={directDebit.isLoading}
+              loadFailed={directDebit.loadFailed}
+              associationName={profile?.name ?? ''}
+              headOfficeCity={profile?.city ?? ''}
+              onSign={directDebit.sign}
+              onResume={directDebit.resume}
+              onRevoke={directDebit.revoke}
+              onDownloadPdf={directDebit.downloadPdf}
             />
           </div>
         )}

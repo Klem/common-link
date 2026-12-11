@@ -119,6 +119,9 @@ app:
     # readers, different urgency.
     notification-email: ${APP_TECHNICAL_NOTIFICATION_EMAIL}
     alerts-enabled: ${APP_TECHNICAL_ALERTS_ENABLED:true}
+    # Optional second mailbox for the settlement alerts handled by hand (a debit not presented, rejected,
+    # reversed or doubled; billing sprint F5). Blank = technical mailbox only. Prod: finances@common-link.org.
+    finance-notification-email: ${APP_FINANCE_NOTIFICATION_EMAIL:}
     # The sources are exception handlers, so an incident produces one event per request. Without
     # these two throttles a single outage becomes thousands of e-mails and a blacklisted sender.
     cooldown: PT30M
@@ -278,6 +281,45 @@ app:
     webhook-url: ${HELLOASSO_WEBHOOK_URL}
     webhook-allowed-ips: ${HELLOASSO_WEBHOOK_ALLOWED_IPS}
     mock: false
+  qonto:
+    # Qonto production (https://thirdparty.qonto.com, https://oauth.qonto.com/oauth2/{auth,token}). No staging token:
+    # production refuses X-Qonto-Staging-Token (QontoMockGuard). Mock pinned false (ProdConfigSecurityTest).
+    api-base-url: ${QONTO_API_BASE_URL}
+    authorize-url: ${QONTO_AUTHORIZE_URL}
+    oauth-token-url: ${QONTO_OAUTH_TOKEN_URL}
+    client-id: ${QONTO_CLIENT_ID}
+    client-secret: ${QONTO_CLIENT_SECRET}
+    staging-token: ""
+    redirect-uri: ${QONTO_REDIRECT_URI}
+    redirect-base-url: ${QONTO_REDIRECT_BASE_URL}
+    webhook-url: ${QONTO_WEBHOOK_URL}
+    webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
+    scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
+    mock: false
+    connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
+    read-timeout: ${QONTO_READ_TIMEOUT:15s}
+    mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
+    approved-mandate-sweep-delay: ${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}
+    expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID}
+    bank-account-id: ${QONTO_BANK_ACCOUNT_ID}
+  billing:
+    # Monthly invoices (pass of the 1st). See application.yml for the role of each key; same safe defaults.
+    invoice-sweep:
+      enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
+      grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
+    # Issue at Qonto and sending (F4). See application.yml. On in production; BILLING_INVOICE_ISSUE_ENABLED=false stops
+    # the issue without a redeployment. The e-mail links to the dashboard home until F8 part 1 adds the Billing tab.
+    invoice-issue:
+      enabled: ${BILLING_INVOICE_ISSUE_ENABLED:true}
+      e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+    # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
+    # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
+    # reminded; stops the debits without stopping the invoices.
+    debit:
+      enabled: ${BILLING_DEBIT_ENABLED:true}
 
 
 commonlink:
@@ -311,12 +353,16 @@ onchain:
   # signing credentials from recorder-pk / curator-pk) are inactive when mock=true.
   # Prod supply real values via environment variables.
   registry-address: ${ONCHAIN_REGISTRY_ADDRESS:}
+  # OnchainSecretsGuard refuses startup outside local/test on a publicly known key, on recorder == curator,
+  # and (mock=false) on a blank key.
   recorder-pk: ${ONCHAIN_RECORDER_PK:}
   curator-pk: ${ONCHAIN_CURATOR_PK:}
   polling-interval-ms: ${ONCHAIN_POLLING_INTERVAL_MS:1500}
   receipt-timeout-ms: ${ONCHAIN_RECEIPT_TIMEOUT_MS:60000}
-  donor-address-secret: ${DONOR_ADDRESS_SECRET:dev-placeholder-change-in-staging}
-  association-address-secret: ${ASSOCIATION_ADDRESS_SECRET:dev-placeholder-change-in-prod}
+  # No default: the address-derivation secrets are used even in mock mode (addresses derived at creation).
+  # A missing variable stops startup; OnchainSecretsGuard also refuses any dev-placeholder value.
+  donor-address-secret: ${DONOR_ADDRESS_SECRET}
+  association-address-secret: ${ASSOCIATION_ADDRESS_SECRET}
   worker:
     enabled: true
     batch-size: 10

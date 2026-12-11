@@ -121,4 +121,23 @@ class AssociationProfileRepositoryTest(
         val updated = associationProfileRepository.findByUserId(secoursCathoUserId)
         assertThat(updated.get().verificationStatus).isEqualTo(VerificationStatus.VERIFIED)
     }
+
+    // ── billing sprint F2: duplicate SIREN excluding the profile itself ──────────────────────────────────────────
+
+    @Test
+    fun `existsBySirenAndIdNot and existsByIdentifierAndIdNot exclude the profile itself only`() {
+        val secours = associationProfileRepository.findByUserId(secoursCathoUserId).get()
+        secours.siren = "404833048"
+        associationProfileRepository.save(secours)
+        em.flush()
+        em.clear()
+        val restosId = associationProfileRepository.findByUserId(restosUserId).get().id!!
+        val secoursId = secours.id!!
+
+        assertThat(associationProfileRepository.existsBySirenAndIdNot("404833048", secoursId)).isFalse()
+        assertThat(associationProfileRepository.existsBySirenAndIdNot("404833048", restosId)).isTrue()
+        assertThat(associationProfileRepository.existsBySirenAndIdNot("111111111", restosId)).isFalse()
+        assertThat(associationProfileRepository.existsByIdentifierAndIdNot("775671356", restosId)).isFalse()
+        assertThat(associationProfileRepository.existsByIdentifierAndIdNot("775671356", secoursId)).isTrue()
+    }
 }

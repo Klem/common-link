@@ -547,6 +547,11 @@ enum class CampaignReviewRefusalReason {
     FISCAL_MANDATE_MISSING,
     /** A [ReceiptPrerequisite] is missing: no receipt could be issued for the donations. */
     RECEIPT_PREREQUISITES_MISSING,
+    /**
+     * No SEPA direct debit mandate in force: never signed, revoked, or lapsed (36 months without a debit). Required
+     * at every publication (SEPA mandate sprint S6.1, decisions 12 and 25).
+     */
+    DIRECT_DEBIT_MANDATE_MISSING,
     CGU_NOT_ACCEPTED,
 }
 
@@ -622,6 +627,19 @@ enum class HelloAssoConnectionState {
     BROKEN,
     /** Disconnected by the association: tokens erased, row and notification token kept for history. */
     DISCONNECTED,
+}
+
+/**
+ * Lifecycle of the [QontoConnection] (OAuth connection of CommonLink's own Qonto organization). No row means "never
+ * connected".
+ *
+ * Stored as a string column with a CHECK constraint (V107) whose values must stay identical to these entries.
+ */
+enum class QontoConnectionState {
+    /** Tokens obtained and the refresh token works. */
+    ACTIVE,
+    /** Qonto rejected the refresh token (`invalid_grant`): a curator must connect Qonto again. */
+    BROKEN,
 }
 
 /**
@@ -722,4 +740,253 @@ enum class HelloAssoLinkAttemptOutcome {
     HELLOASSO_UNAVAILABLE,
     /** HelloAsso rate limit reached. */
     HELLOASSO_RATE_LIMITED,
+}
+
+/**
+ * Lifecycle of a [DirectDebitMandate]: a SEPA direct debit mandate signed on Qonto's page (not the fiscal mandate).
+ *
+ * Stored as a string column with a CHECK constraint (V108, replaced in V109 and V112) whose values must stay identical
+ * to these entries. At most one [APPROVED] and at most one in-flight ([REQUESTED] or [PENDING_SIGNATURE]) row per
+ * association (partial unique indexes): both may exist side by side while a replacement (account change, lapsed
+ * mandate) awaits its signature. When the replacement is signed, the previous mandate becomes [REPLACED].
+ */
+enum class DirectDebitMandateStatus {
+    /** Signature request recorded (trace written) before Qonto is called: claims the association's in-flight slot. */
+    REQUESTED,
+
+    /** Qonto refused or did not answer the creation. Final: frees the in-flight slot and keeps the trace. */
+    CREATION_FAILED,
+
+    /** Created at Qonto (`pending_signature`): its signing page awaits the association. */
+    PENDING_SIGNATURE,
+
+    /** Signed (`approved` at Qonto, as re-read after the webhook). */
+    APPROVED,
+
+    /**
+     * Signed, then replaced by a new signed mandate (account change, lapsed mandate; decisions 14 and 26): moved out of
+     * `APPROVED` in the transaction that made its replacement `APPROVED`, to be canceled at Qonto afterwards. Not in
+     * force any more. Its re-read moves it to [CANCELED], [EXPIRED], [DECLINED] or [UNRECOGNISED]. CHECK in V112.
+     */
+    REPLACED,
+
+    /** Canceled at Qonto (revocation, or end of a replacement). Final. */
+    CANCELED,
+
+    /** `expired` at Qonto: the signing link lapsed (6 months per Qonto's help centre) before any signature. Final. */
+    EXPIRED,
+
+    /** `declined` at Qonto: the signature was refused. Final. */
+    DECLINED,
+
+    /**
+     * Re-read with a status Qonto does not document (decision 27: a new mandate is then created). Final; a technical
+     * alert is raised so that a human looks at the stored response. CHECK constraint in V109.
+     */
+    UNRECOGNISED,
+}
+
+/** What a stored [QontoMandateResponse] answered. CHECK constraint in V108, identical to these entries. */
+enum class QontoMandateResponseKind {
+    /** Response to the creation of the mandate (`POST /v2/sepa/direct_debit_mandates`). */
+    CREATE,
+
+    /**
+     * Response to a re-read of the mandate (`GET /v2/sepa/direct_debit_mandates/{id}`), or a page of the client's
+     * mandates read before creating one (`GET /v2/sepa/direct_debit_mandates?client_id=…`).
+     */
+    READ,
+
+    /** Body of a `v1/sepa-direct-debit-mandates` webhook whose signature was verified. */
+    WEBHOOK,
+
+    /** Response to a cancellation (`POST /v2/sepa/direct_debit_mandates/{id}/cancel`). */
+    CANCEL,
+}
+
+/**
+ * Status of a CommonLink monthly invoice ([BillingInvoice], billing sprints F3 and F4). CHECK constraint
+ * `chk_billing_invoices_status` (V117), identical to these entries. Later sub-sprints (debits, rejections) add their
+ * values by replacing that CHECK.
+ */
+enum class BillingInvoiceStatus {
+    /**
+     * Calculated by the pass of the 1st, not yet issued at Qonto; may wait for a condition ([BillingInvoice.issueProblem]).
+     * Shown nowhere.
+     */
+    CALCULATED,
+
+    /**
+     * Written before the creation call at Qonto (F4, C3): the invoice may exist at Qonto. Never created again before a
+     * search at Qonto by client and billed month, once the lease ([BillingInvoice.claimedAt]) has expired.
+     */
+    ISSUING,
+
+    /** Created at Qonto with totals equal to ours: numbered, not sent yet (its PDF and our e-mail are pending). */
+    ISSUED,
+
+    /** Our e-mail left (the prior notification of the debit), after the e-invoicing sending when there was one. */
+    SENT,
+
+    /**
+     * A debit of the invoice exists (billing sprint F5): written with its [BillingDebit] row before the creation call at
+     * Qonto, then followed until settled or failed. Only for an invoice announced as a direct debit (CHECK in V119).
+     */
+    DEBITING,
+
+    /**
+     * Paid: the debit was settled at Qonto (`completed`), or Qonto already showed the invoice paid before its debit
+     * (a transfer matched by Qonto or by hand). [BillingInvoice.paidAt] is set; marked paid at Qonto once
+     * ([BillingInvoice.qontoMarkedPaidAt]).
+     */
+    PAID,
+
+    /**
+     * Not debited, or its debit failed or was reversed (F5): a human handles it (contacts the association, asks for a
+     * transfer); never presented again automatically before F6. The reason is in [BillingInvoice.settlementProblem].
+     */
+    SETTLEMENT_FAILED,
+
+    /**
+     * Created at Qonto but not usable (totals different from ours), or several Qonto invoices match after an uncertain
+     * outcome: never sent nor debited; a human cancels it at Qonto. The reason is in [BillingInvoice.issueProblem].
+     */
+    BLOCKED,
+}
+
+/**
+ * Why a monthly invoice waits (`CALCULATED` or `ISSUED`) or is `BLOCKED` (billing sprint F4, column `issue_problem`,
+ * CHECK `chk_billing_invoices_issue_problem` in V117, replaced in V118, identical to these entries). A waiting invoice is retried at each
+ * pass; a technical alert is raised only when the reason changes.
+ */
+enum class BillingInvoiceIssueProblem {
+    /** The invoice has no line, or its lines do not sum to its amounts (an invoice calculated before V116). */
+    LINES_MISMATCH,
+
+    /** A late line cites an invoice that has no Qonto number yet (or is blocked): never an empty « n° ». */
+    REFERENCED_INVOICE_NOT_ISSUED,
+
+    /** The association has no contact e-mail (decision 11): the invoice is neither numbered nor sent. */
+    NO_CONTACT_EMAIL,
+
+    /** The association is not a Qonto client yet (no signature request of its direct debit mandate). */
+    NO_QONTO_CLIENT,
+
+    /** The association's profile lacks what Qonto needs to invoice it (address, name). */
+    INCOMPLETE_PROFILE,
+
+    /** Qonto refused the update of the association's client. */
+    QONTO_CLIENT_REFUSED,
+
+    /** Qonto refused the invoice creation (nothing was created). */
+    QONTO_INVOICE_REFUSED,
+
+    /** Qonto did not answer while the association's client was completed. */
+    QONTO_UNAVAILABLE,
+
+    /** Our invoice e-mail could not be sent; retried at the next pass. */
+    EMAIL_FAILED,
+
+    /**
+     * `ISSUED` for more than 24 hours ([BillingInvoice.issuedAt]) and still waiting for its PDF or for an answer of Qonto
+     * (re-read, client, e-invoicing): recorded once so that the alert is raised once (V118); retried at each pass.
+     */
+    QONTO_DELAYED,
+
+    /** `BLOCKED`: Qonto's total or VAT differs from ours. */
+    TOTAL_MISMATCH,
+
+    /** `BLOCKED`: after an uncertain creation, several Qonto invoices match the client and the billed month. */
+    AMBIGUOUS_QONTO_MATCH,
+}
+
+/** How an invoice was sent (billing sprint F4, column `sent_channel`, CHECK in V117, identical to these entries). */
+enum class BillingInvoiceSendChannel {
+    /** Accepted by Qonto for the e-invoicing network (`send_by_einvoice`); our e-mail carries no PDF. */
+    E_INVOICE,
+
+    /** As a PDF attached to our e-mail. */
+    EMAIL,
+}
+
+/**
+ * What our invoice e-mail announced (billing sprint F4, column `announced_settlement`, CHECK in V117, identical to these
+ * entries); F5 debits only the invoices announced as [DIRECT_DEBIT].
+ */
+enum class BillingInvoiceSettlement {
+    /**
+     * A debit on the announced date ([BillingInvoice.announcedSettlementDate]: the due date, or a later 15th when the
+     * e-mail left too late), under the association's approved direct debit mandate (amount, date, RUM, ICS). A mandate
+     * revoked after this announcement changes nothing here: the invoice keeps this value and gets neither transfer
+     * instructions nor a new e-mail (not handled before F6). Since F5, such an invoice is not debited
+     * (`SETTLEMENT_FAILED`, `NO_MANDATE_IN_FORCE` or `MANDATE_REPLACED`, alert): handled by hand.
+     */
+    DIRECT_DEBIT,
+
+    /** No direct debit mandate in force when the e-mail left: to be paid by transfer by the announced date. */
+    TRANSFER,
+}
+
+/**
+ * Why a monthly invoice is `SETTLEMENT_FAILED` (billing sprint F5, column `settlement_problem`, CHECK in V119, identical
+ * to these entries). Each one raises one alert to the technical mailbox and to finances@ (C83, C85); nothing is
+ * retried automatically.
+ */
+enum class BillingInvoiceSettlementProblem {
+    /** The creation window of the debit (C74) passed before the debit could be created at Qonto. */
+    TOO_LATE_TO_PRESENT,
+
+    /** No approved mandate in force at the debit date (revoked, canceled outside the platform, lapsed, none). */
+    NO_MANDATE_IN_FORCE,
+
+    /**
+     * The mandate in force was signed on or after the day our invoice e-mail left (C76): its RUM and account were never
+     * notified 10 days before, so it is not debited.
+     */
+    MANDATE_REPLACED,
+
+    /** The Qonto invoice is neither unpaid nor paid (canceled) when its debit is due. */
+    QONTO_INVOICE_NOT_PAYABLE,
+
+    /** Qonto refused the creation of the debit (nothing was created). */
+    DEBIT_REFUSED_BY_QONTO,
+
+    /** The debit Qonto created does not carry the invoice's amount including VAT: canceled at Qonto at once (C79). */
+    AMOUNT_MISMATCH,
+
+    /** The debit was declined, rejected or canceled at Qonto (C81). */
+    DEBIT_FAILED,
+
+    /** The debit was returned by the bank or refunded to the debtor, after being collected (C81). */
+    DEBIT_REVERSED,
+}
+
+/**
+ * Where one debit of a monthly invoice stands (billing sprint F5, [BillingDebit], CHECK in V119, identical to these
+ * entries; C73). Qonto's own status of the collection is kept as text next to it ([BillingDebit.qontoStatus]).
+ */
+enum class BillingDebitStatus {
+    /** Written before the creation call at Qonto: the debit may exist there. Never created again before a search. */
+    REQUESTED,
+
+    /** Created at Qonto with the invoice's amount; its collection is `pending`. */
+    SCHEDULED,
+
+    /** Debited from the association's account, funds held by Qonto (`on_hold`). */
+    COLLECTED,
+
+    /** Collected and settled on CommonLink's account (`completed`). */
+    SETTLED,
+
+    /** Declined, rejected or canceled at Qonto (`declined`, `rejected`, `canceled`). Final. */
+    FAILED,
+
+    /** Returned by the bank or refunded to the debtor after collection (`returned`, `refunded`). Final. */
+    REVERSED,
+
+    /** Qonto refused the creation, or none was created within the window: nothing exists at Qonto. Final. */
+    REFUSED,
+
+    /** Canceled by CommonLink at Qonto (amount different from the invoice's, C79). Final. */
+    CANCELED,
 }

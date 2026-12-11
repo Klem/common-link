@@ -19,8 +19,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * @property title Human-readable subject line fragment.
  * @property severity Severity label carried in the subject, for mail-client filtering rules.
+ * @property finance  Also sent to `app.technical.finance-notification-email` when it is set (billing sprint F5, C85):
+ *   the settlement alerts someone must act on by hand.
  */
-enum class TechnicalAlertKind(val title: String, val severity: String) {
+enum class TechnicalAlertKind(val title: String, val severity: String, val finance: Boolean = false) {
     /** Catch-all 500: a bug reached the client. Always worth a developer's attention. */
     UNHANDLED_EXCEPTION("Erreur non gérée (HTTP 500)", "ERROR"),
 
@@ -77,6 +79,26 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
      * is not confirmed — no receipt, no on-chain proof — until a human looks at it.
      */
     PAYMENT_AMOUNT_MISMATCH("Montant payé différent du montant du don — don non confirmé", "ERROR"),
+
+    /**
+     * A SEPA direct debit mandate call to Qonto (client, creation, re-read, cancellation) failed: the association cannot
+     * sign its mandate, or its state is not up to date, until Qonto answers again.
+     */
+    QONTO_MANDATE_FAILURE("Mandat de prélèvement : appel à Qonto en échec", "ERROR"),
+
+    /**
+     * Qonto re-read a SEPA direct debit mandate with a status it does not document: the mandate is closed as
+     * UNRECOGNISED and a new one is created at the next request (decision 27); a human reads the stored response.
+     * Also raised when a signed (APPROVED) mandate is read with a status it cannot move to (`pending_signature`,
+     * `declined`, an undocumented one; audit B1): the mandate stays APPROVED until a human looks at it.
+     */
+    QONTO_MANDATE_STATUS_UNRECOGNISED("Mandat de prélèvement : statut Qonto inconnu", "WARN"),
+
+    /**
+     * The copy e-mail of a signed SEPA direct debit mandate (text and PDF) could not be sent. Not retried (decided
+     * 04/12): the PDF stays downloadable from the association's settings; a human may forward it.
+     */
+    DIRECT_DEBIT_MANDATE_COPY_NOT_SENT("Mandat de prélèvement : copie par e-mail non envoyée", "WARN"),
 
     /**
      * A HelloAsso donation was confirmed (its payment carries the donation's amount), but its order does not match
@@ -153,6 +175,110 @@ enum class TechnicalAlertKind(val title: String, val severity: String) {
      * nobody reads.
      */
     PAYOUT_PARTIALLY_EXECUTED("Virement partiellement exécuté (PART)", "ERROR"),
+
+    /**
+     * The monthly invoice of one association could not be calculated or written by the pass of the 1st
+     * ([MonthlyInvoiceService]). The other associations are invoiced; the month stays open and the association is
+     * retried at the next pass.
+     */
+    BILLING_INVOICE_CALCULATION_FAILED("Facture mensuelle : calcul en échec pour une association", "ERROR"),
+
+    /**
+     * Donations collected and never billed are older than the floor of the pass of the 1st (start of the month before
+     * the billed one): an outage of more than a month, or a payment confirmed very late with its original date. They
+     * are never billed automatically (decision Q2 of billing sprint F3): a human decides case by case.
+     */
+    BILLING_DONATION_BELOW_FLOOR("Dons encaissés non facturés antérieurs au mois qui précède le mois facturé", "WARN"),
+
+    /**
+     * The whole pass of the 1st failed (for instance the read of the associations to bill): no invoice was calculated;
+     * the next sweep retries it.
+     */
+    BILLING_INVOICE_PASS_FAILED("Facture mensuelle : passage du 1er en échec", "ERROR"),
+
+    /**
+     * Qonto refused the e-invoicing address (the SIREN) of the client of an association that has a SIREN
+     * ([QontoBillingClientService], billing sprint F2). The rest of the client is complete; its invoices go as a PDF by
+     * e-mail until the address is accepted. The sandbox never refused one (R1, 2026-12-08): this covers an answer Qonto documents only loosely.
+     */
+    QONTO_E_INVOICING_ADDRESS_REFUSED("Client Qonto : adresse de facturation électronique refusée", "WARN"),
+
+    /**
+     * A monthly invoice waits for a condition before its issue at Qonto or its sending (billing sprint F4, C5:
+     * [org.commonlink.entity.BillingInvoiceIssueProblem]); raised once per change of the reason recorded on the invoice,
+     * retried automatically at each pass.
+     */
+    BILLING_INVOICE_WAITING("Facture mensuelle en attente (émission ou envoi)", "WARN"),
+
+    /**
+     * A monthly invoice is blocked (billing sprint F4, C6): Qonto's totals differ from ours, or several Qonto invoices
+     * match after an uncertain creation. Neither sent nor debited; to cancel at Qonto by hand.
+     */
+    BILLING_INVOICE_BLOCKED("Facture mensuelle bloquée : ni envoyée ni prélevée", "ERROR"),
+
+    /**
+     * The issue pass found no usable Qonto connection or settlement account (billing sprint F4): no invoice is issued
+     * nor sent until it is fixed. A condition of the whole pass, under one subject: repeated at most once per cooldown
+     * and per instance while it lasts, as a reminder (wanted: nothing is invoiced meanwhile).
+     */
+    BILLING_QONTO_NOT_READY("Facturation : connexion Qonto ou compte de règlement inutilisable", "ERROR"),
+
+    /**
+     * Qonto refused to send an invoice by the e-invoicing network (billing sprint F4, C11; one 403 for the whole
+     * organization: e-invoicing not activated, or CommonLink's SIREN absent from the Annuaire): the invoice went as a
+     * PDF by our e-mail.
+     */
+    QONTO_E_INVOICE_SEND_REFUSED("Facture électronique refusée par Qonto : facture envoyée en PDF par e-mail", "WARN"),
+
+    /** The whole issue pass failed (billing sprint F4); the next sweep retries it. */
+    BILLING_INVOICE_ISSUE_PASS_FAILED("Facture mensuelle : passage d'émission en échec", "ERROR"),
+
+    /**
+     * An unexpected failure on one invoice during the issue pass (billing sprint F4); the other invoices go on and this
+     * one is retried at the next pass (its lease, if any, ends after 10 minutes). Throttled per exception class, not per
+     * invoice: one e-mail per cooldown and per instance while the failure lasts, naming the first invoice hit.
+     */
+    BILLING_INVOICE_ISSUE_FAILED("Facture mensuelle : émission ou envoi en échec inattendu", "ERROR"),
+
+    /**
+     * Our invoice e-mail left with less than 10 days before the printed due date, or after it (PDF late, Qonto
+     * unreachable, e-mail failure; billing sprint F4, Klem's decision of 09/12): the debit or the transfer deadline it
+     * announces moved to the next 15th that leaves 10 days. The Qonto invoice keeps its printed due date; no penalty applies. Raised once per
+     * invoice, at its `SENT` transition.
+     */
+    BILLING_INVOICE_SETTLEMENT_POSTPONED("Facture mensuelle : prélèvement ou virement reporté au 15 suivant", "WARN"),
+
+    /**
+     * A monthly invoice announced as a direct debit is not debited (billing sprint F5, C83): too late, no mandate in
+     * force, mandate replaced after our e-mail, Qonto invoice not payable, creation refused by Qonto, amount different.
+     * Handled by hand: Julian contacts the association and asks for a transfer. Copied to finances@.
+     */
+    BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté : traitement à la main", "ERROR", finance = true),
+
+    /** A debit was declined, rejected or canceled at Qonto (F5, C83): handled by hand. Copied to finances@. */
+    BILLING_DEBIT_FAILED("Prélèvement de facture rejeté : traitement à la main", "ERROR", finance = true),
+
+    /** A debit was returned by the bank or refunded to the association (F5, C83): handled by hand. Copied to finances@. */
+    BILLING_DEBIT_REVERSED("Prélèvement de facture retourné ou remboursé : traitement à la main", "ERROR", finance = true),
+
+    /**
+     * Several Qonto debits were found for one invoice after an uncertain creation (F5, C78): the oldest is kept, the
+     * others canceled at once; a cancellation refused must be done in Qonto by hand before the debit date. Copied to
+     * finances@.
+     */
+    BILLING_DEBIT_DUPLICATE_CANCELED("Prélèvement de facture en double annulé", "ERROR", finance = true),
+
+    /**
+     * A debit waits for something (F5): Qonto unreachable on the last day of the creation window, no contact e-mail for
+     * the reminder, marking paid at Qonto refused, an unknown Qonto status. Retried at each pass.
+     */
+    BILLING_DEBIT_WAITING("Prélèvement de facture en attente", "WARN"),
+
+    /** An unexpected failure on one debit or reminder (F5); retried at the next pass. */
+    BILLING_DEBIT_STEP_FAILED("Prélèvement de facture : échec inattendu", "ERROR"),
+
+    /** The whole debit pass failed (F5); retried at the next sweep. */
+    BILLING_DEBIT_PASS_FAILED("Prélèvement de facture : passage en échec", "ERROR"),
 }
 
 /**
@@ -238,9 +364,13 @@ class TechnicalAlertService(
 
     /**
      * Reports an event about one [subject] (a donation reference, an association id), throttled per `kind + subject`
-     * instead of per kind: two associations losing their link in the same pass both get an e-mail. For events the
-     * caller already deduplicates (raised once and stamped in the database), so that the cooldown of one subject never
-     * swallows another subject's only alert.
+     * instead of per kind: two associations losing their link in the same pass both get an e-mail. Two uses:
+     * - events the caller already deduplicates (raised once and stamped in the database), so that the cooldown of one
+     *   subject never swallows another subject's only alert;
+     * - a lasting condition the caller cannot stamp, under a subject that names the condition rather than one object (a
+     *   whole pass, an organization, a class of failure: `BILLING_QONTO_NOT_READY`, `QONTO_E_INVOICE_SEND_REFUSED`,
+     *   `BILLING_INVOICE_ISSUE_FAILED`). It is then repeated at most once per cooldown and per instance while the
+     *   condition lasts: the caller accepts it as a reminder.
      *
      * @param kind    Incident class.
      * @param subject What the event is about; part of the throttling key and shown in the e-mail.
@@ -347,6 +477,15 @@ class TechnicalAlertService(
             )
             return
         }
+        deliver(kind, recipient, context, stackTrace)
+        val finance = properties.financeNotificationEmail.trim()
+        if (kind.finance && finance.isNotEmpty() && !finance.equals(recipient.trim(), ignoreCase = true)) {
+            deliver(kind, finance, context, stackTrace)
+        }
+    }
+
+    /** E-mails one alert to [recipient]; a failure is logged at WARN, never thrown. */
+    private fun deliver(kind: TechnicalAlertKind, recipient: String, context: Map<String, String>, stackTrace: String?) {
         try {
             emailService.sendTechnicalAlert(
                 recipientEmail = recipient,

@@ -84,6 +84,7 @@ class CampaignService(
     private val legalAcceptanceService: LegalAcceptanceService,
     private val actionPlaceService: ActionPlaceService,
     private val receiptPrerequisiteService: ReceiptPrerequisiteService,
+    private val directDebitMandateStandingService: DirectDebitMandateStandingService,
 ) {
 
     private val logger = LoggerFactory.getLogger(CampaignService::class.java)
@@ -733,6 +734,10 @@ class CampaignService(
      * ([CampaignReviewRefusalReason.FISCAL_MANDATE_MISSING]) and misses no receipt prerequisite — signature, legal
      * object, head-office address ([CampaignReviewRefusalReason.RECEIPT_PREREQUISITES_MISSING]). Same rule as the
      * collection gate (`PublicWidgetService.isCollectAvailable`).
+     *
+     * Then the SEPA direct debit mandate, at every publication (decisions 12 and 25): signed and not lapsed
+     * ([DirectDebitMandateStandingService], [CampaignReviewRefusalReason.DIRECT_DEBIT_MANDATE_MISSING]). Unlike the
+     * fiscal mandate, its lapse never gates the collection: only a revocation suspends it.
      */
     private fun preparePublish(
         campaign: Campaign,
@@ -798,6 +803,12 @@ class CampaignService(
             throw UnprocessableEntityException(
                 "Receipt prerequisites missing before going live: ${missingPrerequisites.joinToString(", ")}"
             )
+        }
+        // To be mirrored by PrePublishModal.tsx in SEPA mandate sprint S6.2 (rule 8): CommonLink's invoices are paid by
+        // direct debit, so every publication needs a signed mandate that has not lapsed.
+        if (!directDebitMandateStandingService.standing(associationId).canPublish) {
+            logRefusal(campaign, associationId, CampaignReviewRefusalReason.DIRECT_DEBIT_MANDATE_MISSING)
+            throw UnprocessableEntityException("An active direct debit mandate is required before going live")
         }
         // Art. 1740 A CGI proof of acceptance of the association terms (document CGV) and of the privacy policy —
         // no-op for a document whose current version this association already accepted (see LegalAcceptanceService

@@ -83,6 +83,9 @@ app:
     # guard, because refusing to boot over an unset dev mailbox is worse than the incident.
     notification-email: ${APP_TECHNICAL_NOTIFICATION_EMAIL:}
     alerts-enabled: ${APP_TECHNICAL_ALERTS_ENABLED:true}
+    # Optional second mailbox for the settlement alerts handled by hand (a debit not presented, rejected,
+    # reversed or doubled; billing sprint F5). Blank = technical mailbox only. Prod: finances@common-link.org.
+    finance-notification-email: ${APP_FINANCE_NOTIFICATION_EMAIL:}
     # The sources are exception handlers, so an incident produces one event per request. Without
     # these two throttles a single outage becomes thousands of e-mails and a blacklisted sender.
     cooldown: PT30M
@@ -281,6 +284,90 @@ app:
     reconciler-stale-after: ${HELLOASSO_RECONCILER_STALE_AFTER:PT15M}
     checkout-abandon-after: ${HELLOASSO_CHECKOUT_ABANDON_AFTER:PT45M}
     eligibility-refresh-rate-limit: ${HELLOASSO_ELIGIBILITY_REFRESH_RATE_LIMIT:PT1M}
+  # CommonLink as SEPA creditor (SepaCreditorProperties), for every profile: printed on the PDF of a signed direct
+  # debit mandate and in its copy e-mail. Values from the site's legal notice; ICS obtained through Qonto.
+  sepa-creditor:
+    name: CommonLink SAS
+    address: 1047 Chemin des Impiniers, 06220 Vallauris
+    ics: FR77ZZZ8B4614
+    registration: RCS Antibes 105 153 928
+  qonto:
+    # CommonLink's own Qonto organization, OAuth connection (QontoProperties; SEPA mandate sprint S1). Defaults = the
+    # sandbox, so a missing variable never reaches production. Sandbox: API https://thirdparty-sandbox.staging.qonto.co,
+    # OAuth https://oauth-sandbox.staging.qonto.co/oauth2/{auth,token}.
+    api-base-url: ${QONTO_API_BASE_URL:https://thirdparty-sandbox.staging.qonto.co}
+    # Authorization page, opened by the curator's browser (never called by the back).
+    authorize-url: ${QONTO_AUTHORIZE_URL:https://oauth-sandbox.staging.qonto.co/oauth2/auth}
+    # Token endpoint: code exchange and refresh, client_id / client_secret in the form body.
+    oauth-token-url: ${QONTO_OAUTH_TOKEN_URL:https://oauth-sandbox.staging.qonto.co/oauth2/token}
+    # OAuth application credentials (Qonto Developer Portal; sandbox and production differ).
+    client-id: ${QONTO_CLIENT_ID:}
+    client-secret: ${QONTO_CLIENT_SECRET:}
+    # X-Qonto-Staging-Token, sent on every sandbox call (token endpoint included). Sandbox only: never set in prod.
+    staging-token: ${QONTO_X_STAGING_TOKEN:}
+    # OAuth redirect_uri, byte for byte the one declared on the Qonto application:
+    # https://<api>/api/public/webhooks/qonto (public callback of this API).
+    redirect-uri: ${QONTO_REDIRECT_URI:}
+    # Frontend base URL the callback sends the curator back to ({redirect-base-url}/admin/qonto).
+    redirect-base-url: ${QONTO_REDIRECT_BASE_URL:https://localhost:3000}
+    # Public URL of this API's Qonto webhook receiver, path included (https://<api>/api/public/webhooks/qonto/events);
+    # callback_url of the subscription created after "Connecter Qonto". Blank = no subscription.
+    webhook-url: ${QONTO_WEBHOOK_URL:}
+    # Qonto publishes no webhook source IP: empty = no IP filter, the X-Qonto-Signature HMAC authenticates.
+    webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
+    # Scopes requested at authorization: the 10 ticked on the Qonto application (offline_access = refresh token).
+    scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
+    # Demo mode: no call to Qonto, simulated answers (FakeQontoGateway). Never in prod (QontoMockGuard).
+    mock: ${QONTO_MOCK:false}
+    # The refresh token lives 90 days and is replaced on every refresh: renewed at least this often.
+    token-refresh-interval: ${QONTO_TOKEN_REFRESH_INTERVAL:P7D}
+    # Mandate reconciler (DirectDebitMandateReconciler): interval between two re-reads of the mandates awaiting their
+    # signature, in case a webhook was lost. Never runs in demo mode (QONTO_MOCK=true).
+    mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
+    # Interval between two re-reads of every signed mandate (DirectDebitMandateReconciler.sweepApproved): a mandate
+    # canceled at Qonto or at the bank, outside the platform, is detected within this delay. Never in demo mode.
+    approved-mandate-sweep-delay: ${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}
+    # HTTP timeouts of every call to Qonto (QontoRestClientConfig): a hung call must fail, not hold a request open.
+    connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
+    read-timeout: ${QONTO_READ_TIMEOUT:15s}
+    # Qonto id of CommonLink's own organization (organization.id of GET /v2/organization, shown in the curator space
+    # after a connection): "Connecter Qonto" refuses any other organization. Blank = no check (local only, WARN at
+    # startup); required in staging and prod.
+    expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID:}
+    # Qonto id of CommonLink's account that receives the direct debits (bank_accounts[].id of GET /v2/organization);
+    # the IBAN and BIC printed on invoices are read at Qonto for this same account. Blank = the main account (local
+    # only, WARN at startup); required in staging and prod (QontoMockGuard).
+    bank-account-id: ${QONTO_BANK_ACCOUNT_ID:}
+  billing:
+    # CommonLink's monthly invoices (BillingProperties, billing sprint F3): the pass of the 1st calculates one invoice
+    # per association for the previous month (Europe/Paris). No external call; safe defaults, no secret.
+    invoice-sweep:
+      # false = no scheduler (MonthlyInvoiceScheduler); the tests drive the pass themselves.
+      enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
+      # Interval between two sweeps; once the month is billed, a sweep reads one row and stops.
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      # First sweep after startup: a start on the 2nd catches up the 1st.
+      initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
+      # The previous month is billed this long after midnight (Paris) on the 1st: a payment of 23:59 is re-read by
+      # the HelloAsso reconciler within the hour.
+      grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
+    # Issue of the invoices at Qonto and their sending (MonthlyInvoiceIssueService, billing sprint F4), run by the same
+    # sweep right after the pass of the 1st. Full local demo: QONTO_MOCK=true and BILLING_INVOICE_ISSUE_ENABLED=true.
+    invoice-issue:
+      # false = nothing is issued at Qonto nor sent. Off locally: with QONTO_MOCK=false, bootRun would issue the
+      # invoices of the local database in the Qonto sandbox.
+      enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
+      # true = an invoice whose client is reachable goes by the e-invoicing network (send_by_einvoice), then our e-mail
+      # without PDF; false = always the PDF by our e-mail. On locally for the demo mode.
+      e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
+      # Path, on app.frontend-url, of the link of the invoice e-mail: the association's dashboard home, since the Billing
+      # tab does not exist yet; F8 part 1 switches this default to its tab.
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+    # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
+    # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
+    # reminded; stops the debits without stopping the invoices.
+    debit:
+      enabled: ${BILLING_DEBIT_ENABLED:false}
 
 commonlink:
   compliance:

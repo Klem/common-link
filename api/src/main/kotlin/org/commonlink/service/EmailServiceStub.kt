@@ -137,4 +137,28 @@ class EmailServiceStub : EmailService {
             severity, title, recipientEmail, context,
         )
     }
+
+    /** Logs the debit reminder instead of sending it: its date and invoice count only, no address, no account. */
+    override fun sendDirectDebitReminder(email: DirectDebitReminderEmail) {
+        logger.info(
+            "Direct debit reminder for {} — would send ({} invoices) to 1 recipient",
+            email.collectionDate, email.invoices.size,
+        )
+    }
+
+    /** Logs the monthly invoice e-mail instead of sending it: its number, version and size only, no address, no IBAN. */
+    override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
+        logger.info(
+            "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",
+            email.invoiceNumber, email.channel, email.settlement, email.pdfBytes?.size ?: 0,
+        )
+    }
+
+    /** Logs the copy of a signed direct debit mandate instead of sending it: counts only, no address. */
+    override fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail) {
+        logger.info(
+            "Direct debit mandate copy for '{}' — would send {} ({} bytes) to {} recipient(s)",
+            copy.associationName, copy.fileName, copy.pdfBytes.size, copy.recipients.size,
+        )
+    }
 }

@@ -11,11 +11,17 @@ import org.commonlink.payment.PaymentProviderId
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.HelloAssoConnectionRepository
 import org.commonlink.repository.TestFixtures
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
+import org.springframework.mail.MailSendException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
@@ -23,7 +29,8 @@ import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 
-/** One reminder at D+1, one at D+7, none twice, none when nothing is pending. */
+/** One reminder at D+1, one at D+7, none twice, none when nothing is pending; a failed send is logged without its message. */
+@ExtendWith(OutputCaptureExtension::class)
 class HelloAssoOnboardingReminderServiceTest {
 
     private val associations = mockk<AssociationProfileRepository>()
@@ -129,5 +136,20 @@ class HelloAssoOnboardingReminderServiceTest {
         every { repo.existsPendingHelloAssoReminder() } returns false
         service.sendDueReminders()
         verify(exactly = 0) { repo.findPendingHelloAssoReminders() }
+    }
+
+    @Test
+    fun `a failed reminder is not recorded and is logged without the exception message, which may carry the recipient address`(
+        output: CapturedOutput,
+    ) {
+        startedAgo(Duration.ofHours(25))
+        every { email.sendHelloAssoOnboardingReminder(any(), any(), any(), any()) } throws
+            MailSendException("Invalid Addresses: victim@example.org")
+
+        service.sendDueReminders()
+
+        assertNull(row.reminderJ1SentAt)
+        assertThat(output.out).contains("Failed to send HelloAsso reminder", "MailSendException")
+        assertThat(output.out).doesNotContain("victim@example.org")
     }
 }

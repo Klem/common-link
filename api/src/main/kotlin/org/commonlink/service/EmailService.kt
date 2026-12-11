@@ -220,4 +220,32 @@ interface EmailService {
         context: Map<String, String>,
         stackTrace: String?,
     )
+
+    /**
+     * Sends the copy of a signed SEPA direct debit mandate (decision 15): the mandate's information as text (RUM,
+     * masked account, signature date, signer, creditor and ICS) and its PDF attached, to [copy]'s recipients.
+     * Throws when the send fails: the caller records nothing and reports it.
+     *
+     * @param copy The recipients, the mandate's information (IBAN already masked) and the stored PDF.
+     */
+    fun sendDirectDebitMandateCopy(copy: DirectDebitMandateCopyEmail)
+
+    /**
+     * Sends CommonLink's monthly invoice e-mail (billing sprint F4, plan F4.5), which is the prior notification of the
+     * debit: the invoice number, the amount, then either the direct debit (announced date, masked account, RUM, ICS) or
+     * the transfer to make by the announced date (our IBAN and BIC, the invoice number as reference); the announced date
+     * is the due date unless the e-mail leaves too late for it ([MonthlyInvoiceEmail.settlementDate]); the PDF attached
+     * when the invoice was not sent by the e-invoicing network. Throws when the send fails: the caller records it and
+     * retries at the next pass.
+     *
+     * @param email The recipient, the invoice's information and, for the PDF version, the stored PDF.
+     */
+    fun sendMonthlyInvoice(email: MonthlyInvoiceEmail)
+
+    /**
+     * Sends the reminder of an association's debits on one date, 5 days before (billing sprint F5, C86).
+     *
+     * @param email The recipient, the debit date, the invoices debited that day and the mandate's references.
+     */
+    fun sendDirectDebitReminder(email: DirectDebitReminderEmail)
 }

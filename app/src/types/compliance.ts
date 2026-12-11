@@ -221,6 +221,8 @@ export const CampaignReviewRefusalReason = {
   CGU_NOT_ACCEPTED: 'CGU_NOT_ACCEPTED',
   FISCAL_MANDATE_MISSING: 'FISCAL_MANDATE_MISSING',
   RECEIPT_PREREQUISITES_MISSING: 'RECEIPT_PREREQUISITES_MISSING',
+  /** No SEPA direct debit mandate in force: never signed, revoked, or lapsed (SEPA mandate sprint S6.1). */
+  DIRECT_DEBIT_MANDATE_MISSING: 'DIRECT_DEBIT_MANDATE_MISSING',
 } as const;
 export type CampaignReviewRefusalReason =
   typeof CampaignReviewRefusalReason[keyof typeof CampaignReviewRefusalReason];

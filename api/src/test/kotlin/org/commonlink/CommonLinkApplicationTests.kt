@@ -162,6 +162,24 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var campaignFundsService: org.commonlink.service.CampaignFundsService
     @MockkBean private lateinit var helloAssoFundsReleaseService: HelloAssoFundsReleaseService
     @MockkBean private lateinit var helloAssoLinkAttemptStatsService: org.commonlink.service.HelloAssoLinkAttemptStatsService
+    @MockkBean private lateinit var qontoConnectionService: org.commonlink.service.QontoConnectionService
+    @MockkBean private lateinit var directDebitMandateSignatureService: org.commonlink.service.DirectDebitMandateSignatureService
+    @MockkBean private lateinit var directDebitMandateDocumentService: org.commonlink.service.DirectDebitMandateDocumentService
+    @MockkBean private lateinit var directDebitMandateService: org.commonlink.service.DirectDebitMandateService
+    @MockkBean private lateinit var directDebitMandateStandingService: org.commonlink.service.DirectDebitMandateStandingService
+    @MockkBean private lateinit var directDebitMandateWebhookService: org.commonlink.service.DirectDebitMandateWebhookService
+    @MockkBean private lateinit var monthlyInvoiceService: org.commonlink.service.MonthlyInvoiceService
+    @MockkBean private lateinit var monthlyInvoiceWriter: org.commonlink.service.MonthlyInvoiceWriter
+    @MockkBean private lateinit var monthlyInvoiceIssueService: org.commonlink.service.MonthlyInvoiceIssueService
+    @MockkBean private lateinit var monthlyInvoiceDeliverer: org.commonlink.service.MonthlyInvoiceDeliverer
+    @MockkBean private lateinit var monthlyInvoiceIssueStore: org.commonlink.service.MonthlyInvoiceIssueStore
+    @MockkBean private lateinit var billingQontoContext: org.commonlink.service.BillingQontoContext
+    @MockkBean private lateinit var billingDebitService: org.commonlink.service.BillingDebitService
+    @MockkBean private lateinit var billingDebitStore: org.commonlink.service.BillingDebitStore
+    @MockkBean private lateinit var billingDebitFollower: org.commonlink.service.BillingDebitFollower
+    @MockkBean private lateinit var billingDebitReminderService: org.commonlink.service.BillingDebitReminderService
+    @MockkBean private lateinit var qontoBillingClientService: org.commonlink.service.QontoBillingClientService
+    @MockkBean private lateinit var associationSirenRules: org.commonlink.service.AssociationSirenRules
     @MockkBean private lateinit var objectMapper: ObjectMapper
 
     @Test

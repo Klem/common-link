@@ -78,7 +78,7 @@ export function TarifsAsso({ fees, info0, info1, watch }: TarifsAssoProps) {
                 </svg>
               </span>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <strong style={{ fontFamily: "'Nunito Sans', sans-serif", fontSize: "19px" }}>{t("factureeEnFinDe")}</strong>
+                <strong style={{ fontFamily: "'Nunito Sans', sans-serif", fontSize: "19px" }}>{t("factureeLe1erPreleveeLe15")}</strong>
                 <span style={{ fontSize: "15px", lineHeight: "1.5", color: "#4A4A66" }}>{t("surLesDonsDu")}</span>
               </div>
             </div>

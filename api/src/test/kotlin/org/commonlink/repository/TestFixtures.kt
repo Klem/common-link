@@ -4,6 +4,8 @@ import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.AssociationSignature
 import org.commonlink.entity.AuthProvider
 import org.commonlink.entity.Campaign
+import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.CampaignMilestone
 import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.Donation
@@ -259,6 +261,38 @@ object TestFixtures {
         reference = reference,
         signedAt = signedAt,
     )
+
+    /**
+     * A SEPA direct debit mandate of [associationId], signed (`APPROVED`) by default: a campaign of this association can
+     * be published (SEPA mandate sprint S6.1). Qonto id and RUM are random, so that several associations can hold one.
+     */
+    fun directDebitMandate(
+        associationId: UUID,
+        status: DirectDebitMandateStatus = DirectDebitMandateStatus.APPROVED,
+        signedAt: Instant? = Instant.now(),
+    ): DirectDebitMandate {
+        val now = Instant.now()
+        val suffix = UUID.randomUUID().toString().take(8)
+        return DirectDebitMandate(
+            associationId = associationId,
+            status = status,
+            qontoMandateId = "q-$suffix",
+            qontoClientId = "cl-$suffix",
+            uniqueMandateReference = "RUM-$suffix",
+            signedAt = signedAt,
+            iban = "FR7630004000031234567890143",
+            requestedBy = UUID.randomUUID(),
+            requestedByEmail = "compte@asso.example",
+            signerName = "Marie Dupont",
+            signerRole = "Trésorière",
+            signaturePlace = "Poitiers",
+            authorised = true,
+            requestedAt = now,
+            requestedIp = "203.0.113.7",
+            createdAt = now,
+            updatedAt = now,
+        )
+    }
 
     // ── Receipt prerequisites ────────────────────────────────────────────────
 

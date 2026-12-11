@@ -702,10 +702,17 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
     // ── Accounting page (accounting-export sprint, EXP-3) ──────────────────
 
     /**
-     * Confirmed donations of [associationId]'s campaigns, as scalar rows, in one query: campaign name, donor name and
-     * anonymity, receipt number (left join on the receipt, never its PDF) and whether a baseline export already
-     * contained the donation (`EXISTS` on `accounting_export_items`, backed by its `(operation_kind, operation_id)`
-     * index). Unordered: [org.commonlink.service.accounting.AccountingOperationService] sorts the whole set.
+     * Accounting donations of [associationId]'s campaigns — confirmed **and arrived on the association's account**
+     * (`fundsAvailableAt` set: at confirmation for a non-HelloAsso donation, once HelloAsso's payout is considered
+     * arrived otherwise) — as scalar rows, in one query: campaign name, donor name and anonymity, receipt number (left
+     * join on the receipt, never its PDF), payment instant and whether a baseline export already contained the donation
+     * (`EXISTS` on `accounting_export_items`, backed by its `(operation_kind, operation_id)` index). A HelloAsso
+     * donation not arrived yet is incomplete (no payment date) and is left out until it arrives. Unordered:
+     * [org.commonlink.service.accounting.AccountingOperationService] sorts the whole set.
+     *
+     * Payment instant: HelloAsso's payout date, else the first observation of the payout (`cashedOutSeenAt`), else the
+     * arrival instant (`fundsAvailableAt`: a curator release before any payout was seen, or a non-HelloAsso donation,
+     * whose arrival is its confirmation). Left join on the tracking row, which only HelloAsso donations have.
      *
      * @param campaignId Restricts to one campaign; null for every campaign of the association.
      * @param fromInclusive Lower bound on `confirmedAt` (inclusive); null for no bound.
@@ -719,6 +726,7 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
         SELECT new org.commonlink.repository.DonationOperationRow(
                    d.id, d.confirmedAt, d.amount, d.typeCode, d.publicRef, c.id, c.name,
                    dp.displayName, dp.anonymous, r.receiptNumber,
+                   COALESCE(f.cashOutDate, f.cashedOutSeenAt, d.fundsAvailableAt),
                    CASE WHEN EXISTS (
                             SELECT 1 FROM AccountingExportItem i, AccountingExport e
                             WHERE e.id = i.id.exportId
@@ -731,8 +739,10 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
         JOIN d.campaign c
         JOIN d.donor dp
         LEFT JOIN DonationReceipt r ON r.donation = d
+        LEFT JOIN HelloAssoDonationFunds f ON f.donation = d
         WHERE c.association.id = :associationId
           AND d.confirmedAt IS NOT NULL
+          AND d.fundsAvailableAt IS NOT NULL
           AND c.id = COALESCE(:campaignId, c.id)
           AND d.confirmedAt >= COALESCE(:fromInclusive, d.confirmedAt)
           AND d.confirmedAt < COALESCE(:toExclusive, d.confirmedAt + 1 second)
@@ -745,8 +755,9 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
     ): List<DonationOperationRow>
 
     /**
-     * Counters of [associationId]'s confirmed donations (every campaign, every date): how many, how many no baseline
-     * export contained yet, and the oldest confirmation instant. One aggregate query.
+     * Counters of [associationId]'s accounting donations (confirmed and arrived, same rows as [findAccountingRows];
+     * every campaign, every date): how many, how many no baseline export contained yet, and the oldest confirmation
+     * instant. One aggregate query.
      */
     @Query("""
         SELECT new org.commonlink.repository.AccountingOperationStats(
@@ -764,12 +775,13 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
         JOIN d.campaign c
         WHERE c.association.id = :associationId
           AND d.confirmedAt IS NOT NULL
+          AND d.fundsAvailableAt IS NOT NULL
     """)
     fun accountingStats(@Param("associationId") associationId: UUID): AccountingOperationStats
 
     /**
-     * Oldest confirmation instant of [associationId]'s confirmed donations, per campaign (campaigns without any are
-     * absent). Same rows as [accountingStats]; one grouped query.
+     * Oldest confirmation instant of [associationId]'s accounting donations (confirmed and arrived), per campaign
+     * (campaigns without any are absent). Same rows as [accountingStats]; one grouped query.
      */
     @Query("""
         SELECT new org.commonlink.repository.CampaignFirstOperation(c.id, MIN(d.confirmedAt))
@@ -777,6 +789,7 @@ interface DonationRepository : JpaRepository<Donation, UUID>, DonorDonationHisto
         JOIN d.campaign c
         WHERE c.association.id = :associationId
           AND d.confirmedAt IS NOT NULL
+          AND d.fundsAvailableAt IS NOT NULL
         GROUP BY c.id
     """)
     fun accountingFirstOperationPerCampaign(@Param("associationId") associationId: UUID): List<CampaignFirstOperation>

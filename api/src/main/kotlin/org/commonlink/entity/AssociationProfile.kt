@@ -135,6 +135,26 @@ class AssociationProfile(
     @Column(name = "signer_role", length = 100)
     var signerRole: String? = null,
 
+    /**
+     * Full name of the person who last requested the signature of the SEPA direct debit mandate, whatever their role
+     * (not the fiscal mandate's [signerName]). Prefills the next request; each [DirectDebitMandate] keeps its own copy.
+     * Null until a first request.
+     */
+    @Column(name = "debit_mandate_signer_name", length = 255)
+    var debitMandateSignerName: String? = null,
+
+    /** Role in the association of that person (e.g. "Trésorière"); null until a first request. */
+    @Column(name = "debit_mandate_signer_role", length = 100)
+    var debitMandateSignerRole: String? = null,
+
+    /**
+     * Id of the association as a client of CommonLink at Qonto (`client_id`), needed to create a SEPA direct debit
+     * mandate. Set once, at the first signature request; Qonto enforces no uniqueness of clients, so CommonLink never
+     * creates a second one. Null until then. Unique (V109).
+     */
+    @Column(name = "qonto_client_id", length = 64)
+    var qontoClientId: String? = null,
+
     /** Visual palette of the donation landing page. [LandingTheme.DEFAULT] reproduces the original design. */
     @Enumerated(EnumType.STRING)
     @Column(name = "landing_theme", nullable = false, length = 20)

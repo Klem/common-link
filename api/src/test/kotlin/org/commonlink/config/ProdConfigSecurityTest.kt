@@ -27,6 +27,18 @@ class ProdConfigSecurityTest {
         merged
     }
 
+    /** Same merge with application-staging.yml: staging is a deployed environment too (no public secret fallback). */
+    private val effectiveStagingProps: Map<String, Any?> by lazy {
+        val loader = YamlPropertySourceLoader()
+        val merged = mutableMapOf<String, Any?>()
+        listOf("application.yml", "application-staging.yml").forEach { path ->
+            loader.load(path, ClassPathResource(path))
+                .filterIsInstance<EnumerablePropertySource<*>>()
+                .forEach { source -> source.propertyNames.forEach { key -> merged[key] = source.getProperty(key) } }
+        }
+        merged
+    }
+
     private fun prop(key: String): Any? = effectiveProps[key]
 
     @Test
@@ -81,16 +93,24 @@ class ProdConfigSecurityTest {
     }
 
     @Test
-    fun `onchain association-address-secret may keep its dev placeholder while mock is true`() {
-        // While onchain.mock stays true (see the disabled test above), the on-chain component
-        // isn't wired up, so a dev placeholder here — like the sibling onchain.* keys
-        // (donor-address-secret, recorder-pk, curator-pk, registry-address) — is accepted rather
-        // than enforced via env-only injection the way app.jwt.secret / MOLLIE_API_KEY are.
-        // La valeur attendue est celle de application-prod.yml, qui surcharge la base
-        // (application.yml porte « change-in-staging »). Assertion sur la valeur exacte, comme
-        // les autres contrôles de ce fichier : changer ce placeholder doit obliger à repasser ici.
-        val secret = prop("onchain.association-address-secret") as? String ?: ""
-        assertEquals("\${ASSOCIATION_ADDRESS_SECRET:dev-placeholder-change-in-prod}", secret)
+    fun `onchain address-derivation secrets have no default in prod nor staging`() {
+        // Used even while onchain.mock=true: donor and association addresses are derived at creation. A public
+        // fallback would make every address derivable by anyone, so a missing variable must stop startup
+        // (OnchainSecretsGuard also refuses any dev-placeholder value outside local/test).
+        for (props in listOf(effectiveProps, effectiveStagingProps)) {
+            assertEquals("\${DONOR_ADDRESS_SECRET}", props["onchain.donor-address-secret"])
+            assertEquals("\${ASSOCIATION_ADDRESS_SECRET}", props["onchain.association-address-secret"])
+        }
+    }
+
+    @Test
+    fun `onchain signing keys have no non-empty default in prod nor staging`() {
+        // The base application.yml falls back to the public key 0x…01: a deployed profile must override it with
+        // an env-only value (an empty default is tolerated while mock=true; OnchainSecretsGuard enforces the rest).
+        for (props in listOf(effectiveProps, effectiveStagingProps)) {
+            assertEquals("\${ONCHAIN_RECORDER_PK:}", props["onchain.recorder-pk"])
+            assertEquals("\${ONCHAIN_CURATOR_PK:}", props["onchain.curator-pk"])
+        }
     }
 
     @Test
@@ -117,6 +137,43 @@ class ProdConfigSecurityTest {
         assertEquals("\${HELLOASSO_REDIRECT_BASE_URL}", prop("app.helloasso.redirect-base-url"))
         assertEquals("\${HELLOASSO_WEBHOOK_URL}", prop("app.helloasso.webhook-url"))
         assertEquals("\${HELLOASSO_WEBHOOK_ALLOWED_IPS}", prop("app.helloasso.webhook-allowed-ips"))
+    }
+
+    @Test
+    fun `qonto mock is false and the sandbox staging token is blank in prod`() {
+        assertEquals(false, prop("app.qonto.mock"))
+        assertEquals("", prop("app.qonto.staging-token"))
+    }
+
+    @Test
+    fun `qonto URLs and secrets are required with no default in prod`() {
+        assertEquals("\${QONTO_API_BASE_URL}", prop("app.qonto.api-base-url"))
+        assertEquals("\${QONTO_AUTHORIZE_URL}", prop("app.qonto.authorize-url"))
+        assertEquals("\${QONTO_OAUTH_TOKEN_URL}", prop("app.qonto.oauth-token-url"))
+        assertEquals("\${QONTO_CLIENT_ID}", prop("app.qonto.client-id"))
+        assertEquals("\${QONTO_CLIENT_SECRET}", prop("app.qonto.client-secret"))
+        assertEquals("\${QONTO_REDIRECT_URI}", prop("app.qonto.redirect-uri"))
+        assertEquals("\${QONTO_REDIRECT_BASE_URL}", prop("app.qonto.redirect-base-url"))
+        assertEquals("\${QONTO_WEBHOOK_URL}", prop("app.qonto.webhook-url"))
+        assertEquals("\${QONTO_EXPECTED_ORGANIZATION_ID}", prop("app.qonto.expected-organization-id"))
+        assertEquals("\${QONTO_BANK_ACCOUNT_ID}", prop("app.qonto.bank-account-id"))
+    }
+
+    @Test
+    fun `qonto URLs and secrets are required with no default in staging`() {
+        listOf(
+            "api-base-url" to "QONTO_API_BASE_URL",
+            "authorize-url" to "QONTO_AUTHORIZE_URL",
+            "oauth-token-url" to "QONTO_OAUTH_TOKEN_URL",
+            "client-id" to "QONTO_CLIENT_ID",
+            "client-secret" to "QONTO_CLIENT_SECRET",
+            "staging-token" to "QONTO_X_STAGING_TOKEN",
+            "redirect-uri" to "QONTO_REDIRECT_URI",
+            "redirect-base-url" to "QONTO_REDIRECT_BASE_URL",
+            "webhook-url" to "QONTO_WEBHOOK_URL",
+            "expected-organization-id" to "QONTO_EXPECTED_ORGANIZATION_ID",
+            "bank-account-id" to "QONTO_BANK_ACCOUNT_ID",
+        ).forEach { (key, env) -> assertEquals("\${$env}", effectiveStagingProps["app.qonto.$key"], key) }
     }
 
     @Test

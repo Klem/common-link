@@ -1,0 +1,416 @@
+package org.commonlink.service
+
+import org.commonlink.config.BillingProperties
+import org.commonlink.entity.BillingDebit
+import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceSettlementProblem
+import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateStatus
+import org.commonlink.exception.DirectDebitMandateVanishedException
+import org.commonlink.exception.QontoException
+import org.commonlink.exception.QontoNotConfiguredException
+import org.commonlink.exception.QontoRequestRefusedException
+import org.commonlink.exception.QontoUnauthorizedException
+import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.BillingDebitRepository
+import org.commonlink.repository.BillingInvoiceRepository
+import org.commonlink.repository.DirectDebitMandateRepository
+import org.commonlink.service.accounting.AccountingOperationService
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/** What [BillingDebitService] did with one invoice or one uncertain debit. */
+enum class BillingDebitOutcome {
+    /** Created at Qonto (`SCHEDULED`), or found there after an uncertain creation. */
+    SCHEDULED,
+
+    /** Qonto already showed the invoice paid: `PAID`, no debit. */
+    PAID_AT_QONTO,
+
+    /** Not debited: `SETTLEMENT_FAILED`, alerted (too late, no mandate, mandate replaced, not payable, refused, amount). */
+    NOT_PRESENTED,
+
+    /** Qonto did not answer: retried at the next pass (within the window), or searched for after the lease. */
+    WAITING,
+
+    /** Nothing to do (another instance took it, or the lease of another instance is running). */
+    SKIPPED,
+}
+
+/** Summary of one debit pass. */
+data class BillingDebitPassReport(
+    val reminders: Int,
+    val creations: Map<BillingDebitOutcome, Int>,
+    val changes: Map<BillingDebitChange, Int>,
+    val markedPaid: Int,
+    val failed: Int,
+)
+
+/**
+ * Debits CommonLink's monthly invoices announced as a direct debit (billing sprint F5, plan F5.1 and F5.2), run by
+ * [MonthlyInvoiceScheduler] after the issue pass. [runPending], no transaction:
+ * 1. `app.billing.debit.enabled` false → nothing (C90);
+ * 2. one token and settlement account per pass ([BillingQontoContext.open]);
+ * 3. reminders 5 days before ([BillingDebitReminderService.sendDue]);
+ * 4. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
+ * 5. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto;
+ * 6. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
+ *    connection ends the pass.
+ *
+ * **Creation** of a `SENT` invoice's debit, on its announced date as is (C75), from the
+ * [BillingPeriod.DEBIT_CREATION_BUSINESS_DAYS]th business day before it to the
+ * [BillingPeriod.LAST_DEBIT_CREATION_BUSINESS_DAYS]th (C74):
+ * - after the window → `SETTLEMENT_FAILED` (`TOO_LATE_TO_PRESENT`);
+ * - the association's approved mandate is re-read at Qonto, then in the database (C76): approved, with its RUM and ids,
+ *   not lapsed at the debit date, and signed (UTC day) strictly before the Paris day our invoice e-mail left
+ *   ([announcedByEmail]). Otherwise `NO_MANDATE_IN_FORCE`, or `MANDATE_REPLACED` when signed on or after that day (its
+ *   RUM and account were never notified). Qonto unreachable → retried at the next pass; alerted on the last day.
+ *   **Limit**: a mandate signed before the e-mail but applied here more than a day later (webhook lost) would pass; the
+ *   hourly re-read of pending mandates makes it very unlikely;
+ * - the Qonto invoice is re-read (C77): `paid` → `PAID` without debit; other than `unpaid` → `QONTO_INVOICE_NOT_PAYABLE`;
+ * - the debit row is written `REQUESTED` and the invoice `DEBITING` **before** the call (C78), then the one-off debit is
+ *   created (amount = the invoice's amount including VAT, reference = its number, no Qonto e-mail): the amount Qonto
+ *   returns equals ours → `SCHEDULED`; otherwise canceled at Qonto at once, `AMOUNT_MISMATCH` (C79). Refused →
+ *   `DEBIT_REFUSED_BY_QONTO`. Unreachable → stays `REQUESTED`.
+ *
+ * **Resumption** of a `REQUESTED` debit once its lease ([LEASE]) has ended: Qonto's subscriptions with its reference,
+ * mandate and date ([QontoGateway.findSubscriptions]). One → adopted (amount checked); none → created again while the
+ * window is open, `TOO_LATE_TO_PRESENT` after it; several → the oldest adopted, the others canceled at Qonto at once,
+ * alerted ([TechnicalAlertKind.BILLING_DEBIT_DUPLICATE_CANCELED]). **Remaining risk**: an uncertain creation that Qonto
+ * still does not list 10 minutes later would be created again; the API offers no other way to see it.
+ *
+ * Every settlement alert goes to the technical mailbox and to finances@ when set (C85): association, invoice number,
+ * amount, what happened, next step (J12); never an e-mail, an IBAN nor a SIREN. Nothing is presented again (C83).
+ */
+@Service
+class BillingDebitService(
+    private val invoiceRepository: BillingInvoiceRepository,
+    private val debitRepository: BillingDebitRepository,
+    private val mandateRepository: DirectDebitMandateRepository,
+    private val profileRepository: AssociationProfileRepository,
+    private val mandateService: DirectDebitMandateService,
+    private val store: BillingDebitStore,
+    private val follower: BillingDebitFollower,
+    private val reminderService: BillingDebitReminderService,
+    private val qontoContext: BillingQontoContext,
+    private val gateway: QontoGateway,
+    private val alerts: TechnicalAlertService,
+    private val properties: BillingProperties,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /** Clock of the windows and of the leases; replaced in tests. */
+    internal var clock: Clock = Clock.systemUTC()
+
+    companion object {
+        /** Lease of an instance on a debit, far above Qonto's read timeout (as F4). */
+        val LEASE: Duration = Duration.ofMinutes(10)
+
+        /** `SCHEDULED` and `COLLECTED` debits are re-read at most this often (C80). */
+        val FOLLOW_INTERVAL: Duration = Duration.ofHours(1)
+
+        /** `SETTLED` debits are re-read at most this often… */
+        val SETTLED_FOLLOW_INTERVAL: Duration = Duration.ofDays(1)
+
+        /** …for this many days after their date: a debtor can ask a refund for 8 weeks (C80). */
+        const val SETTLED_FOLLOW_DAYS = 70L
+
+        /**
+         * Upper bound, in calendar days, of the dates whose creation window may be open today: the
+         * [BillingPeriod.DEBIT_CREATION_BUSINESS_DAYS] business days before a date never span more than this.
+         */
+        private const val WINDOW_SPAN_DAYS = 14L
+
+        /**
+         * Whether [mandate] can debit an invoice whose e-mail left at [sentAt] (C76): signed (UTC day, as the mandate tab
+         * and PDF show it) strictly before the Paris day of [sentAt]. Signed the same day = after: its RUM and account
+         * may not be the ones the e-mail announced. Shared with the reminder ([BillingDebitReminderService]).
+         */
+        fun announcedByEmail(mandate: DirectDebitMandate, sentAt: Instant): Boolean {
+            val signedOn = DirectDebitMandateStandingService.signedOn(mandate.signedAt) ?: return false
+            return signedOn.isBefore(BillingPeriod.dayOf(sentAt))
+        }
+
+        /**
+         * Subject of a settlement alert: the association, the invoice number and the [motif]; part of the throttling key
+         * of [TechnicalAlertService.reportForSubject], so that a new event on the same invoice is still alerted.
+         */
+        fun alertSubject(associationName: String, invoice: BillingInvoice, motif: String): String =
+            "association $associationName (${invoice.associationId}), facture n° ${invoice.qontoInvoiceNumber}, $motif"
+    }
+
+    /**
+     * One debit pass (see the class description).
+     *
+     * @return the pass's report, or null when the debits are off or Qonto is not usable.
+     */
+    fun runPending(): BillingDebitPassReport? {
+        if (!properties.debit.enabled) return null
+        val pass = qontoContext.open() ?: return null
+        val creations = mutableMapOf<BillingDebitOutcome, Int>()
+        val changes = mutableMapOf<BillingDebitChange, Int>()
+        var reminders = 0
+        var markedPaid = 0
+        var failed = 0
+        try {
+            reminders = reminderService.sendDue()
+            val today = today()
+            invoiceRepository.findToDebit(today.plusDays(WINDOW_SPAN_DAYS))
+                .filter { !BillingPeriod.debitCreationDayOf(it.announcedSettlementDate!!).isAfter(today) }
+                .forEach { invoice -> if (!runOne(invoice.id) { creations.merge(create(invoice, pass), 1, Int::plus) }) failed++ }
+            val now = now()
+            debitRepository.findRequestedToResume(now.minus(LEASE)).forEach { debit ->
+                if (!runOne(debit.id) { creations.merge(resume(debit, pass), 1, Int::plus) }) failed++
+            }
+            debitRepository.findToFollow(now.minus(FOLLOW_INTERVAL), now.minus(SETTLED_FOLLOW_INTERVAL), today.minusDays(SETTLED_FOLLOW_DAYS))
+                .forEach { debit -> if (!runOne(debit.id) { changes.merge(follower.follow(debit, pass.accessToken), 1, Int::plus) }) failed++ }
+            invoiceRepository.findToMarkPaid().forEach { invoice ->
+                if (!runOne(invoice.id) { if (follower.markPaid(invoice, pass.accessToken)) markedPaid++ }) failed++
+            }
+        } catch (ex: QontoNotConfiguredException) {
+            qontoContext.notReady("la connexion Qonto de CommonLink n'est plus utilisable (${ex.javaClass.simpleName})")
+        } catch (ex: QontoUnauthorizedException) {
+            qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
+        }
+        val report = BillingDebitPassReport(reminders, creations, changes, markedPaid, failed)
+        log.info("Debit pass: {} reminders, creations {}, changes {}, {} marked paid, {} failed", reminders, creations, changes, markedPaid, failed)
+        return report
+    }
+
+    /**
+     * Runs [block] for row [id]; an unexpected failure is logged (id and exception class), alerted (subject = the
+     * exception class, as the issue pass), and the pass goes on. A lost connection ends the pass.
+     *
+     * @return false when [block] failed.
+     */
+    private fun runOne(id: UUID, block: () -> Unit): Boolean =
+        try {
+            block()
+            true
+        } catch (ex: QontoNotConfiguredException) {
+            throw ex
+        } catch (ex: QontoUnauthorizedException) {
+            throw ex
+        } catch (ex: Exception) {
+            log.warn("Row {} failed in the debit pass: {}", id, ex.javaClass.simpleName)
+            alerts.reportForSubject(
+                TechnicalAlertKind.BILLING_DEBIT_STEP_FAILED,
+                "échec inattendu ${ex.javaClass.simpleName}",
+                "première ligne touchée : $id ; nouvel essai au passage suivant (journal : « failed in the debit pass »)",
+            )
+            false
+        }
+
+    /** The creation of [invoice]'s debit (see the class description). */
+    internal fun create(invoice: BillingInvoice, pass: BillingQontoContext.Pass): BillingDebitOutcome {
+        val date = invoice.announcedSettlementDate!!
+        val today = today()
+        val lastDay = BillingPeriod.lastDebitCreationDayOf(date)
+        if (today.isAfter(lastDay)) {
+            return notPresented(invoice, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT,
+                "prélèvement du ${MonthlyInvoiceTexts.date(date)} pas créé chez Qonto avant le ${MonthlyInvoiceTexts.date(lastDay)}")
+        }
+        val approved = mandateRepository.findFirstByAssociationIdAndStatusIn(invoice.associationId, listOf(DirectDebitMandateStatus.APPROVED))
+            ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE, "aucun mandat de prélèvement en vigueur")
+        try {
+            mandateService.reRead(approved.id!!)
+        } catch (ex: QontoUnauthorizedException) {
+            throw ex
+        } catch (ex: QontoException) {
+            return waiting(invoice, lastDay, "Qonto n'a pas répondu à la relecture du mandat (${ex.javaClass.simpleName})")
+        } catch (ex: DirectDebitMandateVanishedException) {
+            return waiting(invoice, lastDay, "Qonto ne trouve plus le mandat (${ex.javaClass.simpleName})")
+        }
+        val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(invoice.associationId, listOf(DirectDebitMandateStatus.APPROVED))
+            ?.takeIf { usable(it, date) }
+            ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE,
+                "aucun mandat de prélèvement en vigueur au ${MonthlyInvoiceTexts.date(date)} (révoqué, annulé, caduc ou incomplet)")
+        if (!announcedByEmail(mandate, invoice.sentAt!!)) {
+            return notPresented(invoice, BillingInvoiceSettlementProblem.MANDATE_REPLACED,
+                "mandat signé après l'e-mail de facture : son compte et sa référence (RUM) n'ont pas été notifiés 10 jours avant")
+        }
+        val qontoInvoice = try {
+            gateway.getInvoice(pass.accessToken, invoice.qontoInvoiceId!!)
+        } catch (ex: QontoUnavailableException) {
+            return waiting(invoice, lastDay, "Qonto n'a pas répondu à la relecture de la facture (${ex.javaClass.simpleName})")
+        } catch (ex: QontoRequestRefusedException) {
+            return notPresented(invoice, BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE,
+                "Qonto refuse la relecture de la facture (HTTP ${ex.status})")
+        }
+        when (qontoInvoice.status) {
+            "unpaid" -> Unit
+            "paid" -> {
+                if (store.markPaidAtQonto(invoice.id, paidAtOf(qontoInvoice.paidAt), now())) {
+                    log.info("Invoice {} already paid at Qonto: not debited", invoice.id)
+                }
+                return BillingDebitOutcome.PAID_AT_QONTO
+            }
+            else -> return notPresented(invoice, BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE,
+                "facture « ${qontoInvoice.status} » chez Qonto")
+        }
+        val debit = store.startDebit(invoice.id, mandate.id!!, date, invoice.totalAmount, invoice.qontoInvoiceNumber!!, now())
+            ?: return BillingDebitOutcome.SKIPPED
+        return send(debit, mandate, invoice, pass)
+    }
+
+    /** The resumption of `REQUESTED` [debit] after its lease (see the class description). */
+    internal fun resume(debit: BillingDebit, pass: BillingQontoContext.Pass): BillingDebitOutcome {
+        if (!store.claimRequested(debit.id, now(), now().minus(LEASE))) return BillingDebitOutcome.SKIPPED
+        val invoice = invoiceRepository.findById(debit.invoiceId).orElseThrow()
+        val mandate = mandateRepository.findById(debit.mandateId).orElseThrow()
+        val found = try {
+            gateway.findSubscriptions(pass.accessToken, debit.reference, mandate.qontoMandateId!!, debit.collectionDate)
+        } catch (ex: QontoUnavailableException) {
+            log.warn("Debit {}: Qonto did not answer the search ({})", debit.id, ex.javaClass.simpleName)
+            return BillingDebitOutcome.WAITING
+        }
+        if (found.isEmpty()) {
+            val lastDay = BillingPeriod.lastDebitCreationDayOf(debit.collectionDate)
+            if (today().isAfter(lastDay)) {
+                if (store.markRefused(debit.id, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT, now())) {
+                    alertNotPresented(invoice, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT,
+                        "prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)} introuvable chez Qonto après un appel sans réponse, et trop tard pour le créer")
+                }
+                return BillingDebitOutcome.NOT_PRESENTED
+            }
+            log.info("Debit {}: nothing found at Qonto, created again", debit.id)
+            return send(debit, mandate, invoice, pass)
+        }
+        val sorted = found.sortedWith(compareBy(nullsLast()) { it.createdAt })
+        if (sorted.size > 1) cancelDuplicates(invoice, debit, sorted.drop(1), pass)
+        return adopt(debit, sorted.first(), invoice, pass)
+    }
+
+    /** Creates [debit] at Qonto under [mandate] and adopts the answer. */
+    private fun send(debit: BillingDebit, mandate: DirectDebitMandate, invoice: BillingInvoice, pass: BillingQontoContext.Pass): BillingDebitOutcome {
+        val draft = QontoDirectDebitDraft(
+            clientId = mandate.qontoClientId!!,
+            mandateId = mandate.qontoMandateId!!,
+            bankAccountId = pass.account.id,
+            collectionDate = debit.collectionDate,
+            amount = debit.amount,
+            reference = debit.reference,
+            notifyClient = false,
+        )
+        val subscription = try {
+            gateway.createDirectDebitSubscription(pass.accessToken, draft)
+        } catch (ex: QontoRequestRefusedException) {
+            if (store.markRefused(debit.id, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO, now())) {
+                alertNotPresented(invoice, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO,
+                    "Qonto refuse la création du prélèvement (HTTP ${ex.status}${ex.errorCode?.let { ", $it" } ?: ""}${ex.errorPointer?.let { ", $it" } ?: ""})")
+            }
+            return BillingDebitOutcome.NOT_PRESENTED
+        } catch (ex: QontoUnavailableException) {
+            log.warn("Debit {}: uncertain creation at Qonto ({}), searched for after the lease", debit.id, ex.javaClass.simpleName)
+            return BillingDebitOutcome.WAITING
+        }
+        return adopt(debit, subscription, invoice, pass)
+    }
+
+    /** [subscription] becomes [debit]'s when its amount is the invoice's; canceled at Qonto otherwise (C79). */
+    private fun adopt(debit: BillingDebit, subscription: QontoDirectDebitSubscription, invoice: BillingInvoice, pass: BillingQontoContext.Pass): BillingDebitOutcome {
+        val amount = subscription.amount
+        if (amount != null && amount.compareTo(debit.amount) == 0) {
+            store.markScheduled(debit.id, subscription.id, now())
+            log.info("Debit {} scheduled at Qonto for {}", debit.id, debit.collectionDate)
+            return BillingDebitOutcome.SCHEDULED
+        }
+        val canceled = cancelAtQonto(subscription.id, pass)
+        if (store.markCanceled(debit.id, subscription.id, now())) {
+            alertNotPresented(invoice, BillingInvoiceSettlementProblem.AMOUNT_MISMATCH,
+                "prélèvement créé chez Qonto avec un montant différent du TTC de la facture" +
+                    if (canceled) ", annulé aussitôt" else " ; annulation refusée : À ANNULER DANS QONTO avant le ${MonthlyInvoiceTexts.date(debit.collectionDate)}")
+        }
+        return BillingDebitOutcome.NOT_PRESENTED
+    }
+
+    /** Cancels the [extra] subscriptions found for [debit] after an uncertain creation (C78), alerted once. */
+    private fun cancelDuplicates(invoice: BillingInvoice, debit: BillingDebit, extra: List<QontoDirectDebitSubscription>, pass: BillingQontoContext.Pass) {
+        val notCanceled = extra.filterNot { cancelAtQonto(it.id, pass) }
+        alert(
+            TechnicalAlertKind.BILLING_DEBIT_DUPLICATE_CANCELED, invoice, "doublon",
+            "${extra.size + 1} prélèvements trouvés chez Qonto pour le ${MonthlyInvoiceTexts.date(debit.collectionDate)} ; le plus ancien est gardé",
+            if (notCanceled.isEmpty()) {
+                "aucune : les doublons sont annulés chez Qonto"
+            } else {
+                "annulation refusée pour ${notCanceled.size} : À ANNULER DANS QONTO avant le ${MonthlyInvoiceTexts.date(debit.collectionDate)} (abonnements ${notCanceled.joinToString { it.id }})"
+            },
+        )
+    }
+
+    /** Cancels subscription [id] at Qonto; false when Qonto refused or did not answer. */
+    private fun cancelAtQonto(id: String, pass: BillingQontoContext.Pass): Boolean =
+        try {
+            gateway.cancelDirectDebitSubscription(pass.accessToken, id)
+            true
+        } catch (ex: QontoException) {
+            if (ex is QontoUnauthorizedException) throw ex
+            log.warn("Debit subscription {} not canceled at Qonto: {}", id, ex.javaClass.simpleName)
+            false
+        }
+
+    /** Whether [mandate] is in force for a debit on [date] (C76): approved, complete, not lapsed by then. */
+    private fun usable(mandate: DirectDebitMandate, date: LocalDate): Boolean =
+        mandate.status == DirectDebitMandateStatus.APPROVED &&
+            !mandate.uniqueMandateReference.isNullOrBlank() &&
+            mandate.qontoMandateId != null && mandate.qontoClientId != null &&
+            DirectDebitMandateStandingService.lapsesOn(mandate).isAfter(date)
+
+    /** `SENT` [invoice] is not debited for [problem]: recorded and alerted once. */
+    private fun notPresented(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem, event: String): BillingDebitOutcome {
+        if (store.failBeforeDebit(invoice.id, problem, now())) alertNotPresented(invoice, problem, event)
+        return BillingDebitOutcome.NOT_PRESENTED
+    }
+
+    /** The alert of an invoice not debited, or whose debit was refused or canceled. */
+    private fun alertNotPresented(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem, event: String) =
+        alert(
+            TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, "motif $problem",
+            "$event ; facture non prélevée",
+            "contacter l'association et lui demander un virement (référence : numéro de facture), puis marquer la facture payée dans Qonto",
+        )
+
+    /** Qonto did not answer for [invoice]: retried at the next pass; alerted on [lastDay], the last day of the window. */
+    private fun waiting(invoice: BillingInvoice, lastDay: LocalDate, event: String): BillingDebitOutcome {
+        log.warn("Debit of invoice {} waits: Qonto did not answer", invoice.id)
+        if (today() == lastDay) {
+            alert(
+                TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "dernier jour",
+                "$event ; dernier jour pour créer le prélèvement",
+                "nouvel essai toutes les 15 min aujourd'hui ; demain, la facture passera « non prélevée »",
+            )
+        }
+        return BillingDebitOutcome.WAITING
+    }
+
+    /** One settlement alert of [invoice] (J12). */
+    private fun alert(kind: TechnicalAlertKind, invoice: BillingInvoice, motif: String, event: String, next: String) {
+        val name = profileRepository.findById(invoice.associationId).map { it.name }.orElse("?")
+        alerts.reportForSubject(kind, alertSubject(name, invoice, motif), MonthlyInvoiceIssueService.alertDetail(invoice, event, next))
+    }
+
+    /**
+     * Qonto's `paid_at` of an invoice as an instant: a date-time as sent, or the start (Paris) of a bare date; now when
+     * absent or unreadable (the payment is certain, its time is not).
+     */
+    private fun paidAtOf(paidAt: String?): Instant {
+        if (paidAt.isNullOrBlank()) return now()
+        return runCatching { OffsetDateTime.parse(paidAt).toInstant().truncatedTo(ChronoUnit.MICROS) }
+            .recoverCatching { AccountingOperationService.startOf(LocalDate.parse(paidAt.take(10))) }
+            .getOrElse { now() }
+    }
+
+    /** The Paris day of now. */
+    private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), AccountingOperationService.ZONE)
+
+    /** Current instant at the microsecond (PostgreSQL precision). */
+    private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
+}

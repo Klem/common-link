@@ -24,7 +24,8 @@ import javax.crypto.spec.SecretKeySpec
  * is a no-op (plaintext), which is acceptable for local/staging only. Under the `prod` profile a
  * blank key is a hard startup failure — production never stores LCB-FT data unencrypted.
  *
- * Delivers only the primitive (Sprint 19 prompt 2) — no entity field uses it yet.
+ * Used by [PayeeIban.iban], [BeneficialOwner], [ComplianceDeclarant], [DirectDebitMandate.iban] and
+ * [QontoMandateResponse.body].
  */
 @Component
 @Converter

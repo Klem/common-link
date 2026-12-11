@@ -53,6 +53,7 @@ class SecurityConfig(
      * - `/api/auth / **`, `/api/docs / **` — public (no token required).
      * - `/api/association / **` — requires `ROLE_ASSOCIATION`.
      * - `/api/donor / **` — requires `ROLE_DONOR`.
+     * - `/api/admin/qonto / **` — requires `ROLE_CURATOR` only (CommonLink's own Qonto connection).
      * - Everything else — requires any valid JWT (any role).
      *
      * [JwtAuthenticationFilter] is inserted before the standard
@@ -76,6 +77,8 @@ class SecurityConfig(
                 auth.requestMatchers("/api/admin/verifications/**").hasAnyRole(UserRole.CURATOR.name, "ADMIN")
                 auth.requestMatchers("/api/admin/associations/**").hasAnyRole(UserRole.CURATOR.name, "ADMIN")
                 auth.requestMatchers("/api/admin/helloasso/**").hasAnyRole(UserRole.CURATOR.name, "ADMIN")
+                // CommonLink's own Qonto connection: curators only (SEPA mandate sprint, decision n°31).
+                auth.requestMatchers("/api/admin/qonto/**").hasRole(UserRole.CURATOR.name)
                 auth.requestMatchers("/api/association/**").hasRole(UserRole.ASSOCIATION.toString())
                 auth.requestMatchers("/api/mollie/**").hasRole(UserRole.ASSOCIATION.toString())
                 // Campaign sub-resources (payouts, reporting, donor aggregates) are all

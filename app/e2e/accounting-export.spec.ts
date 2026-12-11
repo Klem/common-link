@@ -137,12 +137,13 @@ function summaryOf(b: FakeBackend): AccountingSummaryDto {
 function entriesOf(b: FakeBackend, type: string | null): AccountingEntriesDto {
   const donation: AccountingEntriesDto['items'][number] = {
     kind: 'DONATION', direction: 'IN', id: DONATION_ID, publicRef: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
-    date: '2026-11-12', confirmedAt: '2026-11-12T10:00:00Z', label: 'Don', who: 'Marie Dupont', receipt: '2026-0001',
+    date: '2026-11-12', paymentDate: '2026-11-19', confirmedAt: '2026-11-12T10:00:00Z', label: 'Don', who: 'Marie Dupont', receipt: '2026-0001',
     campaignId: CAMPAIGN_ID, campaignName: 'Jardin partagé', code: '7541', accountLabel: 'Dons manuels',
     category: 'Dons', amount: 50, proof: null, isNew: !b.hasExports,
   };
   const payout: AccountingEntriesDto['items'][number] = {
     kind: 'PAYOUT', direction: 'OUT', id: PAYOUT_ID, publicRef: confirmedPayout.publicRef, date: '2026-11-10',
+    paymentDate: '2026-11-10',
     confirmedAt: confirmedPayout.confirmedAt, label: confirmedPayout.label, who: confirmedPayout.payeeName,
     receipt: null, campaignId: CAMPAIGN_ID, campaignName: 'Jardin partagé', code: '606',
     accountLabel: 'Achats non stockés de matière et fournitures', category: 'Matières / fournitures',

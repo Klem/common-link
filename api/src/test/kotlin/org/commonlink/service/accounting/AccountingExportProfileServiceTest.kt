@@ -179,8 +179,8 @@ class AccountingExportProfileServiceTest {
     @Test
     fun `every field once is accepted (Complet model)`() {
         val all = ExportField.entries.map { col(it, it.name) }
-        assertEquals(14, all.size)
-        assertEquals(14, service.create(userId, draft(columns = all)).columns.size)
+        assertEquals(15, all.size)
+        assertEquals(15, service.create(userId, draft(columns = all)).columns.size)
     }
 
     @Test

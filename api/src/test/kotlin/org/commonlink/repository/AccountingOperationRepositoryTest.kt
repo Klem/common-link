@@ -9,8 +9,11 @@ import org.commonlink.entity.AccountingOperationKind
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.Campaign
 import org.commonlink.entity.CampaignStatus
+import org.commonlink.entity.Donation
 import org.commonlink.entity.DonationReceipt
 import org.commonlink.entity.ExportFileType
+import org.commonlink.entity.FundsState
+import org.commonlink.entity.HelloAssoDonationFunds
 import org.commonlink.entity.PayoutStatus
 import org.commonlink.exception.NotFoundException
 import org.commonlink.service.accounting.AccountingChartScale
@@ -36,7 +39,8 @@ import java.util.UUID
  * The accounting read side (EXP-3) on the real Flyway schema: V104 (`accounting_exports`, `accounting_export_items`)
  * validated against the entities (`ddl-auto: validate`), and the two JPQL projections of
  * [AccountingOperationService] — association scope, Europe/Paris bounds bound as instants, receipt and proof joins,
- * the « already exported » `EXISTS` — run on PostgreSQL rather than the suite's H2.
+ * the « already exported » `EXISTS`, the arrival rule and the payment instant — run on PostgreSQL rather than the
+ * suite's H2.
  */
 class AccountingOperationRepositoryTest : RealPostgresTest() {
 
@@ -52,6 +56,7 @@ class AccountingOperationRepositoryTest : RealPostgresTest() {
     @Autowired private lateinit var payoutRepository: PayoutRepository
     @Autowired private lateinit var exportRepository: AccountingExportRepository
     @Autowired private lateinit var exportItemRepository: AccountingExportItemRepository
+    @Autowired private lateinit var fundsRepository: HelloAssoDonationFundsRepository
     @Autowired private lateinit var jdbcTemplate: JdbcTemplate
 
     /** An association: (user id, profile, campaign). */
@@ -73,10 +78,27 @@ class AccountingOperationRepositoryTest : RealPostgresTest() {
         ),
     )
 
+    /** A non-HelloAsso donation: its money is on the association's account at confirmation (`DonationService`). */
     private fun donation(campaign: Campaign, at: Instant?, amount: String = "50.00", displayName: String? = "Alice D.", anonymous: Boolean = false) =
         donationRepository.save(
-            TestFixtures.donation(donor(displayName, anonymous), campaign, amount = BigDecimal(amount), confirmedAt = at),
+            TestFixtures.donation(donor(displayName, anonymous), campaign, amount = BigDecimal(amount), confirmedAt = at)
+                .also { it.fundsAvailableAt = at },
         )
+
+    /** A HelloAsso donation confirmed at [at], arrived at [arrivedAt] (null: not yet), with its tracking row set by [funds]. */
+    private fun helloAssoDonation(
+        campaign: Campaign,
+        at: Instant,
+        arrivedAt: Instant?,
+        funds: HelloAssoDonationFunds.() -> Unit,
+    ): Donation {
+        val donation = donationRepository.save(
+            TestFixtures.donation(donor("Alice D.", false), campaign, providerRef = "helloasso:${UUID.randomUUID()}", confirmedAt = at)
+                .also { it.fundsAvailableAt = arrivedAt },
+        )
+        fundsRepository.save(HelloAssoDonationFunds(donation = donation, haPaymentId = (1L..999_999_999L).random()).apply(funds))
+        return donation
+    }
 
     private fun payout(campaign: Campaign, assoc: AssociationProfile, at: Instant?, status: PayoutStatus, typeCode: String = "606-mat") =
         payeeRepository.save(
@@ -148,6 +170,45 @@ class AccountingOperationRepositoryTest : RealPostgresTest() {
         assertNull(out.proof!!.fileName)
         assertEquals(confirmed.publicRef, out.publicRef)
         assertTrue(ops.values.all { it.isNew })
+    }
+
+    @Test
+    fun `a HelloAsso donation is an operation only once arrived, paid on HelloAsso's payout day`() {
+        val a = association()
+        val at = Instant.parse("2026-11-10T10:00:00Z")
+        // Confirmed earlier than every other operation, still on its way: absent from the rows, counters and first day.
+        helloAssoDonation(a.campaign, Instant.parse("2026-11-01T10:00:00Z"), arrivedAt = null) {
+            fundsState = FundsState.IN_TRANSIT
+            cashOutDate = Instant.parse("2026-11-03T09:00:00Z")
+        }
+        // 23:30 UTC on 30 November = 00:30 on 1 December in Paris (CET).
+        val paidOut = helloAssoDonation(a.campaign, at, arrivedAt = Instant.parse("2026-12-04T08:00:00Z")) {
+            fundsState = FundsState.AVAILABLE
+            cashOutDate = Instant.parse("2026-11-30T23:30:00Z")
+            cashedOutSeenAt = Instant.parse("2026-12-01T06:00:00Z")
+        }
+        val seenOnly = helloAssoDonation(a.campaign, at, arrivedAt = Instant.parse("2026-11-20T08:00:00Z")) {
+            fundsState = FundsState.AVAILABLE
+            cashedOutSeenAt = Instant.parse("2026-11-14T10:00:00Z")
+        }
+        val released = helloAssoDonation(a.campaign, at, arrivedAt = Instant.parse("2026-11-18T10:00:00Z")) {
+            fundsState = FundsState.AVAILABLE
+        }
+        val other = donation(a.campaign, at)
+
+        val ops = service.loadOperations(a.profile.id!!, null, null, null).associateBy { it.id }
+
+        assertEquals(setOf(paidOut.id, seenOnly.id, released.id, other.id), ops.keys)
+        assertEquals(LocalDate.of(2026, 12, 1), ops[paidOut.id]!!.paymentDate)
+        assertEquals(LocalDate.of(2026, 11, 14), ops[seenOnly.id]!!.paymentDate)
+        assertEquals(LocalDate.of(2026, 11, 18), ops[released.id]!!.paymentDate)
+        assertEquals(LocalDate.of(2026, 11, 10), ops[other.id]!!.paymentDate)
+        assertTrue(ops.values.all { it.date == LocalDate.of(2026, 11, 10) })
+        val summary = service.summary(a.userId)
+        assertEquals(4, summary.totalCount)
+        assertEquals(4, summary.newIn)
+        assertEquals(LocalDate.of(2026, 11, 10), summary.firstOperationDate)
+        assertEquals(mapOf(a.campaign.id!! to LocalDate.of(2026, 11, 10)), summary.firstOperationDateByCampaign)
     }
 
     @Test

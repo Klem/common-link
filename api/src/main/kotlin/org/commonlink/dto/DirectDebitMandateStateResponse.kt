@@ -1,0 +1,93 @@
+package org.commonlink.dto
+
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * State of the association's SEPA direct debit mandate, as the "Mandat de prélèvement" tab shows it. A contract with the
+ * front: never rename a value.
+ */
+enum class DirectDebitMandateTabState {
+    /** No mandate signed, none awaiting its signature; collection not suspended. */
+    NONE,
+
+    /**
+     * A mandate awaits its signature on Qonto's page, no signed mandate: a first signature, or a new one after a
+     * revocation (then `collectSuspended` is true until it is signed).
+     */
+    SIGNATURE_IN_PROGRESS,
+
+    /** A signed mandate, not lapsed: publication allowed. */
+    ACTIVE,
+
+    /** A signed mandate, lapsed (36 months without a debit): publication refused, collection not blocked. */
+    LAPSED,
+
+    /**
+     * The last signed mandate was revoked, none replaces it and none awaits its signature: publication refused,
+     * collection suspended.
+     */
+    REVOKED,
+}
+
+/**
+ * The signature request awaiting its signature on Qonto's page, as CommonLink recorded it ("Demandée le … par …").
+ *
+ * @param requestedAt When the request was made.
+ * @param signerName Signer declared at the request.
+ * @param signerRole Signer's role declared at the request.
+ */
+data class DirectDebitMandatePendingRequest(
+    val requestedAt: Instant,
+    val signerName: String,
+    val signerRole: String,
+)
+
+/**
+ * The association's SEPA direct debit mandate for the "Mandat de prélèvement" tab: computed from the database only.
+ * The mandate fields describe the mandate shown: the signed one (`ACTIVE` or `LAPSED`), else the revoked one while it
+ * suspends the collection (`REVOKED`, and `SIGNATURE_IN_PROGRESS` after a revocation); null otherwise.
+ *
+ * @param state See [DirectDebitMandateTabState].
+ * @param replacementInProgress True when a new mandate (account change, lapsed mandate) awaits its signature while the
+ *   signed one stays in force.
+ * @param uniqueMandateReference The RUM.
+ * @param maskedIban The debited account, first and last 4 characters only.
+ * @param signedOn Date of signature at Qonto.
+ * @param signerName Signer declared at the request.
+ * @param signerRole Signer's role declared at the request.
+ * @param signaturePlace Place of signature declared at the request.
+ * @param lapsesOn First day on which the signed mandate is lapsed, without a debit before (36 months).
+ * @param lastDebitOn Date of the last debit presented on the mandate; null while none was (written when debits are
+ *   presented, not implemented yet).
+ * @param revokedOn Date of revocation of the mandate shown, when it is the revoked one.
+ * @param pdfAvailable Whether the PDF of the mandate shown is stored (download at `GET .../pdf`).
+ * @param collectSuspended Whether donation collection is suspended by a revocation: with [DirectDebitMandateTabState.REVOKED],
+ *   and with [DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS] when the new signature follows a revocation.
+ * @param pendingRequest The request awaiting its signature, if any (first signature, replacement, new signature after
+ *   a revocation).
+ * @param lastSignerName Last signer declared by the association, to prefill the form; null before any request.
+ * @param lastSignerRole Role of [lastSignerName].
+ * @param creditorName CommonLink as SEPA creditor, as on the PDF.
+ * @param creditorIdentifier CommonLink's SEPA Creditor Identifier (ICS), as on the PDF.
+ */
+data class DirectDebitMandateStateResponse(
+    val state: DirectDebitMandateTabState,
+    val replacementInProgress: Boolean,
+    val uniqueMandateReference: String?,
+    val maskedIban: String?,
+    val signedOn: LocalDate?,
+    val signerName: String?,
+    val signerRole: String?,
+    val signaturePlace: String?,
+    val lapsesOn: LocalDate?,
+    val lastDebitOn: LocalDate?,
+    val revokedOn: LocalDate?,
+    val pdfAvailable: Boolean,
+    val collectSuspended: Boolean,
+    val pendingRequest: DirectDebitMandatePendingRequest?,
+    val lastSignerName: String?,
+    val lastSignerRole: String?,
+    val creditorName: String,
+    val creditorIdentifier: String,
+)

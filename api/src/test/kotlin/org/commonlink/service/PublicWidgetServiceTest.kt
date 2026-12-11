@@ -53,6 +53,11 @@ class PublicWidgetServiceTest {
         every { canIssueReceipts(any()) } returns true
     }
 
+    /** Collection not suspended by a direct debit mandate revocation by default; the S6.1 tests below turn it on. */
+    private val directDebitMandateStandingService: DirectDebitMandateStandingService = mockk {
+        every { isCollectSuspended(any()) } returns false
+    }
+
     private val mollieProviderAdapter = MollieProviderAdapter(
         mollieConnectionRepository = mollieConnectionRepository,
         mollieOAuthStateRepository = mockk(relaxed = true),
@@ -76,6 +81,7 @@ class PublicWidgetServiceTest {
         legalAcceptanceService = legalAcceptanceService,
         paymentProviderRegistry = PaymentProviderRegistry(listOf(mollieProviderAdapter)),
         receiptPrerequisiteService = receiptPrerequisiteService,
+        directDebitMandateStandingService = directDebitMandateStandingService,
     )
 
     private fun campaign(status: CampaignStatus = CampaignStatus.LIVE) = Campaign(
@@ -259,5 +265,33 @@ class PublicWidgetServiceTest {
 
         verify(exactly = 0) { guestDonorService.findOrCreateGuestDonor(any(), any()) }
         verify(exactly = 0) { donationCapService.requireWithinCap(any(), any()) }
+    }
+
+    // ── Direct debit mandate revocation (SEPA mandate sprint S6.1, decision 17) ─────────
+
+    /** A revoked direct debit mandate suspends the collection: the donate button is hidden. */
+    @Test
+    fun `getWidget exposes collectAvailable false when the direct debit mandate was revoked`() {
+        val campaign = campaign(CampaignStatus.LIVE)
+        val association = association(AssociationStatus.ACTIVE, campaign)
+        every { associationProfileRepository.findByWidgetToken("clk_x") } returns Optional.of(association)
+        every { mollieConnectionRepository.findByAssociationId(association.id!!) } returns readyConnection()
+        every { directDebitMandateStandingService.isCollectSuspended(association.id!!) } returns true
+
+        assertFalse(service.getWidget("clk_x").collectAvailable)
+    }
+
+    /** A donation is refused while the collection is suspended, before anything is created. */
+    @Test
+    fun `createDonation refuses when the direct debit mandate was revoked, before creating any guest donor`() {
+        val campaign = campaign(CampaignStatus.LIVE)
+        val association = association(AssociationStatus.ACTIVE, campaign)
+        every { associationProfileRepository.findByWidgetToken("clk_x") } returns Optional.of(association)
+        every { mollieConnectionRepository.findByAssociationId(association.id!!) } returns readyConnection()
+        every { directDebitMandateStandingService.isCollectSuspended(association.id!!) } returns true
+
+        assertThrows<CollectionUnavailableException> { service.createDonation("clk_x", request()) }
+
+        verify(exactly = 0) { guestDonorService.findOrCreateGuestDonor(any(), any()) }
     }
 }

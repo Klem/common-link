@@ -94,6 +94,7 @@ object ExportFieldRenderer {
         val isIn = operation.direction == AccountingDirection.IN
         return when (field) {
             ExportField.date -> ExportCell.Day(operation.date)
+            ExportField.paymentDate -> ExportCell.Day(operation.paymentDate)
             ExportField.kind -> ExportCell.Text(if (isIn) RECEIPT_KIND else EXPENSE_KIND)
             ExportField.amount -> ExportCell.Amount(if (isIn) operation.amount else operation.amount.negate())
             ExportField.inAmt -> if (isIn) ExportCell.Amount(operation.amount) else ExportCell.Empty

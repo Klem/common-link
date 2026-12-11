@@ -114,6 +114,9 @@ app:
     # guard, because refusing to boot over an unset dev mailbox is worse than the incident.
     notification-email: ${APP_TECHNICAL_NOTIFICATION_EMAIL:}
     alerts-enabled: ${APP_TECHNICAL_ALERTS_ENABLED:true}
+    # Optional second mailbox for the settlement alerts handled by hand (a debit not presented, rejected,
+    # reversed or doubled; billing sprint F5). Blank = technical mailbox only. Prod: finances@common-link.org.
+    finance-notification-email: ${APP_FINANCE_NOTIFICATION_EMAIL:}
     # The sources are exception handlers, so an incident produces one event per request. Without
     # these two throttles a single outage becomes thousands of e-mails and a blacklisted sender.
     cooldown: PT30M
@@ -145,11 +148,11 @@ app:
     webhook-secret-previous: ${BRIDGE_WEBHOOK_SECRET_PREVIOUS:}
     # Shorten to a few minutes (e.g. 5m) to observe the expiry path without a 24-hour wait.
     link-validity: ${BRIDGE_LINK_VALIDITY:5m}
-    # Voir application.yml. Abaissé ici : avec un lien de 5 min, un sursis de 3 min couvre
-    # presque toute la fenêtre et rend le scénario C.2 inobservable.
+    # See application.yml. Lowered here: with a 5-minute link, a 3-minute grace covers
+    # almost the whole window and makes scenario C.2 unobservable.
     release-grace: ${BRIDGE_RELEASE_GRACE:1m}
-    # Voir application.yml pour le rôle de chaque clé. Les seuils sont abaissés ici pour que le
-    # balayage soit observable dans une session de test plutôt qu'en plusieurs jours.
+    # See application.yml for the role of each key. The thresholds are lowered here so that the
+    # sweep is observable within a test session rather than over several days.
     reconciler:
       enabled: ${BRIDGE_RECONCILER_ENABLED:true}
       fixed-delay: ${BRIDGE_RECONCILER_FIXED_DELAY:5m}
@@ -172,13 +175,51 @@ app:
     webhook-url: ${HELLOASSO_WEBHOOK_URL}
     webhook-allowed-ips: ${HELLOASSO_WEBHOOK_ALLOWED_IPS}
     mock: ${HELLOASSO_MOCK:false}
+  qonto:
+    # Qonto sandbox. See application.yml for the role of each key. No default for URLs and secrets.
+    api-base-url: ${QONTO_API_BASE_URL}
+    authorize-url: ${QONTO_AUTHORIZE_URL}
+    oauth-token-url: ${QONTO_OAUTH_TOKEN_URL}
+    client-id: ${QONTO_CLIENT_ID}
+    client-secret: ${QONTO_CLIENT_SECRET}
+    staging-token: ${QONTO_X_STAGING_TOKEN}
+    redirect-uri: ${QONTO_REDIRECT_URI}
+    redirect-base-url: ${QONTO_REDIRECT_BASE_URL}
+    webhook-url: ${QONTO_WEBHOOK_URL}
+    webhook-allowed-ips: ${QONTO_WEBHOOK_ALLOWED_IPS:}
+    scopes: "client.read client.write sepa_direct_debit.read sepa_direct_debit.write client_invoices.read client_invoice.write webhook offline_access organization.read einvoicing.read"
+    mock: ${QONTO_MOCK:false}
+    connect-timeout: ${QONTO_CONNECT_TIMEOUT:5s}
+    read-timeout: ${QONTO_READ_TIMEOUT:15s}
+    mandate-reconciler-delay: ${QONTO_MANDATE_RECONCILER_DELAY:PT1H}
+    approved-mandate-sweep-delay: ${QONTO_APPROVED_MANDATE_SWEEP_DELAY:P1D}
+    expected-organization-id: ${QONTO_EXPECTED_ORGANIZATION_ID}
+    bank-account-id: ${QONTO_BANK_ACCOUNT_ID}
+  billing:
+    # Monthly invoices (pass of the 1st). See application.yml for the role of each key; same safe defaults.
+    invoice-sweep:
+      enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
+      grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
+    # Issue at Qonto and sending (F4). See application.yml. Off on staging: its Qonto is a sandbox and the e-mails would
+    # reach real contact addresses; the sandbox has no e-invoicing.
+    invoice-issue:
+      enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
+      e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:false}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+    # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
+    # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
+    # reminded; stops the debits without stopping the invoices.
+    debit:
+      enabled: ${BILLING_DEBIT_ENABLED:false}
   mollie:
     api-key: ${MOLLIE_API_KEY}
     api-base-url: ${MOLLIE_API_BASE_URL:https://api.mollie.com}
     redirect-base-url: ${MOLLIE_REDIRECT_BASE_URL}
     webhook-url: ${MOLLIE_WEBHOOK_URL}
     test-mode: true
-    # api-key ci-dessus = clé de PAIEMENT, ne sert PAS au Connect (incapable d'appeler /v2/client-links)
+    # The api-key above is the PAYMENT key; it does NOT serve Connect (it cannot call /v2/client-links).
     # Backstop re-checking Mollie donations whose webhook never arrived (MolliePaymentReconciler).
     reconciler:
       # Disabled since the HelloAsso switch (no association collects through Mollie any more); set true to re-enable.
@@ -294,12 +335,16 @@ onchain:
   # signing credentials from recorder-pk / curator-pk) are inactive when mock=true.
   # Prod supply real values via environment variables.
   registry-address: ${ONCHAIN_REGISTRY_ADDRESS:}
+  # OnchainSecretsGuard refuses startup outside local/test on a publicly known key, on recorder == curator,
+  # and (mock=false) on a blank key.
   recorder-pk: ${ONCHAIN_RECORDER_PK:}
   curator-pk: ${ONCHAIN_CURATOR_PK:}
   polling-interval-ms: ${ONCHAIN_POLLING_INTERVAL_MS:1500}
   receipt-timeout-ms: ${ONCHAIN_RECEIPT_TIMEOUT_MS:60000}
-  donor-address-secret: ${DONOR_ADDRESS_SECRET:dev-placeholder-change-in-staging}
-  association-address-secret: ${ASSOCIATION_ADDRESS_SECRET:dev-placeholder-change-in-staging}
+  # No default: the address-derivation secrets are used even in mock mode (addresses derived at creation).
+  # A missing variable stops startup; OnchainSecretsGuard also refuses any dev-placeholder value.
+  donor-address-secret: ${DONOR_ADDRESS_SECRET}
+  association-address-secret: ${ASSOCIATION_ADDRESS_SECRET}
 
   worker:
     enabled: true

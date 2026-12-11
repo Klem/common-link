@@ -1,0 +1,316 @@
+# Mandat de prélèvement SEPA de l'association au profit de CommonLink
+
+**Fiche de contrôle — hors dispositif LCB-FT (voir avertissement au point 1)**
+
+| | |
+|---|---|
+| **Entité** | CommonLink |
+| **Nature du document** | Fiche descriptive d'un dispositif mis en place, destinée à la commission juridique |
+| **Rattachement** | Aucun — le mandat de prélèvement sert au règlement de la commission de CommonLink par l'association ; il ne relève d'aucune des six responsabilités du dispositif LCB-FT |
+| **Date de rédaction** | 6 décembre 2026 |
+| **État** | **Non encore déployé** — code livré sur la branche du sprint, non fusionnée à la date de rédaction. Livré : la signature, la conservation (sans suppression à l'échéance, point 9), le remplacement et la révocation du mandat, et ses deux verrous (publication, collecte). Compléments non encore déployés : le calcul mensuel des factures de CommonLink (8 décembre 2026), leur émission chez Qonto et leur envoi à l'association (9 décembre 2026), leur prélèvement, le rappel qui le précède et le suivi de son résultat (10 décembre 2026). **Non livrés : la nouvelle présentation d'un prélèvement rejeté, le report, les e-mails à l'association après un échec, le suivi d'un virement et l'affichage des factures** (point 10) |
+| **Rédacteur** | Équipe technique CommonLink |
+
+---
+
+## 1. Avertissement sur la portée de ce document
+
+Le mandat de prélèvement SEPA est l'autorisation que l'association donne à CommonLink de prélever
+sur son compte bancaire le montant de ses factures (la commission prévue aux conditions générales).
+Il ne doit pas être confondu avec le **mandat fiscal**, par lequel l'association autorise CommonLink
+à établir des reçus fiscaux en son nom (`E5-recu-fiscal-mentions.md`).
+
+Ce document ne porte sur aucun contrôle LCB-FT et aucune conclusion sur le dispositif LCB-FT ne peut
+en être tirée. Il décrit ce que la plateforme fait **à la date de rédaction**, vérifié dans le code ;
+ce qui a été décidé mais n'est pas réalisé est signalé comme tel (point 10).
+
+**Prélèvements (non encore déployés)** : chaque facture mensuelle dont l'e-mail annonce un prélèvement est
+prélevée une fois, à la date annoncée, sur le mandat signé ; un prélèvement rejeté ou remboursé n'est jamais
+présenté de nouveau automatiquement : il est signalé par une alerte et traité à la main (point 10).
+
+## 2. Les acteurs
+
+| Acteur | Rôle |
+|---|---|
+| L'association (débiteur) | Signe le mandat depuis l'onglet « Mandat de prélèvement » de ses paramètres. Une association dispose d'un seul compte utilisateur, qui fait la demande ; le nom et la fonction du signataire sont déclarés par la personne connectée, sans être rapprochés du compte ni justifiés. |
+| CommonLink (créancier) | Identifiant créancier SEPA (ICS) `FR77ZZZ8B4614`, obtenu par Qonto. Nom, adresse, ICS et immatriculation (RCS Antibes) figurent dans la configuration de la plateforme et sur le PDF du mandat. |
+| Qonto | Banque de CommonLink, qui présentera les prélèvements. Le mandat est créé chez Qonto et signé sur sa page sécurisée. Schéma **SEPA Core**, le seul que Qonto propose : l'association peut obtenir de sa banque le remboursement d'un prélèvement pendant 8 semaines sans motif, et contester un prélèvement non autorisé pendant 13 mois. |
+| Le curateur | Relie une seule fois l'organisation Qonto de CommonLink à la plateforme (« Connecter Qonto », espace curateur, rôle curateur seulement). Juste après l'autorisation, la plateforme lit chez Qonto l'organisation autorisée et refuse toute autre organisation que celle de CommonLink, dont l'identifiant Qonto est fixé dans sa configuration (obligatoire en préproduction et en production ; en local, sans identifiant configuré, ce contrôle n'est pas fait). En cas de refus, rien n'est enregistré : la connexion en place et l'abonnement aux notifications sont conservés, et l'identifiant de l'organisation reçue est montré au curateur. L'identifiant et le nom légal de l'organisation connectée sont affichés dans l'espace curateur. Sans cette connexion, aucune signature n'est possible. |
+
+## 3. La signature, sur la page de Qonto
+
+**Accès.** L'onglet « Mandat de prélèvement » se débloque une fois l'encaissement des dons en place
+(prestataire de paiement relié et apte à encaisser). Le serveur applique la même condition : une
+demande de signature envoyée sans passer par l'écran est refusée tant que l'encaissement n'est pas
+en place.
+
+**Déclaration du signataire.** Avant d'ouvrir la page de Qonto, le signataire saisit :
+
+- son nom et sa fonction (préremplis avec ceux de la dernière signature, modifiables) ;
+- le lieu de signature (prérempli avec la ville du siège, modifiable), que la page de Qonto ne
+  demande pas ;
+- la case « Je suis habilité(e)… », obligatoire.
+
+Les mêmes règles sont appliquées par l'écran et par le serveur : chaque champ est obligatoire, le nom
+compte 255 caractères au plus, la fonction et le lieu 100 caractères au plus, et une demande sans la
+case cochée est refusée.
+
+**Création chez Qonto.** La plateforme enregistre d'abord la trace de la demande (point 4), puis crée
+l'association comme client de CommonLink chez Qonto (une seule fois), puis le mandat. Qonto renvoie
+l'adresse de sa page de signature, qui s'ouvre dans un nouvel onglet. Qonto reçoit l'instruction de
+**ne pas** envoyer lui-même de courrier électronique de signature. L'IBAN du compte à prélever est
+saisi sur la page de Qonto ; la plateforme ne le demande pas.
+
+**Une demande à la fois.** Une association n'a jamais plus d'un mandat en cours de signature. Pendant
+la signature, l'écran ne propose que « Reprendre la signature », qui rouvre la page de Qonto du mandat
+en attente, après relecture chez Qonto, sans jamais créer de nouveau mandat ; si Qonto ne propose plus
+ce lien (lien expiré, mandat refusé ou annulé), le mandat en attente est clos et l'écran propose une
+nouvelle demande, préremplie. Une nouvelle demande envoyée au serveur sans passer par l'écran est
+traitée ainsi : refusée si la précédente est encore en cours de création chez Qonto (moins de
+5 minutes) ; si le mandat en attente est relu chez Qonto avec le même compte, le même nom, la même
+fonction et le même lieu, son lien est rendu à nouveau ; sinon, il est annulé chez Qonto et remplacé
+par un nouveau mandat, avec une nouvelle trace.
+
+**Texte signé.** Le texte du mandat (autorisation normalisée) est celui de la page de Qonto. La
+plateforme ne le reproduit pas et ne reçoit pas de Qonto la preuve de la signature elle-même (non
+exposée par son interface de programmation) ; elle conserve sa propre trace (point 4) et ce que Qonto
+lui renvoie (point 5).
+
+## 4. La trace de la demande de signature
+
+Chaque demande est enregistrée **avant** l'appel à Qonto, de sorte qu'elle existe même si Qonto ne
+répond pas :
+
+| Élément conservé | Précision |
+|---|---|
+| Le compte qui a fait la demande | Identifiant du compte, et son adresse électronique à cette date |
+| Le signataire déclaré | Nom, fonction, lieu de signature |
+| La case « Je suis habilité(e)… » | Toujours cochée (une demande sans elle est refusée et rien n'est enregistré) |
+| La date et l'heure de la demande | |
+| L'adresse IP du demandeur | Lue derrière le proxy de l'hébergeur ; à défaut, celle de la connexion |
+
+Ces éléments ne sont **jamais modifiés ni supprimés**. La trace survit au compte : elle ne dépend pas
+de son existence. Ce que Qonto renvoie ensuite (identifiant du mandat, référence unique de mandat
+dite RUM, date de signature, IBAN, chiffré en base : point 10) et le statut du mandat sont complétés sur la même ligne. Le nom et
+la fonction du dernier signataire sont aussi gardés sur le profil de l'association, pour préremplir
+la demande suivante.
+
+## 5. Les réponses de Qonto, conservées telles quelles
+
+Chaque réponse de Qonto relative à un mandat (création, relecture, annulation, notification reçue)
+est conservée **octet pour octet**, avec son code de réponse et sa date de réception, pour garder le
+lien avec la donnée d'origine (récupération, vérification). Elle est enregistrée dans sa propre
+transaction : la preuve subsiste même si le traitement qui suit échoue. Ces réponses ne sont jamais
+modifiées ni supprimées, et ne sont jamais écrites dans les journaux techniques. Elles contiennent
+l'IBAN de l'association et, tant que le mandat attend sa signature, le lien de signature de Qonto :
+elles sont donc chiffrées en base (AES-256-GCM, avec la clé qui chiffre déjà les IBAN des bénéficiaires et les données des bénéficiaires effectifs). En production, la plateforme refuse de démarrer sans cette clé ; en préproduction et en local, elle n'a pas de valeur par défaut : le chiffrement n'y est effectif que si elle est définie, sinon ces données sont enregistrées en clair (point 10). Le déchiffrement restitue la réponse octet pour octet.
+
+## 6. La confirmation de la signature : notifications vérifiées, puis relecture
+
+**Notifications de Qonto.** Qonto prévient la plateforme des événements d'un mandat. Chaque
+notification porte une signature cryptographique (HMAC-SHA256) calculée avec un secret que la
+plateforme a généré à la connexion de Qonto et conserve chiffré. Une notification dont la signature
+manque ou est fausse est refusée sans être lue ni conservée.
+
+**La notification ne décide rien.** Elle ne fait que déclencher une **relecture du mandat chez
+Qonto** ; seul le résultat de cette relecture change l'état du mandat chez nous. Les états
+n'avancent que dans un sens (un mandat signé ne peut que prendre fin), de sorte qu'une notification
+reçue deux fois ou une relecture tardive ne change rien.
+
+**Rattrapage.** Une tâche automatique (toutes les heures par défaut) relit chez Qonto les mandats en
+attente de signature, ferme les demandes restées plus de 5 minutes sans réponse de Qonto, et relance
+l'annulation des mandats remplacés encore actifs chez Qonto. Elle ne décide rien elle-même : tout
+passe par la relecture.
+
+**Relecture des mandats signés.** Qonto ne notifie que la signature d'un mandat. Une seconde tâche
+automatique relit donc chez Qonto, **une fois par jour par défaut** (délai réglable par la
+configuration), chaque mandat signé, pour voir celui que l'association a annulé directement chez Qonto
+ou auprès de sa banque (point 8.3). Elle tourne aussi quelques minutes après chaque redémarrage de la
+plateforme. Une erreur sur un mandat est journalisée sans interrompre la relecture des autres. Elle
+ne tourne pas tant que la connexion de CommonLink à Qonto n'est pas active, ni en mode démonstration.
+
+**Mode démonstration.** En local et en préproduction, un mode démonstration qui simule Qonto peut être
+activé (il est désactivé par défaut). Il est interdit en production : la plateforme refuse de démarrer s'il y est activé, et la configuration de
+production le fixe à « désactivé ». En mode démonstration, aucune des deux tâches automatiques ne tourne.
+
+## 7. Le PDF du mandat et la copie par courrier électronique
+
+**PDF.** À la signature constatée, la plateforme produit un PDF du mandat, dans la même transaction
+qui enregistre la signature, et le conserve ; il n'est jamais regénéré ni supprimé. Ce document est
+celui de CommonLink, **pas** le document signé chez Qonto. Il comporte :
+
+- le titre « Mandat de prélèvement SEPA », la RUM, le type de paiement (récurrent), le statut, la date
+  et le lieu de signature ;
+- le nom, l'adresse et l'ICS du créancier, et son immatriculation en pied de page ;
+- le nom et l'adresse de l'association, son IBAN **masqué** (4 premiers et 4 derniers caractères) et
+  son identifiant de client chez Qonto ;
+- le signataire, sa fonction, la mention « Habilitation à signer… : déclarée », l'adresse
+  électronique du compte et la date et l'heure de la demande ;
+- la mention « Le mandat a été signé sur la page de Qonto ; ce document n'en reproduit pas le texte ».
+
+L'adresse IP n'y figure pas. L'association télécharge ce PDF depuis l'onglet, pour le mandat en
+vigueur, et, tant que la collecte est suspendue après une révocation (point 8.3), pour le dernier
+mandat signé.
+
+**Copie par courrier électronique.** Une copie part une fois, après l'enregistrement de la signature,
+à l'adresse du compte qui a fait la demande et à l'adresse de contact de l'association si elle est
+différente : un texte reprenant les informations du mandat (RUM, compte masqué, date, signataire,
+créancier et ICS), avec le PDF en pièce jointe. Un échec d'envoi n'est **pas** renvoyé
+automatiquement : il déclenche une alerte technique, et le PDF reste téléchargeable.
+
+## 8. Les verrous et la vie du mandat
+
+### 8.1 Publication d'une campagne
+
+La publication d'une campagne en brouillon exige un mandat **signé et non caduc**, à chaque
+publication et pas seulement la première. À défaut, la publication est refusée et le refus est
+journalisé (motif `DIRECT_DEBIT_MANDATE_MISSING`, voir `E6-tracage-refus-metriques-rapport-annuel.md`
+et `E3-verrou-verification-avant-collecte.md`, point 4.2). La fenêtre de publication signale le
+mandat manquant avec un lien vers l'onglet.
+
+Deux chemins ne repassent pas par ce contrôle, comme par les autres conditions de publication : la
+remise en ligne d'une campagne mise en pause (possible par l'interface de programmation, sans écran),
+et une transition de statut faite depuis l'espace d'administration.
+
+### 8.2 Caducité
+
+Un mandat devient caduc après **36 mois sans prélèvement**, comptés depuis le dernier prélèvement
+présenté (même rejeté ou remboursé), à défaut depuis la date de signature. La caducité est calculée,
+jamais enregistrée : rien n'est envoyé à Qonto. Un mandat caduc **ne bloque jamais une collecte en
+cours** ; il bloque la publication suivante, et l'association signe alors un nouveau mandat.
+
+La date du dernier prélèvement présenté est enregistrée par le suivi des prélèvements (point 10, non
+encore déployé) dès que Qonto indique qu'il a été présenté à la banque (en cours d'encaissement,
+encaissé, rejeté, retourné ou remboursé) ; elle ne recule jamais. Un prélèvement refusé ou annulé avant
+sa présentation ne compte pas. Un mandat caduc à la date d'un prélèvement n'est pas utilisé : la
+facture n'est pas prélevée, avec une alerte (point 10).
+
+### 8.3 Révocation et suspension de la collecte
+
+L'association peut révoquer son mandat depuis l'onglet, après une fenêtre de confirmation qui
+indique que la collecte de ses campagnes sera suspendue jusqu'à la signature d'un nouveau mandat, et
+que les factures déjà émises restent dues et se règlent par virement. Ce règlement par virement n'est
+mis en œuvre que pour une facture envoyée **après** la révocation : son e-mail demande un virement
+(point 10). Une facture dont l'e-mail a déjà annoncé un prélèvement n'est pas prélevée sans mandat en
+vigueur : la plateforme le constate au moment de créer le prélèvement et une alerte demande un
+traitement à la main (point 10, non encore déployé) ; l'association ne reçoit toujours ni les
+coordonnées du virement ni un nouvel e-mail (non livré). Le mandat est
+annulé chez Qonto (une signature en cours l'est aussi). Qonto refuse l'annulation pendant le traitement d'un
+prélèvement : la révocation est alors refusée, avec un message.
+
+**Annulation en dehors de la plateforme.** Un mandat signé que l'association annule directement chez
+Qonto ou auprès de sa banque est vu par la relecture quotidienne des mandats signés (point 6) : relu
+« annulé », il est révoqué chez CommonLink avec la date de cette relecture, avec les mêmes effets
+qu'une révocation depuis l'onglet. Le délai de détection est d'au plus un intervalle de cette tâche
+(un jour par défaut) ; d'ici là, le mandat reste « signé » chez CommonLink. Un mandat signé relu
+« expiré » prend fin : la publication est refusée, la collecte n'est pas suspendue. Un mandat signé
+relu dans un état qu'il ne peut pas prendre (en attente de signature, refusé, ou un état que Qonto
+ne documente pas) reste « signé » et déclenche une alerte technique ; un mandat signé que Qonto ne
+connaît plus (réponse 404) reste aussi « signé », avec une alerte technique. Ces alertes se répètent à
+chaque relecture tant que la situation dure.
+
+Après une révocation, et tant qu'aucun nouveau mandat n'est signé :
+
+- **les dons sont refusés** avant tout paiement, et le formulaire de don des pages de collecte et du
+  formulaire intégrable est désactivé (grisé), avec le message générique d'indisponibilité (il ne
+  mentionne pas le mandat) ; la campagne reste en ligne ;
+- l'onglet indique la date de révocation et la suspension ;
+- la publication d'une campagne est refusée (point 8.1).
+
+La signature d'un nouveau mandat lève la suspension sans autre intervention.
+
+### 8.4 Changement de compte
+
+Un changement de compte se fait par la signature d'un **nouveau mandat**, avec une nouvelle RUM. Le
+mandat en vigueur le reste jusqu'à cette signature ; dans la même opération qui enregistre la
+nouvelle signature, l'ancien prend fin, puis il est annulé chez Qonto. Si Qonto refuse l'annulation
+(prélèvement en cours de traitement), la tâche de rattrapage la relance et une alerte technique est
+émise. Chez CommonLink, il n'y a jamais deux mandats signés en vigueur pour une association ; chez Qonto,
+l'ancien reste actif tant que son annulation n'a pas abouti. Un e-mail de facture déjà envoyé, qui
+annonce le prélèvement sur l'ancien compte, n'est ni corrigé ni renvoyé, et cette facture n'est
+prélevée sur aucun des deux comptes : le nouveau mandat, signé le jour de l'e-mail ou après, ne sert
+pas pour elle ; une alerte demande un traitement à la main (point 10, non encore déployé).
+
+## 9. Conservation
+
+**Durée décidée.** Le mandat (trace, réponses de Qonto, PDF) est conservé pendant toute la durée du
+contrat, puis 5 ans (décision du 2 décembre 2026). Cette durée couvre le délai de prescription de
+5 ans et les 13 mois de contestation d'un prélèvement.
+
+**Ce que fait le code.**
+
+- Aucune fonction de la plateforme ne supprime un mandat, sa trace, une réponse de Qonto ou un PDF :
+  ces données ne peuvent qu'être ajoutées et lues. La plateforme ne propose pas non plus de
+  suppression de compte.
+- La base de données refuse la suppression d'une association tant qu'un mandat lui est rattaché.
+- Les éléments de la trace et les réponses de Qonto ne sont jamais modifiés ; seuls le statut du
+  mandat et les informations renvoyées par Qonto sont complétés.
+
+**Ce qui n'est pas fait.** La fin de la durée de conservation n'est pas gérée : la fin du contrat
+n'est pas enregistrée comme telle, et aucune suppression n'intervient 5 ans après. Les données sont
+donc aujourd'hui conservées **sans limite de durée**. La suppression à l'échéance reste à réaliser.
+
+## 10. Ce qui reste ouvert
+
+| Point | État |
+|---|---|
+| Facturation et prélèvements | Calcul mensuel livré (8 décembre 2026 ; lignes de facture le 9 décembre 2026 ; non encore déployé) : le 1er de chaque mois, à partir d'1 h du matin (heure de Paris, délai réglable), la plateforme calcule pour chaque association une facture du mois précédent : une ligne pour les dons encaissés du mois (date d'encaissement enregistrée pour le don, heure de Paris) ; une ligne à part pour les dons encore non facturés du mois qui précède le mois facturé (encaissés après l'établissement de sa facture, ou mois resté sans facture) ; sur chaque ligne, 8 % HT arrondis au centime, puis TVA de 20 % arrondie au centime ; les totaux de la facture sont la somme de ses lignes, TVA comprise (méthode de Qonto pour une facture à plusieurs lignes). Aucune facture sans don encaissé à facturer ; une facture peut ne porter qu'une ligne de dons d'un mois antérieur, quand l'association n'a eu aucun don dans le mois facturé. Une seule facture par association et par mois, et un don encaissé compté sur une facture au plus : ces deux règles sont garanties par la base de données, y compris si la plateforme redémarre ou tourne en plusieurs exemplaires ; arrêtée le 1er, elle rattrape le calcul à son redémarrage. Chaque facture garde la liste des dons qu'elle compte, dont la somme est exactement sa base, et ses lignes avec leurs montants. Un don encaissé après l'établissement de la facture de son mois est compté sur une ligne à part de la facture suivante de l'association, qui renvoie à la facture de son mois quand elle existe (par le numéro que Qonto lui a donné : tant que cette facture n'en a pas, celle qui la cite attend) ; un don encaissé non facturé daté d'avant le mois qui précède le mois facturé (pour la facture de janvier : avant le 1er décembre) n'est jamais facturé automatiquement : il déclenche une alerte technique et une personne décide. Émission et envoi des factures livrés (9 décembre 2026, non encore déployés ; actifs en production, désactivés par réglage en local et en préproduction) : toutes les 15 minutes, juste après le calcul, la plateforme émet chez Qonto chaque facture calculée. Avant tout appel qui crée quelque chose chez Qonto, elle vérifie que les lignes font le total de la facture, que la facture citée par une ligne a déjà son numéro (et n'est pas bloquée), que l'association a une adresse de contact et que sa fiche client chez Qonto est complétée (nom, adresse, SIREN, à défaut RNA) ; sinon la facture attend, une alerte technique part une fois par motif, et un nouvel essai a lieu au passage suivant. La facture est créée chez Qonto, qui la numérote : une ligne par ligne de facture (titre « Commission CommonLink 8 % HT », mois et base dans la description, la facture citée par son numéro), nature « prestations de services », date d'émission = le jour de l'émission (le 1er en marche normale), échéance = le 15 du même mois si l'émission a lieu au plus tard le 5, sinon le 15 du mois suivant (au moins 10 jours entre la facture et l'échéance), règlement par virement sur le compte Qonto de CommonLink. La plateforme compare le total TTC et la TVA calculés par Qonto aux siens : s'ils diffèrent, la facture est bloquée, ni envoyée ni prélevée, et une alerte demande de l'annuler dans Qonto. Une facture n'est jamais créée deux fois sciemment : son état « en cours d'émission » est enregistré avant l'appel ; si la réponse de Qonto se perd, la facture est recherchée chez Qonto (même client, même mois facturé), au plus tôt 10 minutes après, avant tout nouvel essai ; plusieurs factures trouvées : bloquée, avec alerte. Reste un risque que l'interface de Qonto ne permet pas de voir : une création dont la réponse s'est perdue et que Qonto ne liste pas encore 10 minutes plus tard serait refaite. Le PDF de Qonto est conservé par la plateforme. Envoi : si le client est joignable par le réseau de la facture électronique (relu chez Qonto à chaque envoi), la facture est confiée à Qonto pour ce réseau, puis l'e-mail de CommonLink part sans PDF ; sinon, ou si Qonto refuse (alerte), l'e-mail de CommonLink part avec le PDF. Cet e-mail, adressé à l'adresse de contact de l'association, vaut notification préalable : numéro, mois, montant TTC et, si l'association a un mandat de prélèvement signé au moment de l'envoi, date du prélèvement, compte débité masqué, référence du mandat de prélèvement (RUM) et identifiant créancier SEPA (ICS) ; sans mandat signé, il demande un virement sur le compte de CommonLink (IBAN et BIC de CommonLink, numéro de facture en référence) au plus tard à une date. Cette date annoncée (prélèvement ou date limite du virement) est l'échéance de la facture quand l'e-mail part au moins 10 jours avant elle (jour de Paris). Or l'e-mail peut partir après la date d'émission : PDF pas encore produit par Qonto, Qonto injoignable, adresse de contact manquante, envoi en échec. S'il part moins de 10 jours avant l'échéance, ou après elle, la date annoncée est reportée au 15 suivant qui laisse au moins 10 jours (e-mail parti le 6 janvier pour une échéance au 15 janvier : 15 février ; parti le 20 janvier : 15 février) ; elle n'est donc jamais passée. La facture Qonto garde l'échéance imprimée ; l'e-mail le dit en une phrase et précise qu'aucune pénalité ne s'applique ; une alerte technique signale chaque report. Un e-mail en échec est renvoyé au passage suivant, avec une date calculée au jour du nouvel envoi (un doublon reste possible si la plateforme s'arrête entre l'envoi et son enregistrement). La date d'envoi, ce qui a été annoncé (prélèvement ou virement) et la date annoncée sont enregistrés ; le prélèvement a lieu à cette date. Une facture émise qui attend encore son PDF ou une réponse de Qonto plus de 24 heures après son émission déclenche une alerte technique, une seule fois tant que ce motif ne change pas ; les essais continuent à chaque passage. L'envoi par le réseau de la facture électronique n'existe pas dans l'environnement de test de Qonto : **il n'a jamais été éprouvé** ; la plateforme sait seulement que Qonto l'a accepté, pas que l'association l'a reçu, et un refus du réseau n'est pas suivi. Textes de l'e-mail en attente de validation par Julian. Prélèvements livrés (10 décembre 2026, non encore déployés ; actifs en production, désactivés par réglage en local et en préproduction) : toutes les 15 minutes, après l'émission, la plateforme crée chez Qonto le prélèvement de chaque facture envoyée dont l'e-mail annonçait un prélèvement : un par facture, au montant TTC de la facture, à la date annoncée, avec le numéro de facture en référence. Qonto exige de le créer au plus tard 3 jours ouvrés avant cette date (jours ouvrés du système de paiement européen TARGET2) : la création a lieu le 4e ou le 3e jour ouvré avant (pour le 15 janvier 2027 : les 11 et 12 janvier). Avant de le créer, la plateforme relit chez Qonto le mandat (signé, avec sa référence, non caduc à la date du prélèvement) et la facture ; une facture déjà payée chez Qonto passe « réglée » sans prélèvement. La facture n'est pas prélevée, et une alerte demande un traitement à la main, si la dernière date de création est passée, si aucun mandat signé n'est en vigueur, si le mandat en vigueur a été signé le jour de l'envoi de l'e-mail ou après (l'e-mail annonçait le prélèvement sur un autre mandat, point 8.4), si la facture est annulée chez Qonto ou si Qonto refuse la création ; si Qonto est injoignable, un nouvel essai a lieu au passage suivant, avec une alerte le dernier jour. Une facture n'est jamais prélevée deux fois sciemment : la base n'admet qu'un prélèvement par facture et par date, et la demande est enregistrée avant l'appel à Qonto ; si la réponse se perd, le prélèvement est recherché chez Qonto (même référence, même mandat, même date) au plus tôt 10 minutes après, avant tout nouvel essai ; s'il en trouve plusieurs, la plateforme garde le plus ancien et annule aussitôt les autres, avec une alerte. Si le montant enregistré par Qonto diffère du montant TTC de la facture, le prélèvement est annulé aussitôt, avec une alerte. Qonto n'informe pas l'association du prélèvement : CommonLink lui envoie un e-mail de rappel 5 jours avant la date (au plus tard la veille si un passage a été manqué), un par association et par date, à l'adresse de contact : date, compte débité masqué, RUM, ICS, chaque facture avec son montant, et le total ; sans adresse de contact, une alerte part et aucun rappel n'est envoyé ; l'e-mail de facture annonce ce rappel. Suivi : le résultat de chaque prélèvement est relu chez Qonto toutes les heures (aucune notification de Qonto n'est utilisée) ; encaissé, la facture passe « réglée » et elle est marquée payée chez Qonto ; rejeté, refusé ou annulé, elle passe « règlement en échec » ; un prélèvement encaissé reste relu une fois par jour pendant 70 jours (une contestation est possible pendant 8 semaines) : retourné ou remboursé, la facture passe aussi « règlement en échec ». Chaque échec déclenche une alerte qui cite le motif donné par la banque et signale une révocation probable du mandat quand ce motif l'indique (absence de mandat, compte clos, coordonnées erronées) ; après le remboursement d'une facture déjà marquée payée chez Qonto, l'alerte demande de la repasser à la main « non payée » chez Qonto. Les alertes des factures non prélevées et des échecs partent aussi à l'adresse des finances quand elle est configurée. La date du dernier prélèvement présenté est enregistrée sur le mandat (point 8.2). Aucun débit bancaire réel, aucun rejet ni remboursement réel n'a été observé : l'environnement de test de Qonto ne présente aucun prélèvement à une banque (point 11). Non livrés : aucune nouvelle présentation d'un prélèvement rejeté, aucun report, aucun e-mail à l'association après un échec (ni avis de rejet ni demande de virement), aucun suivi d'un virement (une facture réglée par virement reste « envoyée » dans la plateforme), aucune suspension pour impayé : une facture non prélevée, en échec ou remboursée est traitée à la main à partir de l'alerte ; aucun suivi des refus sur le réseau de la facture électronique ; un e-mail déjà envoyé n'est jamais corrigé : si l'association change de compte ensuite, l'annonce nomme l'ancien compte et la facture n'est pas prélevée (voir « Changement de compte » ci-dessous) ; si elle révoque son mandat de prélèvement après un e-mail qui annonçait un prélèvement, la facture n'est pas prélevée (alerte) et ne reçoit ni coordonnées de virement ni nouvel e-mail, alors que la fenêtre de révocation annonce un règlement par virement (point 8.3) ; une facture bloquée n'est ni réémise ni remplacée par la plateforme (l'association n'est pas facturée pour ce mois tant qu'une personne n'intervient pas, et une facture dont une ligne la cite attend sans limite) ; les factures ne sont affichées nulle part dans l'application : l'e-mail de facture ne contient aucun lien vers l'espace de l'association (10 décembre 2026), l'écran Facturation n'existant pas encore ; seul le rappel renvoie à l'accueil de l'espace. |
+| Conditions générales du 10 décembre 2026 | Les conditions applicables aux associations (articles 22, 23, 31 et 34) décrivent des étapes livrées : le prélèvement le 15 annoncé par l'e-mail de facture, au moins dix jours avant, et un rappel 5 jours avant ; la suspension immédiate de la collecte après une révocation et la caducité au bout de trente-six mois (points 8.2 et 8.3). Elles décrivent aussi des étapes **non livrées**, faites à la main dans Qonto jusqu'à la facturation partie 2 : la nouvelle présentation d'un prélèvement rejeté ou remboursé, annoncée dix jours avant ; l'absence de nouvelle présentation tant qu'une contestation du montant n'a pas reçu de réponse ; le report au 15 suivant après un second échec ; le prélèvement des factures dues sur un nouveau mandat, au plus tôt dix jours après sa signature ; la fin du mandat de prélèvement par CommonLink une fois les factures réglées, après la clôture de la dernière campagne ou à la fin du contrat (l'association ne peut pas clôturer elle-même une campagne : seule l'administration de la plateforme la fait passer à « terminée »). Trois écarts entre ces conditions et la plateforme restent ouverts : (1) l'article 22 dit que « la facture indique le montant et la date du prélèvement » ; la facture de Qonto est émise avec un règlement par virement sur le compte de CommonLink et ne porte pas la date du prélèvement, que seul l'e-mail de facture annonce ; (2) l'article 22 dit qu'« aucune facture n'est émise pour un mois sans don » ; une facture qui ne porte que des dons d'un mois antérieur encore non facturés est émise même quand le mois facturé n'a eu aucun don ; (3) l'article 22 dit que la commission « est prélevée le 15 de ce mois » ; quand l'e-mail de facture part moins de dix jours avant ce 15, ou après lui, le prélèvement est reporté au 15 suivant qui laisse dix jours ; (4) la politique de confidentialité indique que Qonto reçoit « le cas échéant » le numéro SIREN de l'association ; sans SIREN, Qonto reçoit son numéro RNA (point 6 de la note `docs/cgu-impacts-sprint-mandat-prelevement.md`). Ces quatre points sont soumis à Julian. |
+| Suspension pour impayé | Non livrée : la seule suspension de la collecte liée au mandat est celle qui suit une révocation. La suspension d'une association qui ne paie pas ses factures, par le curateur, relève de la facturation. |
+| Changement de compte entre l'annonce du prélèvement et le prélèvement | Traité par l'absence de prélèvement (10 décembre 2026, non encore déployé). L'e-mail de facture annonce le prélèvement sur le compte (masqué) du mandat signé au moment de l'envoi. Si l'association signe ensuite un nouveau mandat, l'annonce déjà envoyée n'est ni corrigée ni renvoyée, et la facture n'est prélevée sur aucun des deux comptes : l'ancien mandat a pris fin, le nouveau, signé le jour de l'e-mail ou après, ne sert pas pour elle ; une alerte demande un traitement à la main. Reste ouvert : une nouvelle annonce et le prélèvement sur le nouveau compte. |
+| Chiffrement en base | Fait (audit de fin de sprint du 6 décembre 2026) : l'IBAN du mandat et les réponses de Qonto, qui contiennent l'IBAN et le lien de signature, sont chiffrés en base (AES-256-GCM, avec la clé qui chiffre déjà les IBAN des bénéficiaires et les données des bénéficiaires effectifs). En production, la plateforme refuse de démarrer sans cette clé ; en préproduction et en local, elle n'a pas de valeur par défaut : le chiffrement n'y est effectif que si elle est définie, sinon ces données sont enregistrées en clair. Ils ne sont affichés que masqués et ne sont jamais écrits dans les journaux. Une base ne peut donc pas être recherchée par IBAN. Reste ouvert : les lignes écrites en clair avant ce changement ne sont pas reprises ; une fois la clé définie, elles ne peuvent plus être relues et doivent être supprimées manuellement (aucun mandat n'existe en production). |
+| Notifications de Qonto | La signature est vérifiée, mais sans fenêtre de temps : une notification authentique rejouée serait acceptée (elle ne déclenche qu'une relecture chez Qonto, sans effet propre). Une liste d'adresses IP d'origine figure dans la configuration sans être appliquée. |
+| Mandat signé annulé en dehors de la plateforme | Fait (audit de fin de sprint du 6 décembre 2026) : chaque mandat signé est relu chez Qonto une fois par jour par défaut (délai réglable) ; relu « annulé », il est révoqué : collecte suspendue, publication refusée (points 6 et 8.3). Reste ouvert : le délai de détection, d'au plus un intervalle de cette tâche, pendant lequel le mandat reste « signé » chez CommonLink ; un mandat signé relu dans un état qu'il ne peut pas prendre, ou inconnu de Qonto (404), reste « signé » avec une alerte technique, jusqu'à l'intervention d'une personne. Rien n'est relu en mode démonstration. Cette relecture n'a pas encore été exercée dans l'environnement de test de Qonto (point 11). |
+| Suppression à l'échéance de conservation | Non réalisée (point 9). |
+| Publication par une remise en ligne après pause ou par l'administration | Hors contrôle (point 8.1). |
+
+## 11. Éléments de preuve
+
+Les classes de test du mandat couvrent notamment : la trace et ses règles de saisie, le refus sans
+la case cochée, la demande unique en cours, la création chez Qonto (réponses capturées en sandbox),
+la reprise de la signature et l'expiration du lien, la vérification de la signature des
+notifications, la relecture et ses états, la tâche de rattrapage et la relecture quotidienne des
+mandats signés (un mandat annulé chez Qonto devient révoqué, collecte suspendue), le PDF (mentions, IBAN masqué),
+la copie par courrier électronique, la caducité, le remplacement, la révocation et la suspension de
+la collecte, le refus de publication et sa journalisation, le chiffrement en base de l'IBAN et des
+réponses de Qonto. Le parcours complet (notification,
+relecture, PDF, remplacement, révocation, reprise) est exécuté sur une vraie base PostgreSQL.
+
+Émission et envoi des factures (complément du 9 décembre 2026, non encore déployé) : recette dans l'environnement de
+test de Qonto le 9 décembre 2026, avec le vrai client de la plateforme : mise à jour de la fiche client, facture à deux
+lignes de base 1,00 € acceptée avec une TVA de 0,04 € et un TTC de 0,20 € (TVA arrondie sur chaque ligne, comme le
+calcule la plateforme), PDF imprimant les deux lignes, l'échéance et « Type de transaction : Services », facture
+retrouvée par la recherche qui suit une réponse perdue, puis annulée ; l'envoi par le réseau de la facture électronique
+y est refusé (403) : il n'existe pas dans cet environnement et n'a jamais été éprouvé. Le parcours en mode
+démonstration (facture citée émise d'abord, réponse de Qonto perdue puis facture retrouvée sans doublon, PDF conservé,
+e-mail) est exécuté sur une vraie base PostgreSQL. Exécution du 9 décembre 2026 : les douze classes de test touchées
+(178 tests) et la suite complète hors conteneurs (2 681 tests, dont 4 ignorés), sans échec.
+
+Prélèvements (complément du 10 décembre 2026, non encore déployé) : le parcours en mode démonstration
+(prélèvement créé une seule fois dans sa fenêtre, en cours d'encaissement puis encaissé, facture réglée et
+marquée payée chez Qonto, date du dernier prélèvement présenté du mandat enregistrée et jamais reculée ; réponse
+de Qonto perdue puis prélèvement retrouvé sans doublon ; rejet pour provision insuffisante, motif conservé, rien
+de présenté de nouveau) et les contraintes de la base (un prélèvement par facture et par date, un rappel par
+association et par date) sont exécutés sur une vraie base PostgreSQL. Exécution du 10 décembre 2026 : les
+22 classes de test sur vraie base PostgreSQL (139 tests) et la suite complète hors conteneurs (2 730 tests,
+dont 4 ignorés), sans échec. Recette dans l'environnement de test de Qonto le 10 décembre 2026, avec le vrai
+client de la plateforme et un mandat de prélèvement signé : prélèvement de 0,20 € créé (montant, référence, mandat
+et date relus tels qu'envoyés), retrouvé par la recherche qui suit une réponse perdue (et pas à une autre date), sa
+collection relue « en attente », une facture de test marquée payée puis relue « payée », le prélèvement annulé et
+sa collection relue « annulée ». Cet environnement ne présente aucun prélèvement à une banque : l'encaissement, le
+rejet et le remboursement n'y ont pas été observés.
+
+Exécution du 6 décembre 2026 : les cinq classes de test touchées en dernier (98 tests) et la suite
+complète hors conteneurs (2 473 tests), sans échec.
+
+Le parcours réel a été vérifié dans l'environnement de test de Qonto le 4 décembre 2026 : création du
+client et du mandat, signature sur la page de Qonto, relecture « signé » ; annulation par l'interface
+de programmation et depuis l'application Qonto, relue « annulé » par une relecture déclenchée à la
+demande lors de la recette. La relecture quotidienne des mandats signés (ajoutée le 7 décembre 2026)
+n'a été exécutée qu'avec le Qonto simulé du mode démonstration, sur une vraie base PostgreSQL.
+
+---
+
+*Document établi le 6 décembre 2026, à la fin du sous-sprint « mandat de prélèvement SEPA »
+(signature chez Qonto, trace, réponses conservées, notifications vérifiées, PDF et copie,
+verrous de publication et de collecte, caducité, remplacement, révocation).*

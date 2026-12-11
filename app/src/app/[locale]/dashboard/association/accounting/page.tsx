@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Topbar } from '@/components/dashboard';
 import { AccountingCard } from '@/components/accounting/AccountingCard';
+import { AccountingFaq } from '@/components/accounting/AccountingFaq';
 import { AccountingHero } from '@/components/accounting/AccountingHero';
 import { ExportHistoryModal } from '@/components/accounting/ExportHistoryModal';
 import { ExportModal } from '@/components/accounting/ExportModal';
@@ -21,6 +22,8 @@ import type { ExportPreset } from '@/lib/accountingExport';
  * - {@link ExportModal} (export window) and {@link ExportHistoryModal} (« Tous les exports ») are mounted here.
  * - {@link AccountingCard} reads the same summary; `refreshKey` reloads its Données tab after an export (the « Nouveau »
  *   chips change). The chart is not reloaded: an export never changes the operations.
+ * - {@link AccountingFaq} (« Vos questions ») closes the page: sending to BasiCompta or another software, donations not
+ *   arrived yet, the two dates of an operation.
  *
  * After any export: while the association never exported, its format becomes the default (mock-up l.1116,
  * `firstExport`); the summary reloads (new counters, last reference export); the Données tab reloads.
@@ -63,6 +66,7 @@ export default function AccountingPage() {
           onRetry={accountingExport.retryLoad}
         />
         <AccountingCard summary={summary} refreshKey={refreshKey} />
+        <AccountingFaq />
       </div>
       <ExportModal
         open={exportPreset !== null}

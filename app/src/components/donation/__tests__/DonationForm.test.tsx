@@ -4,7 +4,9 @@ import { DonationForm } from '../DonationForm';
 import { PaymentProviderId } from '@/types/paymentProvider';
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  // The key itself; the remaining-funds clause also shows the association name it is given.
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    key === 'remainingFunds' ? `${key} ${String(values?.associationName)}` : key,
 }));
 
 vi.mock('@/lib/api/public', () => ({
@@ -723,5 +725,37 @@ describe('DonationForm — HelloAsso association (flow §5bis)', () => {
     expect(screen.getByRole('button', { name: 'submit' })).toBeInTheDocument();
     expect(screen.queryByTestId('ha-cart-text')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'helloasso.howItWorks' })).not.toBeInTheDocument();
+  });
+});
+
+describe('DonationForm — remaining-funds clause (bilan subtask 0.2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.defineProperty(window, 'top', { value: window, writable: true });
+  });
+
+  it('shows the clause with the association name before the submit button', () => {
+    render(
+      <DonationForm widgetToken="clk_test" sourceSite={null} locale="fr"
+            tracking={TRACKING_FIXTURE} skin="default" />,
+    );
+
+    const clause = screen.getByTestId('remaining-funds-clause');
+    expect(clause).toHaveTextContent('remainingFunds Test Association');
+    const submit = screen.getByRole('button', { name: 'submit' });
+    expect(clause.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the clause above HelloAsso\'s block, so that the cart text stays right above its button', () => {
+    render(
+      <DonationForm widgetToken="clk_test" sourceSite={null} locale="fr"
+            tracking={TRACKING_FIXTURE} skin="landing" paymentProvider={PaymentProviderId.HELLOASSO} />,
+    );
+
+    const clause = screen.getByTestId('remaining-funds-clause');
+    expect(clause).toHaveTextContent('remainingFunds Test Association');
+    const cart = screen.getByTestId('ha-cart-text');
+    expect(clause.compareDocumentPosition(cart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cart.closest('.ha-checkout')).not.toContainElement(clause);
   });
 });

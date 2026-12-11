@@ -15,6 +15,8 @@ import { BankSetupStatus } from '@/lib/bankSetupStatus';
 import { PaymentProviderId } from '@/types/paymentProvider';
 import { getLegalAcceptanceState, isLegalVersionOutdated } from '@/lib/api/legal';
 import { getMandateState } from '@/lib/api/mandate';
+import { getDirectDebitMandateState } from '@/lib/api/directDebitMandate';
+import { DirectDebitMandateTabState } from '@/types/directDebitMandate';
 import { ROUTES } from '@/lib/routes';
 import type { ReceiptPrerequisite } from '@/types/mandate';
 import { LegalDocumentModal } from '@/components/legal/LegalDocumentModal';
@@ -145,6 +147,10 @@ export function PrePublishModal({
   // stay neutral instead of claiming something is missing.
   const [mandateSigned, setMandateSigned] = useState<boolean | null>(null);
   const [receiptMissing, setReceiptMissing] = useState<ReceiptPrerequisite[] | null>(null);
+  // SEPA direct debit mandate: publishing needs a signed mandate, not lapsed (`CampaignService.preparePublish`:
+  // DIRECT_DEBIT_MANDATE_MISSING, the server's `canPublish` = tab state ACTIVE — rule 8). Null while loading or when
+  // the read failed: the row then stays neutral. Read after the fiscal mandate, never in parallel with it.
+  const [directDebitState, setDirectDebitState] = useState<DirectDebitMandateTabState | null>(null);
   useEffect(() => {
     let cancelled = false;
     getMandateState()
@@ -152,6 +158,11 @@ export function PrePublishModal({
         if (cancelled) return;
         setMandateSigned(state.signed);
         setReceiptMissing(state.receiptPrerequisitesMissing);
+      })
+      .catch(() => undefined)
+      .then(() => (cancelled ? undefined : getDirectDebitMandateState()))
+      .then((state) => {
+        if (!cancelled && state) setDirectDebitState(state.state);
       })
       .catch(() => undefined);
     return () => {
@@ -205,7 +216,8 @@ export function PrePublishModal({
   const bankReady = bankResolved && bankStatus === BankSetupStatus.COMPLETED;
   const kybReady = verificationStatus === VerificationStatus.VERIFIED;
   const receiptsReady = mandateSigned === true && receiptMissing !== null && receiptMissing.length === 0;
-  const accountComplete = bankReady && kybReady && receiptsReady;
+  const directDebitReady = directDebitState === DirectDebitMandateTabState.ACTIVE;
+  const accountComplete = bankReady && kybReady && receiptsReady && directDebitReady;
 
   const handlePublish = async () => {
     setAttempted(true);
@@ -361,6 +373,19 @@ export function PrePublishModal({
                     <div className="pp-row-lbl">{t('account.receiptsMissing')}</div>
                     <Link className="pp-row-link" href={`/${locale}${ROUTES.ASSOCIATION_PROFILE}?tab=mandate`}>
                       {t('account.completeReceipts')}
+                    </Link>
+                  </div>
+                )}
+                {directDebitState !== null && !directDebitReady && (
+                  <div className="pp-row missing">
+                    <div className="pp-row-ic">!</div>
+                    <div className="pp-row-lbl">
+                      {t(directDebitState === DirectDebitMandateTabState.LAPSED
+                        ? 'account.directDebitLapsed'
+                        : 'account.directDebitMissing')}
+                    </div>
+                    <Link className="pp-row-link" href={`/${locale}${ROUTES.ASSOCIATION_PROFILE}?tab=debitMandate`}>
+                      {t('account.signDirectDebit')}
                     </Link>
                   </div>
                 )}

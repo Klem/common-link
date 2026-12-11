@@ -58,6 +58,7 @@ const entry = (patch: Partial<AccountingEntryDto>): AccountingEntryDto => ({
   id: 'e',
   publicRef: null,
   date: '2026-11-20',
+  paymentDate: '2026-11-27',
   confirmedAt: '2026-11-20T10:00:00Z',
   label: 'Don',
   who: 'Réel',
@@ -184,7 +185,8 @@ describe('ExportProfileEditor — models and file', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Complet' }));
     expect(nameInput()).toHaveValue('Mon trésorier');
     expect(fields()).toEqual([
-      'date', 'kind', 'amount', 'inAmt', 'outAmt', 'label', 'who', 'receipt', 'camp', 'cat', 'code', 'accountLabel', 'ref', 'id',
+      'date', 'paymentDate', 'kind', 'amount', 'inAmt', 'outAmt', 'label', 'who', 'receipt', 'camp', 'cat', 'code',
+      'accountLabel', 'ref', 'id',
     ]);
     expect(headers()).toContain('N° reçu fiscal');
     expect(headers()).toContain('Libellé du compte');
@@ -306,12 +308,13 @@ describe('ExportProfileEditor — customising the columns', () => {
     expect(screen.getByText('7 col.')).toBeInTheDocument();
 
     const addButton = screen.getByRole('button', { name: /Ajouter une colonne/ });
-    expect(within(addButton).getByText('7')).toHaveClass('sx-count');
+    expect(within(addButton).getByText('8')).toHaveClass('sx-count');
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter une information' }));
     const menu = screen.getByRole('menu');
     expect(menu).toHaveClass('sx-menu', 'on');
     expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual([
-      'Recette ou dépense', 'Montant (+/−)', 'Donateur ou bénéficiaire', 'N° reçu fiscal', 'Campagne', 'Réf. justificatif', 'N° d’opération',
+      'Date de paiement', 'Recette ou dépense', 'Montant (+/−)', 'Donateur ou bénéficiaire', 'N° reçu fiscal', 'Campagne',
+      'Réf. justificatif', 'N° d’opération',
     ]);
     expect(within(menu).getAllByRole('menuitem')[0]).toHaveFocus();
 

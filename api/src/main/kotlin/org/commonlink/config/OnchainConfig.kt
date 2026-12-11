@@ -2,6 +2,11 @@ package org.commonlink.config
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 
+/**
+ * `onchain.*` settings. Secrets ([recorderPk], [curatorPk], [donorAddressSecret], [associationAddressSecret]) come from
+ * environment variables; outside the `local` / `test` profiles, [OnchainSecretsGuard] refuses startup on a missing or
+ * publicly known value. [toString] masks every secret.
+ */
 @ConfigurationProperties(prefix = "onchain")
 data class OnchainConfig(
     val rpcUrl: String,

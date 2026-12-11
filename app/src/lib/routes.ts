@@ -28,6 +28,7 @@ export const ROUTES = {
     verifications: '/admin/verifications',
     verificationDetail: (id: string) => `/admin/verifications/${id}`,
     helloassoLinkAttempts: '/admin/helloasso-link-attempts',
+    qonto: '/admin/qonto',
   },
   compliance: {
     root: '/compliance',

@@ -6,13 +6,16 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * A confirmed donation as the accounting page reads it ([DonationRepository.findAccountingRows]): scalars only, so
- * neither the donation receipt's PDF nor any lazy relation is ever loaded.
+ * A confirmed donation arrived on the association's account, as the accounting page reads it
+ * ([DonationRepository.findAccountingRows]): scalars only, so neither the donation receipt's PDF nor any lazy relation
+ * is ever loaded.
  *
  * @property donorDisplayName The donor's display name, **not yet masked**: the service applies the anonymity rule of
  *   the campaign Donors tab before anything (search, sort, response) can see it.
  * @property donorAnonymous Whether the donor chose to stay anonymous.
  * @property receiptNumber Number of the donation's tax receipt (`AAAA-NNNN`), or null when none was issued.
+ * @property paidAt When the money was paid to the association's account: HelloAsso's payout date, else its first
+ *   observation, else the arrival instant (see [DonationRepository.findAccountingRows]).
  * @property exported Whether a baseline export of the association already contained the donation.
  */
 data class DonationOperationRow(
@@ -26,6 +29,7 @@ data class DonationOperationRow(
     val donorDisplayName: String?,
     val donorAnonymous: Boolean,
     val receiptNumber: String?,
+    val paidAt: Instant,
     val exported: Boolean,
 )
 

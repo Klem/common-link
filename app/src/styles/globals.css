@@ -3563,6 +3563,10 @@ textarea.cm-fi { resize: vertical; min-height: 80px; line-height: 1.6; }
 .hla-mono{font-family:monospace;font-size:13px}
 .hla-list-head{display:flex;align-items:center;gap:12px;margin:24px 0 12px}
 .hla-pager{display:flex;align-items:center;gap:12px;margin-top:20px}
+/* Curator "Qonto" page (QontoConnectionPanel): label / value pairs of the connection. No mockup (validated layout, S1). */
+.qonto-facts{display:grid;grid-template-columns:max-content 1fr;gap:10px 20px;margin:0 0 18px;font-size:14px;color:var(--ink-navy)}
+.qonto-facts dt{color:var(--slate-lavender);font-weight:600}
+.qonto-facts dd{margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 /* Accounting export — ported from minisite/maquette-export-comptable.html */
 .acx-hero{background:var(--white);border:1px solid var(--mist-lavender);border-radius:var(--radius-xl);box-shadow:var(--shadow-sm);padding:24px 28px;margin-bottom:24px}
 .acx-hero-row{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
@@ -3792,3 +3796,30 @@ tr:hover .acx-clip.add{opacity:.7}
 .tip.acx-tip:focus-visible::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--ink-navy);border:1px solid rgba(255,255,255,.1);color:#fff;font-size:11.5px;font-weight:400;font-family:var(--font-inter),sans-serif;padding:8px 12px;border-radius:var(--radius-sm);width:260px;max-width:280px;white-space:normal;z-index:200;box-shadow:var(--shadow-xl);line-height:1.5;text-transform:none;letter-spacing:0}
 .acx-hero h2 .tip.acx-tip{margin-left:6px;vertical-align:middle}
 .acx-sum-k .tip.acx-tip{margin-left:4px}
+/* Accounting page help (AccountingFaq): same spacing as the FAQ of the « Liaison du compte » tab (.hao-faq-card). */
+.acx-faq-card{margin-top:24px}
+
+/* ===== "Mandat de prélèvement" settings tab (maquette 7, SEPA mandate sprint S6.2) ===== */
+/* Ported as is from the mockup's <style>; .sdd-mod-* replace the revocation window's inline styles. */
+.sdd-form .fhint.error { color: var(--warm-coral); }
+.sdd-form .fi.invalid { border-color: var(--warm-coral); }
+.sdd-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 13px; line-height: 1.5; margin: 4px 0 18px; }
+.sdd-check input { margin-top: 3px; flex-shrink: 0; }
+.sdd-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sdd-actions .sdd-note { font-size: 12px; color: var(--slate-lavender); }
+.sdd-actions .push { margin-left: auto; }
+.sdd-req { position: relative; font-size: 13px; line-height: 1.5; color: var(--slate-lavender); margin: 8px 0 14px; }
+.acc-card .sdd-actions { position: relative; }
+.sdd-row { padding: 14px 22px; border-bottom: 1px solid var(--mist-lavender); display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.sdd-row:last-child { border-bottom: none; }
+.sdd-row-l { font-size: 13px; color: var(--slate-lavender); }
+.sdd-row-v { font-size: 13px; font-weight: 700; color: var(--ink-navy); text-align: right; }
+.sdd-row-v.mono { font-family: monospace; }
+.acc-card.ok { background: linear-gradient(135deg, var(--white) 0%, rgba(78,205,196,.06) 100%); border-color: rgba(78,205,196,.3); }
+.card.warn { border-color: rgba(255,179,71,.3); background: linear-gradient(135deg, var(--white) 0%, rgba(255,179,71,.05) 100%); }
+.btn-danger-ghost { color: var(--warm-coral); }
+.btn-coral-solid { background: var(--warm-coral); border-color: var(--warm-coral); color: #fff; }
+.sdd-mod-p { font-size: 14px; line-height: 1.6; margin-bottom: 12px; }
+.sdd-mod-p.last { margin-bottom: 20px; }
+.sdd-mod-actions { display: flex; gap: 10px; justify-content: flex-end; }
+@media (max-width: 768px) { .sdd-actions .push { margin-left: 0; } }
