@@ -247,9 +247,22 @@ class BillingDebitFollowerTest {
         verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
 
         every { gateway.markInvoiceAsPaid("token", "qi-1", any()) } throws QontoRequestRefusedException("POST", 422, "invalid")
+        every { gateway.getInvoice("token", "qi-1") } returns mockk { every { status } returns "unpaid" }
         assertFalse(follower().markPaid(paid, "token"))
         verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_WAITING, any(), any()) }
         verify(exactly = 0) { store.markQontoPaid(any(), any()) }
+    }
+
+    @Test
+    fun `marking paid refused but Qonto already shows the invoice paid (a transfer as well) - recorded, no alert`() {
+        val paid = invoice(BillingInvoiceStatus.PAID)
+        every { gateway.markInvoiceAsPaid("token", "qi-1", any()) } throws QontoRequestRefusedException("POST", 422, "invalid")
+        every { gateway.getInvoice("token", "qi-1") } returns mockk { every { status } returns "paid" }
+        every { store.markQontoPaid(INVOICE_ID, now) } returns true
+
+        assertTrue(follower().markPaid(paid, "token"))
+
+        verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
     }
 
     private companion object {

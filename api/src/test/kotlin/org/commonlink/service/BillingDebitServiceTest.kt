@@ -120,6 +120,35 @@ class BillingDebitServiceTest {
     }
 
     @Test
+    fun `pass order (F6) - reversed invoices marked unpaid at Qonto, then transfers looked for, before reminders and notices`() {
+        val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
+        val due = invoice()
+        every { qontoContext.open() } returns pass
+        every { invoiceRepository.findToUnmarkPaid() } returns listOf(reversed)
+        every { follower.unmarkPaid(reversed, "token") } returns true
+        every { invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)) } returns listOf(due)
+        every { transfers.check(due, pass) } returns BillingTransferOutcome.SETTLED
+        every { reminders.sendDue() } returns 0
+        every { invoiceRepository.findToDebit(any()) } returns emptyList()
+        every { debitRepository.findRequestedToResume(any()) } returns emptyList()
+        every { debitRepository.findToFollow(any(), any(), any()) } returns emptyList()
+        every { invoiceRepository.findToMarkPaid() } returns emptyList()
+
+        val report = service().runPending()!!
+
+        assertEquals(1, report.markedUnpaid)
+        assertEquals(1, report.transfers)
+        assertEquals(0, report.failed)
+        verify(ordering = io.mockk.Ordering.ORDERED) {
+            follower.unmarkPaid(reversed, "token")
+            transfers.check(due, pass)
+            reminders.sendDue()
+            notices.sendDue(pass)
+            invoiceRepository.findToDebit(any())
+        }
+    }
+
+    @Test
     fun `in the window - debit written before the call, draft sent with our ids, amount equal - SCHEDULED`() {
         val invoice = invoice()
         val mandate = mandate()

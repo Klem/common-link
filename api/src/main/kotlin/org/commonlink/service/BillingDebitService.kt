@@ -47,6 +47,7 @@ enum class BillingDebitOutcome {
 
 /** Summary of one debit pass. */
 data class BillingDebitPassReport(
+    val markedUnpaid: Int,
     val transfers: Int,
     val reminders: Int,
     val notices: Int,
@@ -61,8 +62,10 @@ data class BillingDebitPassReport(
  * [MonthlyInvoiceScheduler] after the issue pass. [runPending], no transaction:
  * 1. `app.billing.debit.enabled` false → nothing (C90);
  * 2. one token and settlement account per pass ([BillingQontoContext.open]);
- * 3. the invoices still due re-read at Qonto, at most once an hour, looking for a transfer that paid them
- *    ([BillingTransferWatcher.check], F6), before anything is announced or debited for them;
+ * 3. the invoices whose debit was reversed marked unpaid again at Qonto ([BillingDebitFollower.unmarkPaid], F6: our
+ *    own « paid » must not be read as a transfer), then the invoices still due re-read at Qonto, at most once an hour,
+ *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
+ *    debited for them;
  * 4. reminders 5 days before ([BillingDebitReminderService.sendDue]), then the notices queued after a failed debit
  *    ([BillingNoticeService.sendDue], F6: next presentation, postponement, transfer);
  * 5. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
@@ -189,12 +192,16 @@ class BillingDebitService(
         val pass = qontoContext.open() ?: return null
         val creations = mutableMapOf<BillingDebitOutcome, Int>()
         val changes = mutableMapOf<BillingDebitChange, Int>()
+        var markedUnpaid = 0
         var transfers = 0
         var reminders = 0
         var notices = 0
         var markedPaid = 0
         var failed = 0
         try {
+            invoiceRepository.findToUnmarkPaid().forEach { invoice ->
+                if (!runOne(invoice.id) { if (follower.unmarkPaid(invoice, pass.accessToken)) markedUnpaid++ }) failed++
+            }
             invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->
                 if (!runOne(invoice.id) { if (transferWatcher.check(invoice, pass) == BillingTransferOutcome.SETTLED) transfers++ }) failed++
             }
@@ -218,10 +225,10 @@ class BillingDebitService(
         } catch (ex: QontoUnauthorizedException) {
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
-        val report = BillingDebitPassReport(transfers, reminders, notices, creations, changes, markedPaid, failed)
+        val report = BillingDebitPassReport(markedUnpaid, transfers, reminders, notices, creations, changes, markedPaid, failed)
         log.info(
-            "Debit pass: {} paid by transfer, {} reminders, {} notices, creations {}, changes {}, {} marked paid, {} failed",
-            transfers, reminders, notices, creations, changes, markedPaid, failed,
+            "Debit pass: {} marked unpaid, {} paid by transfer, {} reminders, {} notices, creations {}, changes {}, {} marked paid, {} failed",
+            markedUnpaid, transfers, reminders, notices, creations, changes, markedPaid, failed,
         )
         return report
     }

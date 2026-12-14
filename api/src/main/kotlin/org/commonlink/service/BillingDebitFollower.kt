@@ -100,9 +100,11 @@ class BillingDebitFollower(
     }
 
     /**
-     * Marks `PAID` [invoice] paid at Qonto (C82) and records it.
+     * Marks `PAID` [invoice] paid at Qonto (C82) and records it. Qonto refusing: the invoice is re-read, already `paid`
+     * (a transfer arrived as well, F6 plan D, alerted then) → recorded; otherwise alerted (repeated at most once per
+     * cooldown). Qonto unreachable → retried at the next pass.
      *
-     * @return true when marked by this call.
+     * @return true when recorded by this call.
      */
     fun markPaid(invoice: BillingInvoice, accessToken: String): Boolean {
         val paidAt = invoice.paidAt ?: return false
@@ -112,13 +114,16 @@ class BillingDebitFollower(
             log.warn("Invoice {} not marked paid at Qonto yet: {}", invoice.id, ex.javaClass.simpleName)
             return false
         } catch (ex: QontoRequestRefusedException) {
-            log.warn("Qonto refused to mark invoice {} paid: {}", invoice.id, ex.message)
-            alert(
-                TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "marquage payé refusé",
-                "prélèvement réglé, mais Qonto refuse de marquer la facture payée (HTTP ${ex.status}${ex.errorCode?.let { ", $it" } ?: ""})",
-                "marquer la facture payée dans Qonto à la main ; nouvel essai à chaque passage",
-            )
-            return false
+            if (qontoStatusOf(invoice, accessToken) != "paid") {
+                log.warn("Qonto refused to mark invoice {} paid: {}", invoice.id, ex.message)
+                alert(
+                    TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "marquage payé refusé",
+                    "prélèvement réglé, mais Qonto refuse de marquer la facture payée (HTTP ${ex.status}${ex.errorCode?.let { ", $it" } ?: ""})",
+                    "marquer la facture payée dans Qonto à la main ; nouvel essai à chaque passage",
+                )
+                return false
+            }
+            log.info("Invoice {} already paid at Qonto", invoice.id)
         }
         return store.markQontoPaid(invoice.id, now())
     }
@@ -137,13 +142,7 @@ class BillingDebitFollower(
             log.warn("Invoice {} not marked unpaid at Qonto yet: {}", invoice.id, ex.javaClass.simpleName)
             return false
         } catch (ex: QontoRequestRefusedException) {
-            val status = try {
-                gateway.getInvoice(accessToken, invoice.qontoInvoiceId!!).status
-            } catch (read: QontoException) {
-                if (read is QontoUnauthorizedException) throw read
-                null
-            }
-            if (status != "unpaid") {
+            if (qontoStatusOf(invoice, accessToken) != "unpaid") {
                 log.warn("Qonto refused to mark invoice {} unpaid: {}", invoice.id, ex.message)
                 alert(
                     TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "marquage non payé refusé",
@@ -156,6 +155,15 @@ class BillingDebitFollower(
         log.info("Invoice {} marked unpaid at Qonto", invoice.id)
         return store.clearQontoPaid(invoice.id, now())
     }
+
+    /** Status of [invoice] at Qonto, re-read after a refusal; null when Qonto does not answer it. */
+    private fun qontoStatusOf(invoice: BillingInvoice, accessToken: String): String? =
+        try {
+            gateway.getInvoice(accessToken, invoice.qontoInvoiceId!!).status
+        } catch (read: QontoException) {
+            if (read is QontoUnauthorizedException) throw read
+            null
+        }
 
     /** What the application does next for an invoice whose debit failed (the alert's next step, J12). */
     private fun nextStep(applied: BillingDebitApplied, invoice: BillingInvoice): String = when (applied.invoiceStatus) {
