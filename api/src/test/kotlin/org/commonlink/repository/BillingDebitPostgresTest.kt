@@ -17,7 +17,12 @@ import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.service.BillingContestService
+import org.commonlink.service.BillingContestStore
 import org.commonlink.service.BillingDebitChange
+import org.commonlink.exception.BillingContestConflictException
+import org.commonlink.exception.BillingContestErrorCode
+import org.commonlink.exception.NotFoundException
 import org.commonlink.service.BillingDebitFollower
 import org.commonlink.service.BillingDebitOutcome
 import org.commonlink.service.BillingDebitService
@@ -87,6 +92,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var noticeRepository: BillingInvoiceNoticeRepository
     @Autowired private lateinit var store: BillingDebitStore
     @Autowired private lateinit var noticeStore: BillingNoticeStore
+    @Autowired private lateinit var contestStore: BillingContestStore
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -140,7 +146,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
-        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -531,6 +537,73 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(emptyList<UUID>(), invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)).map { it.id })
         assertEquals(listOf(invoice.id), invoiceRepository.findToCheckAtQonto(now.plusSeconds(1)).map { it.id })
         io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_TRANSFER_OVERLAP, any(), any()) }
+    }
+
+    private fun contestService() = BillingContestService(
+        invoiceRepository, debitRepository, associationProfileRepository, contestStore, store, gateway, alerts,
+    ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    @Test
+    fun `contested - listed, scheduled debit canceled by the pass step, neither debited nor reminded, lifted too late - by hand`() {
+        val (invoice, _) = sentInvoice()
+        val curatorId = associationProfileRepository.findById(invoice.associationId).get().user.id!!
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+
+        val contested = contestStore.contest(invoice.associationId, invoice.id, curatorId, now)
+        assertFalse(contested.debitAlreadySent)
+        val ex = assertThrows<BillingContestConflictException> { contestStore.contest(invoice.associationId, invoice.id, curatorId, now) }
+        assertEquals(BillingContestErrorCode.BILLING_INVOICE_ALREADY_CONTESTED, ex.code)
+        assertThrows<NotFoundException> { contestStore.contest(UUID.randomUUID(), invoice.id, curatorId, now) }
+        val row = invoiceRepository.findById(invoice.id).get()
+        assertEquals(now, row.contestedAt)
+        assertEquals(curatorId, row.contestedBy)
+        val listed = contestService().list(invoice.associationId).single()
+        assertEquals(now, listed.contestedAt)
+        assertEquals(BillingDebitStatus.SCHEDULED, listed.lastDebitStatus)
+        assertEquals(listOf(invoice.id), invoiceRepository.findContestedDebiting().map { it.id })
+
+        assertTrue(contestService().cancelContested(invoiceRepository.findById(invoice.id).get(), pass))
+
+        assertEquals(BillingDebitStatus.CANCELED, debitRepository.findById(debit.id).get().status)
+        assertEquals("canceled", fake.getDirectDebitSubscription("at", debit.qontoSubscriptionId!!).status)
+        assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(invoice.id).get().status)
+        assertEquals(emptyList<UUID>(), invoiceRepository.findContestedDebiting().map { it.id })
+        assertEquals(emptyList<UUID>(), invoiceRepository.findToDebit(collectionDate.plusDays(30)).map { it.id })
+        assertEquals(emptyList<UUID>(), invoiceRepository.findToRemind(collectionDate.minusDays(10), collectionDate.plusDays(10)).map { it.id })
+
+        // Monday 11/01/2027: the reminder day of Friday 15/01 (Sunday 10/01) has passed.
+        val lifted = contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 11), now)
+
+        assertTrue(lifted.tooLate)
+        val failed = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, failed.status)
+        assertEquals(BillingInvoiceSettlementProblem.CONTEST_LIFTED_TOO_LATE, failed.settlementProblem)
+        assertNull(failed.contestedAt)
+        assertNull(failed.contestedBy)
+        val again = assertThrows<BillingContestConflictException> { contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 11), now) }
+        assertEquals(BillingContestErrorCode.BILLING_INVOICE_NOT_CONTESTED, again.code)
+    }
+
+    @Test
+    fun `contested before the reminder day, lifted in time - SENT again, debited in its window - a paid invoice is not contestable`() {
+        val (invoice, _) = sentInvoice()
+        val curatorId = associationProfileRepository.findById(invoice.associationId).get().user.id!!
+        // Thursday 07/01/2027: before the reminder day of the 15th.
+        val before = Instant.parse("2027-01-07T09:00:00Z")
+        contestStore.contest(invoice.associationId, invoice.id, curatorId, before)
+        assertEquals(BillingDebitOutcome.SKIPPED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+
+        val lifted = contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 8), before)
+
+        assertFalse(lifted.tooLate)
+        assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(invoice.id).get().status)
+        assertEquals(listOf(invoice.id), invoiceRepository.findToDebit(collectionDate.plusDays(30)).map { it.id })
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+
+        jdbc.update("UPDATE billing_invoices SET status = 'PAID', paid_at = now(), qonto_marked_paid_at = now() WHERE id = ?", invoice.id)
+        val ex = assertThrows<BillingContestConflictException> { contestStore.contest(invoice.associationId, invoice.id, curatorId, now) }
+        assertEquals(BillingContestErrorCode.BILLING_INVOICE_NOT_CONTESTABLE, ex.code)
     }
 
     @Test

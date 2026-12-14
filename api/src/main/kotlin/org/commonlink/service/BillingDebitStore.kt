@@ -259,7 +259,7 @@ class BillingDebitStore(
     /**
      * `SCHEDULED` debit [debitId], just canceled at Qonto because a curator contests its invoice (F6 plan F): the debit →
      * `CANCELED`, its invoice `DEBITING` → `SENT` (same presentation and date; nothing more until the contestation is
-     * lifted, [BillingContestService.resume]).
+     * lifted, [BillingContestService.lift]).
      *
      * @return false when the debit is no longer `SCHEDULED` or its invoice no longer `DEBITING`.
      */

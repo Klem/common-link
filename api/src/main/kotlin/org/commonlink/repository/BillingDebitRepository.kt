@@ -26,6 +26,12 @@ interface BillingDebitRepository : JpaRepository<BillingDebit, UUID> {
     fun findByInvoiceIdOrderByCreatedAtAsc(invoiceId: UUID): List<BillingDebit>
 
     /**
+     * The debits of invoices [invoiceIds], oldest first (the curator's invoice list, F6 plan F: one query for the last
+     * debit of each). Backed by the index on `invoice_id` of the unique `(invoice_id, collection_date)`.
+     */
+    fun findByInvoiceIdInOrderByCreatedAtAsc(invoiceIds: Collection<UUID>): List<BillingDebit>
+
+    /**
      * `REQUESTED` debits whose lease ended before [cutoff] (`now − lease`), or that have none: an uncertain creation to
      * search for at Qonto (C78). Backed by `idx_billing_debits_status_date`.
      */

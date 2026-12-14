@@ -50,6 +50,7 @@ class BillingDebitServiceTest {
     private val reminders = mockk<BillingDebitReminderService>()
     private val notices = mockk<BillingNoticeService>(relaxed = true)
     private val transfers = mockk<BillingTransferWatcher>(relaxed = true)
+    private val contests = mockk<BillingContestService>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
@@ -64,7 +65,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, transfers, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, contests, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */
@@ -120,7 +121,7 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `pass order (F6) - reversed invoices marked unpaid at Qonto, then transfers looked for, before reminders and notices`() {
+    fun `pass order (F6) - reversed invoices marked unpaid, transfers looked for, contested debits canceled, then reminders and notices`() {
         val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
         val due = invoice()
         every { qontoContext.open() } returns pass
@@ -128,6 +129,9 @@ class BillingDebitServiceTest {
         every { follower.unmarkPaid(reversed, "token") } returns true
         every { invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)) } returns listOf(due)
         every { transfers.check(due, pass) } returns BillingTransferOutcome.SETTLED
+        val contested = invoice().also { it.status = BillingInvoiceStatus.DEBITING; it.contestedAt = now }
+        every { invoiceRepository.findContestedDebiting() } returns listOf(contested)
+        every { contests.cancelContested(contested, pass) } returns true
         every { reminders.sendDue() } returns 0
         every { invoiceRepository.findToDebit(any()) } returns emptyList()
         every { debitRepository.findRequestedToResume(any()) } returns emptyList()
@@ -138,10 +142,12 @@ class BillingDebitServiceTest {
 
         assertEquals(1, report.markedUnpaid)
         assertEquals(1, report.transfers)
+        assertEquals(1, report.contestCancels)
         assertEquals(0, report.failed)
         verify(ordering = io.mockk.Ordering.ORDERED) {
             follower.unmarkPaid(reversed, "token")
             transfers.check(due, pass)
+            contests.cancelContested(contested, pass)
             reminders.sendDue()
             notices.sendDue(pass)
             invoiceRepository.findToDebit(any())
