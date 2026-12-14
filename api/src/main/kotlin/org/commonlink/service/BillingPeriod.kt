@@ -81,6 +81,36 @@ object BillingPeriod {
     fun reminderDayOf(collectionDate: LocalDate): LocalDate = collectionDate.minusDays(REMINDER_DAYS.toLong())
 
     /**
+     * Date of a new presentation announced on [noticeDay] (billing sprint F6, C4): the first TARGET2 business day at
+     * least [MIN_NOTICE_DAYS] days after the notice. Its creation window and its reminder day are then always after
+     * [noticeDay].
+     */
+    fun representationDateOf(noticeDay: LocalDate): LocalDate {
+        var date = noticeDay.plusDays(MIN_NOTICE_DAYS.toLong())
+        while (!BusinessDayCalendar.isBusinessDay(date)) date = date.plusDays(1)
+        return date
+    }
+
+    /**
+     * Date of a postponement announced on [noticeDay] (billing sprint F6, decision 7, C4): the first [DUE_DAY] at least
+     * [MIN_NOTICE_DAYS] days after the notice, as is (the 15th of the monthly invoices is not moved either).
+     */
+    fun postponementDateOf(noticeDay: LocalDate): LocalDate {
+        val earliest = noticeDay.plusDays(MIN_NOTICE_DAYS.toLong())
+        val sameMonth = earliest.withDayOfMonth(DUE_DAY)
+        return if (sameMonth.isBefore(earliest)) sameMonth.plusMonths(1) else sameMonth
+    }
+
+    /**
+     * Last day for a transfer to settle an invoice debited on [collectionDate] before its debit is created at Qonto
+     * (billing sprint F6, C7, e-mail 5 `{date_limite_virement}`): the business day before [debitCreationDayOf]. Until
+     * then, the creation re-reads the Qonto invoice and creates nothing when it is paid; later, Qonto may already have
+     * sent the debit to the bank (not documented).
+     */
+    fun transferDeadlineOf(collectionDate: LocalDate): LocalDate =
+        BusinessDayCalendar.minusBusinessDays(debitCreationDayOf(collectionDate), 1)
+
+    /**
      * The month the pass of the 1st bills at [now]: the month before the Paris month of `now − grace`. The grace
      * delays the pass of month M to 1 a.m. on the 1st by default, so that a payment of 23:59 re-read by the HelloAsso
      * reconciler within the hour is still billed in M. Before that hour, it gives M − 1, already billed.

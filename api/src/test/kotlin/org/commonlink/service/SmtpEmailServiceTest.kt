@@ -12,6 +12,7 @@ import jakarta.mail.Multipart
 import jakarta.mail.Part
 import jakarta.mail.Session
 import jakarta.mail.internet.MimeMessage
+import org.commonlink.entity.BillingInvoiceNoticeKind
 import org.commonlink.entity.BillingInvoiceSendChannel
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.junit.jupiter.api.AfterEach
@@ -145,6 +146,8 @@ class SmtpEmailServiceTest {
             "sendDirectDebitMandateCopy" to { smtp.sendDirectDebitMandateCopy(mandateCopy(listOf(to))) },
             "sendMonthlyInvoice" to { smtp.sendMonthlyInvoice(invoiceEmail(BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER)) },
             "sendDirectDebitReminder" to { smtp.sendDirectDebitReminder(reminder("96.00")) },
+            "sendDebitNotice" to { smtp.sendDebitNotice(notice(BillingInvoiceNoticeKind.REFUSED)) },
+            "sendTransferDue" to { smtp.sendTransferDue(transferDue(afterRefund = false)) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -153,7 +156,7 @@ class SmtpEmailServiceTest {
         )
 
         // The billing e-mails close on « L'équipe CommonLink » alone (Julian's rules of 10/12/2026: never « Merci de… »).
-        val billing = setOf("sendMonthlyInvoice", "sendDirectDebitReminder")
+        val billing = setOf("sendMonthlyInvoice", "sendDirectDebitReminder", "sendDebitNotice", "sendTransferDue")
         sends.forEach { (name, send) ->
             send()
             val html = htmlOf(sent.last().apply { saveChanges() })
@@ -503,5 +506,162 @@ class SmtpEmailServiceTest {
 
         assertTrue(debit.contains("Nous vous enverrons un rappel 5 jours avant."), debit)
         assertFalse(transfer.contains("rappel"), transfer)
+    }
+
+    /** Sends [send] on a real [MimeMessage] and returns it, saved. */
+    private fun sentWith(send: (SmtpEmailService) -> Unit): MimeMessage {
+        every { env.activeProfiles } returns arrayOf("prod")
+        val sent = mutableListOf<MimeMessage>()
+        val realSender: JavaMailSender = mockk()
+        every { realSender.createMimeMessage() } answers { MimeMessage(Session.getInstance(Properties())).also { sent += it } }
+        every { realSender.send(any<MimeMessage>()) } returns Unit
+        send(SmtpEmailService(realSender, from, env))
+        return sent.single().apply { saveChanges() }
+    }
+
+    private fun notice(
+        kind: BillingInvoiceNoticeKind,
+        anotherAccount: Boolean = false,
+        alongside: YearMonth? = null,
+    ) = DebitNoticeEmail(
+        recipient = "contact@asso.example",
+        kind = kind,
+        invoiceNumber = "F-2027-001",
+        billedMonth = YearMonth.of(2026, 12),
+        totalAmount = BigDecimal("96.00"),
+        collectionDate = if (kind == BillingInvoiceNoticeKind.POSTPONED) LocalDate.of(2027, 2, 15) else LocalDate.of(2027, 1, 26),
+        maskedIban = associationMaskedIban,
+        uniqueMandateReference = "01M908RXWQY8Z6F7X5V9H5W0SC",
+        asksForAnotherAccount = anotherAccount,
+        alongsideMonth = alongside,
+        transferDeadline = if (kind == BillingInvoiceNoticeKind.POSTPONED) LocalDate.of(2027, 2, 8) else null,
+        invoicesPageUrl = if (kind == BillingInvoiceNoticeKind.POSTPONED) "https://app.example.org/fr/dashboard/association" else null,
+    )
+
+    private fun transferDue(afterRefund: Boolean) = TransferDueEmail(
+        recipient = "contact@asso.example",
+        afterRefund = afterRefund,
+        invoiceNumber = "F-2027-001",
+        billedMonth = YearMonth.of(2026, 12),
+        totalAmount = BigDecimal("96.00"),
+        failedCollectionDate = LocalDate.of(2027, 2, 15),
+        creditorIban = ourIban,
+        creditorBic = "QNTOFRP1XXX",
+    )
+
+    private val contest = "<p>Si vous contestez le montant de cette facture, écrivez-nous à finances@common-link.org : " +
+        "nous ne la présenterons pas avant de vous avoir répondu.</p>"
+
+    @Test
+    fun `debit refused - Julian's e-mail 3 word for word, new date in bold, never our IBAN`() {
+        val message = sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.REFUSED)) }
+        val html = htmlOf(message)
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Prélèvement refusé : nouvelle présentation le mardi 26 janvier 2027", message.subject)
+        listOf(
+            "<p>Bonjour,</p>",
+            "<p>Votre banque a refusé le prélèvement de 96,00\u00A0€ pour la facture CommonLink n° F-2027-001 (décembre 2026).</p>",
+            "<p>Nous le présenterons à nouveau <strong>le mardi 26 janvier 2027</strong>, pour le même montant, sur le compte " +
+                "$associationMaskedIban (mandat de prélèvement RUM 01M908RXWQY8Z6F7X5V9H5W0SC). Pensez à approvisionner le compte d'ici là.</p>",
+            contest,
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        listOf(ourIban, "indiquez-en un autre", "href=\"https://app").forEach { assertFalse(html.contains(it), "unexpected: $it\n$html") }
+        assertEquals(1, html.split(SmtpEmailService.BILLING_SIGNATURE_HTML).size - 1)
+        assertVocabulary(message.subject, "e-mail 3 subject")
+        assertVocabulary(html, "e-mail 3 body")
+    }
+
+    @Test
+    fun `debit refused on an account that can no longer be debited - e-mail 3 asks for another account`() {
+        val html = htmlOf(sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.REFUSED, anotherAccount = true)) })
+
+        assertTrue(
+            html.contains(
+                "<p>Votre banque indique que ce compte ne peut plus être prélevé : indiquez-en un autre dans Paramètres, " +
+                    "onglet « Mandat de prélèvement », avant cette date.</p>",
+            ),
+            html,
+        )
+        assertVocabulary(html, "e-mail 3 body with the addition")
+    }
+
+    @Test
+    fun `debit refunded - Julian's e-mail 4 word for word`() {
+        val message = sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.REFUNDED)) }
+        val html = htmlOf(message)
+
+        assertEquals("Prélèvement remboursé : nouvelle présentation le mardi 26 janvier 2027", message.subject)
+        listOf(
+            "<p>Votre banque vous a remboursé le prélèvement de 96,00\u00A0€ de la facture CommonLink n° F-2027-001 (décembre 2026). Cette facture reste due.</p>",
+            "<p>Nous présenterons à nouveau le prélèvement <strong>le mardi 26 janvier 2027</strong>, sur le compte " +
+                "$associationMaskedIban (mandat de prélèvement RUM 01M908RXWQY8Z6F7X5V9H5W0SC).</p>",
+            contest,
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        assertFalse(html.contains(ourIban), html)
+        assertVocabulary(message.subject, "e-mail 4 subject")
+        assertVocabulary(html, "e-mail 4 body")
+    }
+
+    @Test
+    fun `postponed - Julian's e-mail 5 word for word, with the other invoice of the day, deadline and Billing link`() {
+        val message = sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.POSTPONED, alongside = YearMonth.of(2027, 1))) }
+        val html = htmlOf(message)
+
+        assertEquals("Facture n° F-2027-001 : prélèvement reporté au lundi 15 février 2027", message.subject)
+        listOf(
+            "<p>Votre banque a de nouveau refusé le prélèvement de 96,00\u00A0€ pour la facture CommonLink n° F-2027-001 (décembre 2026).</p>",
+            "<p>Nous le reportons au prélèvement <strong>du lundi 15 février 2027</strong>, sur le compte $associationMaskedIban, " +
+                "avec votre facture de janvier 2027. Vous recevrez un rappel 5 jours avant.</p>",
+            "<p>Vous pouvez aussi la régler plus tôt par virement, au plus tard le lundi 8 février 2027 : les coordonnées et la " +
+                "référence sont dans le détail de la facture, rubrique Facturation : " +
+                "<a href=\"https://app.example.org/fr/dashboard/association\">https://app.example.org/fr/dashboard/association</a></p>",
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        listOf(ourIban, "finances@").forEach { assertFalse(html.contains(it), "unexpected: $it\n$html") }
+        assertVocabulary(message.subject, "e-mail 5 subject")
+        assertVocabulary(html, "e-mail 5 body")
+
+        val alone = htmlOf(sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.POSTPONED)) })
+        assertTrue(alone.contains("sur le compte $associationMaskedIban. Vous recevrez un rappel 5 jours avant.</p>"), alone)
+    }
+
+    @Test
+    fun `transfer due after the postponement failed - Julian's e-mail 6 A word for word, our IBAN, reference in bold`() {
+        val message = sentWith { it.sendTransferDue(transferDue(afterRefund = false)) }
+        val html = htmlOf(message)
+
+        assertEquals("Facture n° F-2027-001 à régler par virement", message.subject)
+        listOf(
+            "<p>Votre banque a refusé le prélèvement du lundi 15 février 2027 pour la facture CommonLink n° F-2027-001 " +
+                "(décembre 2026), d'un montant de 96,00\u00A0€. Nous ne la présenterons plus en prélèvement.</p>",
+            "<p>Cette facture se règle par virement :</p>",
+            "<li>Bénéficiaire : CommonLink</li>",
+            "<li>IBAN : $ourIban</li>",
+            "<li>BIC : QNTOFRP1XXX</li>",
+            "<li>Montant : 96,00\u00A0€</li>",
+            "<li>Référence à indiquer : <strong>F-2027-001</strong></li>",
+            "<p>Avec cette référence, la facture passera à « Réglée » dans votre espace dès l'arrivée du virement. " +
+                "Pour toute question : finances@common-link.org.</p>",
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        assertVocabulary(message.subject, "e-mail 6 subject")
+        assertVocabulary(html, "e-mail 6 A body")
+    }
+
+    @Test
+    fun `transfer due after a refund once the mandate ended - Julian's e-mail 6 B, toString prints no address nor IBAN`() {
+        val email = transferDue(afterRefund = true)
+        val html = htmlOf(sentWith { it.sendTransferDue(email) })
+
+        assertTrue(
+            html.contains(
+                "<p>Votre banque vous a remboursé le prélèvement de 96,00\u00A0€ de la facture CommonLink n° F-2027-001 " +
+                    "(décembre 2026). Cette facture reste due, et votre mandat de prélèvement a pris fin.</p>",
+            ),
+            html,
+        )
+        assertTrue(html.contains("<li>IBAN : $ourIban</li>"), html)
+        assertVocabulary(html, "e-mail 6 B body")
+        assertFalse(email.toString().contains("contact@") || email.toString().contains(ourIban))
+        assertFalse(notice(BillingInvoiceNoticeKind.REFUSED).toString().contains(associationMaskedIban))
     }
 }

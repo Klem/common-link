@@ -22,6 +22,9 @@ import org.commonlink.service.BillingDebitFollower
 import org.commonlink.service.BillingDebitOutcome
 import org.commonlink.service.BillingDebitService
 import org.commonlink.service.BillingDebitStore
+import org.commonlink.service.BillingNoticeService
+import org.commonlink.service.BillingNoticeStore
+import org.commonlink.service.BillingPeriod
 import org.commonlink.service.BillingQontoContext
 import org.commonlink.service.DirectDebitMandateService
 import org.commonlink.service.DirectDebitMandateTransition
@@ -33,10 +36,13 @@ import org.commonlink.service.QontoGateway
 import org.commonlink.service.QontoInvoice
 import org.commonlink.service.TechnicalAlertKind
 import org.commonlink.service.TechnicalAlertService
+import org.commonlink.service.accounting.AccountingOperationService
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
@@ -58,8 +64,10 @@ import java.util.UUID
  * - A `SENT` invoice is debited once in its window: `DEBITING`, one subscription at Qonto, then `on_hold` → `COLLECTED`
  *   with the mandate's last debit presented, then `completed` → `PAID` and marked paid at Qonto.
  * - A creation whose answer is lost stays `REQUESTED`; after the lease, the search adopts it: **one** subscription.
- * - A rejection (`insufficient_funds`) → `SETTLEMENT_FAILED` (`DEBIT_FAILED`), group and code kept, nothing presented
- *   again; the mandate's last debit presented is set (decision 23: even rejected).
+ * - A failure is classified on Julian's table of 10/12/2026 (F6): `NOTICE_DUE` with its notice for the next
+ *   presentation, `TRANSFER_DUE`, or `SETTLEMENT_FAILED` by hand; group and code kept; the mandate's last debit
+ *   presented is set (decision 23: even rejected). A notice sent ([BillingNoticeStore]) makes the invoice `SENT` again
+ *   on its date, and the next debit is created in that date's window.
  * - The V119 CHECKs and UNIQUEs refuse what they must; the reminders' key and claims hold; the last debit presented is
  *   never moved back.
  *
@@ -76,6 +84,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var mandateRepository: DirectDebitMandateRepository
     @Autowired private lateinit var noticeRepository: BillingInvoiceNoticeRepository
     @Autowired private lateinit var store: BillingDebitStore
+    @Autowired private lateinit var noticeStore: BillingNoticeStore
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -125,7 +134,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
-        mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -405,6 +414,69 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingInvoiceStatus.PAID, invoiceRepository.findById(invoice.id).get().status)
         assertNotNull(notices(invoice).single().canceledAt)
         assertEquals(emptyList<UUID>(), noticeRepository.findToSend(now.plusSeconds(3600)).map { it.id })
+    }
+
+    @Test
+    fun `notice sent - SENT again on its date, created in its window under the same mandate, a second claim refused`() {
+        val (invoice, _) = sentInvoice()
+        debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04")
+        val notice = notices(invoice).single()
+        val date = BillingPeriod.representationDateOf(LocalDate.of(2027, 1, 11))
+
+        assertTrue(noticeStore.claim(notice.id, now, now.minus(BillingNoticeService.LEASE)))
+        assertFalse(noticeStore.claim(notice.id, now, now.minus(BillingNoticeService.LEASE)))
+        noticeStore.fixDate(notice.id, date, now)
+        assertTrue(noticeStore.markSent(notice.id, date, now))
+        assertFalse(noticeStore.markSent(notice.id, date, now))
+
+        val sent = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.SENT, sent.status)
+        assertEquals(date, sent.announcedSettlementDate)
+        assertEquals(now, sent.noticeSentAt)
+        assertEquals(now, sent.announcedAt())
+        val row = noticeRepository.findById(notice.id).get()
+        assertEquals(date, row.collectionDate)
+        assertNotNull(row.sentAt)
+        assertNull(row.claimedAt)
+        assertEquals(emptyList<BillingInvoiceNotice>(), noticeRepository.findToSend(now.plusSeconds(86_400)))
+
+        clocks(BillingPeriod.debitCreationDayOf(date).atTime(10, 0).atZone(AccountingOperationService.ZONE).toInstant())
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+        val debits = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id)
+        assertEquals(listOf(BillingDebitStatus.FAILED, BillingDebitStatus.SCHEDULED), debits.map { it.status })
+        assertEquals(date, debits.last().collectionDate)
+        assertEquals(BillingInvoiceStatus.DEBITING, invoiceRepository.findById(invoice.id).get().status)
+    }
+
+    @Test
+    fun `notice without a mandate in force - TRANSFER_DUE NO_MANDATE_IN_FORCE, notice canceled, once`() {
+        val (invoice, _) = sentInvoice()
+        debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04")
+        val notice = notices(invoice).single()
+
+        assertTrue(noticeStore.noMandate(notice.id, now))
+        assertFalse(noticeStore.noMandate(notice.id, now))
+
+        val failed = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, failed.status)
+        assertEquals(BillingInvoiceTransferReason.NO_MANDATE_IN_FORCE, failed.transferReason)
+        assertNotNull(noticeRepository.findById(notice.id).get().canceledAt)
+    }
+
+    @Test
+    fun `notice of an invoice not payable at Qonto - SETTLEMENT_FAILED QONTO_INVOICE_NOT_PAYABLE, by hand`() {
+        val (invoice, _) = sentInvoice()
+        debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04")
+        val notice = notices(invoice).single()
+
+        assertTrue(noticeStore.notPayable(notice.id, now))
+        assertFalse(noticeStore.notPayable(notice.id, now))
+
+        val failed = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, failed.status)
+        assertEquals(BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE, failed.settlementProblem)
+        assertNull(failed.transferReason)
+        assertNotNull(noticeRepository.findById(notice.id).get().canceledAt)
     }
 
     @Test

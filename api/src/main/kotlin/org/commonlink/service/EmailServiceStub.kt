@@ -147,6 +147,14 @@ class EmailServiceStub : EmailService {
     }
 
     /** Logs the monthly invoice e-mail instead of sending it: its number, version and size only, no address, no IBAN. */
+    override fun sendDebitNotice(email: DebitNoticeEmail) {
+        logger.info("Debit notice {} of invoice {} — would send (debit on {}) to 1 recipient", email.kind, email.invoiceNumber, email.collectionDate)
+    }
+
+    override fun sendTransferDue(email: TransferDueEmail) {
+        logger.info("Transfer request of invoice {} — would send (after refund: {}) to 1 recipient", email.invoiceNumber, email.afterRefund)
+    }
+
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         logger.info(
             "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",

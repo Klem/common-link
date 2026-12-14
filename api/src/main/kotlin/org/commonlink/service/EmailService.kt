@@ -248,4 +248,20 @@ interface EmailService {
      * @param email The recipient, the debit date, the invoices debited that day and the mandate's references.
      */
     fun sendDirectDebitReminder(email: DirectDebitReminderEmail)
+
+    /**
+     * Sends the notice of the next presentation of a failed debit (billing sprint F6, e-mails 3, 4 and 5). Throws when
+     * the send fails: the caller releases its lease and retries at the next pass.
+     *
+     * @param email The recipient, the invoice, the new date and the mandate's references.
+     */
+    fun sendDebitNotice(email: DebitNoticeEmail)
+
+    /**
+     * Sends the request to pay an invoice by transfer (billing sprint F6, e-mail 6). Throws when the send fails: the
+     * caller releases its lease and retries at the next pass.
+     *
+     * @param email The recipient, the invoice and our transfer details.
+     */
+    fun sendTransferDue(email: TransferDueEmail)
 }

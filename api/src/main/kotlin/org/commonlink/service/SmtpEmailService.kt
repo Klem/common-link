@@ -1,6 +1,7 @@
 package org.commonlink.service
 
 import jakarta.mail.util.ByteArrayDataSource
+import org.commonlink.entity.BillingInvoiceNoticeKind
 import org.commonlink.entity.BillingInvoiceSendChannel
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.slf4j.LoggerFactory
@@ -533,6 +534,94 @@ class SmtpEmailService(
     }
 
     /**
+     * Sends the notice of the next presentation of a failed debit (billing sprint F6), e-mails 3, 4 and 5 of Julian's
+     * texts of 10/12/2026 word for word, with [BILLING_SIGNATURE_HTML]: the amount, the invoice number and month, the new
+     * date in bold, the masked account and the RUM. E-mail 3 adds the request for another account when the bank says the
+     * account can no longer be debited; 3 and 4 end with the contestation sentence; 5 names the other invoice debited the
+     * same day when there is one, and the transfer deadline with the link to the Billing screen. Never our IBAN. Every
+     * value is HTML-escaped.
+     */
+    override fun sendDebitNotice(email: DebitNoticeEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
+        val invoice = "la facture CommonLink n° ${escapeHtml(email.invoiceNumber)} (${MonthlyInvoiceTexts.month(email.billedMonth)})"
+        val date = MonthlyInvoiceTexts.longDate(email.collectionDate)
+        val account = "sur le compte ${escapeHtml(email.maskedIban)}"
+        val mandate = "(mandat de prélèvement RUM ${escapeHtml(email.uniqueMandateReference)})"
+        val contest = "<p>Si vous contestez le montant de cette facture, écrivez-nous à $FINANCE_CONTACT : nous ne la présenterons pas avant de vous avoir répondu.</p>"
+        val body = when (email.kind) {
+            BillingInvoiceNoticeKind.REFUSED -> listOfNotNull(
+                "<p>Votre banque a refusé le prélèvement de $amount pour $invoice.</p>",
+                "<p>Nous le présenterons à nouveau <strong>le $date</strong>, pour le même montant, $account $mandate. Pensez à approvisionner le compte d'ici là.</p>",
+                if (email.asksForAnotherAccount) {
+                    "<p>Votre banque indique que ce compte ne peut plus être prélevé : indiquez-en un autre dans Paramètres, onglet « Mandat de prélèvement », avant cette date.</p>"
+                } else {
+                    null
+                },
+                contest,
+            )
+            BillingInvoiceNoticeKind.REFUNDED -> listOf(
+                "<p>Votre banque vous a remboursé le prélèvement de $amount de $invoice. Cette facture reste due.</p>",
+                "<p>Nous présenterons à nouveau le prélèvement <strong>le $date</strong>, $account $mandate.</p>",
+                contest,
+            )
+            else -> {
+                val alongside = email.alongsideMonth?.let { ", avec votre facture de ${MonthlyInvoiceTexts.month(it)}" } ?: ""
+                val url = escapeHtml(email.invoicesPageUrl!!)
+                listOf(
+                    "<p>Votre banque a de nouveau refusé le prélèvement de $amount pour $invoice.</p>",
+                    "<p>Nous le reportons au prélèvement <strong>du $date</strong>, $account$alongside. Vous recevrez un rappel ${BillingPeriod.REMINDER_DAYS} jours avant.</p>",
+                    "<p>Vous pouvez aussi la régler plus tôt par virement, au plus tard le ${MonthlyInvoiceTexts.longDate(email.transferDeadline!!)} : " +
+                        "les coordonnées et la référence sont dans le détail de la facture, rubrique Facturation : <a href=\"$url\">$url</a></p>",
+                )
+            }
+        }
+        setSignedHtml(helper, (listOf("<p>Bonjour,</p>") + body).joinToString("\n"), BILLING_SIGNATURE_HTML)
+        mailSender.send(message)
+    }
+
+    /**
+     * Sends the request to pay an invoice by transfer (billing sprint F6), e-mail 6 of Julian's texts of 10/12/2026 word
+     * for word, with [BILLING_SIGNATURE_HTML]: variant A (the postponed debit failed) or B (refunded while the mandate has
+     * ended), then our transfer details (beneficiary, IBAN, BIC, amount, the invoice number as reference in bold). Every
+     * value is HTML-escaped.
+     */
+    override fun sendTransferDue(email: TransferDueEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
+        val number = escapeHtml(email.invoiceNumber)
+        val month = MonthlyInvoiceTexts.month(email.billedMonth)
+        val intro = if (email.afterRefund) {
+            "<p>Votre banque vous a remboursé le prélèvement de $amount de la facture CommonLink n° $number ($month). " +
+                "Cette facture reste due, et votre mandat de prélèvement a pris fin.</p>"
+        } else {
+            "<p>Votre banque a refusé le prélèvement du ${MonthlyInvoiceTexts.longDate(email.failedCollectionDate)} pour la facture " +
+                "CommonLink n° $number ($month), d'un montant de $amount. Nous ne la présenterons plus en prélèvement.</p>"
+        }
+        val details = """
+            <p>Cette facture se règle par virement :</p>
+            <ul>
+            <li>Bénéficiaire : $CREDITOR_NAME</li>
+            <li>IBAN : ${escapeHtml(email.creditorIban)}</li>
+            ${email.creditorBic?.let { "<li>BIC : ${escapeHtml(it)}</li>" } ?: ""}
+            <li>Montant : $amount</li>
+            <li>Référence à indiquer : <strong>$number</strong></li>
+            </ul>
+            <p>Avec cette référence, la facture passera à « Réglée » dans votre espace dès l'arrivée du virement. Pour toute question : $FINANCE_CONTACT.</p>
+        """.trimIndent()
+        setSignedHtml(helper, listOf("<p>Bonjour,</p>", intro, details).joinToString("\n"), BILLING_SIGNATURE_HTML)
+        mailSender.send(message)
+    }
+
+    /**
      * Sets [body] as the HTML content of the mail, followed by [signature]. Every mail sent by this service goes
      * through here, so the signature (company identity and ORIAS registration) is present exactly once in each of them,
      * association, donor, curator, compliance and technical alerts alike.
@@ -555,6 +644,9 @@ class SmtpEmailService(
     companion object {
         /** Creditor and beneficiary named in the billing e-mails, as Julian's texts of 10/12/2026 write it. */
         private const val CREDITOR_NAME = "CommonLink"
+
+        /** Address the billing e-mails give for a question or a contestation (Julian's texts of 10/12/2026). */
+        private const val FINANCE_CONTACT = "finances@common-link.org"
 
         /** Company identity and ORIAS registration, closing every mail (see [setSignedHtml]). */
         private val LEGAL_IDENTITY_HTML = """

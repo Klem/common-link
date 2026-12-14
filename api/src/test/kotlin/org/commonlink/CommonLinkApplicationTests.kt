@@ -178,6 +178,8 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var billingDebitStore: org.commonlink.service.BillingDebitStore
     @MockkBean private lateinit var billingDebitFollower: org.commonlink.service.BillingDebitFollower
     @MockkBean private lateinit var billingDebitReminderService: org.commonlink.service.BillingDebitReminderService
+    @MockkBean private lateinit var billingNoticeService: org.commonlink.service.BillingNoticeService
+    @MockkBean private lateinit var billingNoticeStore: org.commonlink.service.BillingNoticeStore
     @MockkBean private lateinit var qontoBillingClientService: org.commonlink.service.QontoBillingClientService
     @MockkBean private lateinit var associationSirenRules: org.commonlink.service.AssociationSirenRules
     @MockkBean private lateinit var objectMapper: ObjectMapper
