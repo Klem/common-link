@@ -28,6 +28,9 @@ import org.commonlink.service.BillingDebitOutcome
 import org.commonlink.service.BillingDebitService
 import org.commonlink.service.BillingDebitStore
 import org.commonlink.service.BillingNoticeService
+import org.commonlink.service.DebitNoticeEmail
+import org.commonlink.service.EmailService
+import org.commonlink.service.TransferDueEmail
 import org.commonlink.service.BillingNoticeStore
 import org.commonlink.service.BillingPeriod
 import org.commonlink.service.BillingQontoContext
@@ -604,6 +607,95 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         jdbc.update("UPDATE billing_invoices SET status = 'PAID', paid_at = now(), qonto_marked_paid_at = now() WHERE id = ?", invoice.id)
         val ex = assertThrows<BillingContestConflictException> { contestStore.contest(invoice.associationId, invoice.id, curatorId, now) }
         assertEquals(BillingContestErrorCode.BILLING_INVOICE_NOT_CONTESTABLE, ex.code)
+    }
+
+    /** Paris 10:00 on [day], as an instant. */
+    private fun parisMorning(day: LocalDate): Instant = day.atTime(10, 0).atZone(AccountingOperationService.ZONE).toInstant()
+
+    private fun noticeService(emails: EmailService) = BillingNoticeService(
+        invoiceRepository, debitRepository, noticeRepository, mandateRepository, associationProfileRepository, mandateService,
+        store, noticeStore, emails, gateway, alerts, BillingProperties(), "https://app.example.org",
+    ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    /** Creates the debit of [invoice] in its window today and makes Qonto end its collection [status] [code]. */
+    private fun debitAndEnd(invoice: BillingInvoice, status: String, group: String, code: String) {
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last()
+        fake.settleCollection(fake.listDirectDebitCollections("at", debit.qontoSubscriptionId!!, 1).collections.single().id, status, group, code)
+        follower().follow(debitRepository.findById(debit.id).get(), "at")
+    }
+
+    @Test
+    fun `full path - refused, new presentation, refused, postponed to the 15th, refused, transfer asked, transfer received`() {
+        val (invoice, _) = sentInvoice()
+        val emails = mockk<EmailService>(relaxed = true)
+        val notices = mutableListOf<DebitNoticeEmail>()
+        val transfers = mutableListOf<TransferDueEmail>()
+        every { emails.sendDebitNotice(capture(notices)) } returns Unit
+        every { emails.sendTransferDue(capture(transfers)) } returns Unit
+
+        // 1st presentation, Friday 15/01/2027: refused for insufficient funds.
+        debitAndEnd(invoice, "rejected", "insufficient_funds", "AM04")
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, invoiceRepository.findById(invoice.id).get().status)
+
+        // Monday 18/01: e-mail 3, new presentation on Thursday 28/01.
+        clocks(parisMorning(LocalDate.of(2027, 1, 18)))
+        assertEquals(1, noticeService(emails).sendDue(pass))
+        val second = LocalDate.of(2027, 1, 28)
+        assertEquals(BillingInvoiceNoticeKind.REFUSED, notices.single().kind)
+        assertEquals(second, notices.single().collectionDate)
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.SENT, it.status)
+            assertEquals(second, it.announcedSettlementDate)
+            assertEquals(2.toShort(), it.presentation)
+        }
+
+        // Its window opens Friday 22/01: created, then refused again.
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(second)))
+        debitAndEnd(invoice, "rejected", "insufficient_funds", "MS03")
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, invoiceRepository.findById(invoice.id).get().status)
+
+        // Monday 25/01: e-mail 5, postponed to Monday 15/02.
+        clocks(parisMorning(LocalDate.of(2027, 1, 25)))
+        assertEquals(1, noticeService(emails).sendDue(pass))
+        val third = LocalDate.of(2027, 2, 15)
+        assertEquals(BillingInvoiceNoticeKind.POSTPONED, notices.last().kind)
+        assertEquals(third, notices.last().collectionDate)
+        assertEquals(LocalDate.of(2027, 2, 8), notices.last().transferDeadline)
+        assertEquals(3.toShort(), invoiceRepository.findById(invoice.id).get().presentation)
+
+        // Its window opens Tuesday 09/02: created, refused a third time -> to pay by transfer, article 31.
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(third)))
+        debitAndEnd(invoice, "rejected", "insufficient_funds", "AM04")
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.TRANSFER_DUE, it.status)
+            assertEquals(BillingInvoiceTransferReason.POSTPONEMENT_FAILED, it.transferReason)
+        }
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_TRANSFER_DUE, any(), any()) }
+
+        // Wednesday 10/02: e-mail 6 A with our IBAN.
+        clocks(parisMorning(LocalDate.of(2027, 2, 10)))
+        assertEquals(1, noticeService(emails).sendDue(pass))
+        assertFalse(transfers.single().afterRefund)
+        assertEquals(third, transfers.single().failedCollectionDate)
+        assertEquals(pass.account.iban, transfers.single().creditorIban)
+        assertEquals(0, noticeService(emails).sendDue(pass))
+
+        // Thursday 11/02: the transfer matched at Qonto -> PAID.
+        clocks(parisMorning(LocalDate.of(2027, 2, 11)))
+        qontoInvoiceStatus = "paid"
+        assertEquals(BillingTransferOutcome.SETTLED, watcher().check(invoiceRepository.findById(invoice.id).get(), pass))
+
+        assertEquals(BillingInvoiceStatus.PAID, invoiceRepository.findById(invoice.id).get().status)
+        assertEquals(
+            listOf(BillingDebitStatus.FAILED, BillingDebitStatus.FAILED, BillingDebitStatus.FAILED),
+            debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).map { it.status },
+        )
+        assertEquals(
+            listOf(BillingInvoiceNoticeKind.REFUSED, BillingInvoiceNoticeKind.POSTPONED, BillingInvoiceNoticeKind.TRANSFER),
+            notices(invoice).map { it.kind },
+        )
+        assertTrue(notices(invoice).all { it.sentAt != null })
     }
 
     @Test

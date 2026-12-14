@@ -36,7 +36,7 @@ import java.util.UUID
  * window (C74), the mandate re-read and the rule « signed before our e-mail » (C76), the Qonto invoice re-read (C77),
  * the draft sent to Qonto, the amount check (C79), refusals and uncertain outcomes, and the resumption of a `REQUESTED`
  * debit (0, 1 or 2 subscriptions found, C78). The SQL and the whole path on a real database are in
- * [org.commonlink.repository.BillingDebitFlowPostgresTest].
+ * [org.commonlink.repository.BillingDebitPostgresTest].
  */
 class BillingDebitServiceTest {
 
