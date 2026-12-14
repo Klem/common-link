@@ -3,6 +3,7 @@ package org.commonlink.service
 import org.commonlink.repository.BillableDonationRow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
@@ -173,6 +174,24 @@ class BillingPeriodTest {
         assertEquals(LocalDate.of(2027, 1, 15), BillingPeriod.postponementDateOf(LocalDate.of(2026, 12, 20)))
         // Saturday 15/05/2027 stays the 15th, as the monthly invoices.
         assertEquals(LocalDate.of(2027, 5, 15), BillingPeriod.postponementDateOf(LocalDate.of(2027, 4, 20)))
+    }
+
+    @Test
+    fun `every notice date - reminder after the notice, creation window still open, transfer deadline not past (F6, C10)`() {
+        // Plan G: no reminder to send again and no guard needed - checked on every notice day of 2027 and 2028.
+        // Over the holidays the window may open on the notice day itself (22/12/2028 -> 02/01/2029): the debit is then
+        // created by the same pass, after the notice.
+        var day = LocalDate.of(2027, 1, 1)
+        while (day.year < 2029) {
+            listOf(BillingPeriod.representationDateOf(day), BillingPeriod.postponementDateOf(day)).forEach { date ->
+                assertTrue(BillingPeriod.reminderDayOf(date).isAfter(day), "reminder of $date announced on $day")
+                assertFalse(BillingPeriod.lastDebitCreationDayOf(date).isBefore(day), "creation window of $date announced on $day")
+            }
+            // The transfer deadline is given by e-mail 5 only (postponement).
+            val postponed = BillingPeriod.postponementDateOf(day)
+            assertFalse(BillingPeriod.transferDeadlineOf(postponed).isBefore(day), "transfer deadline of $postponed announced on $day")
+            day = day.plusDays(1)
+        }
     }
 
     @Test

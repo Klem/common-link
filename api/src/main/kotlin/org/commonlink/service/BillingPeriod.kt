@@ -82,8 +82,8 @@ object BillingPeriod {
 
     /**
      * Date of a new presentation announced on [noticeDay] (billing sprint F6, C4): the first TARGET2 business day at
-     * least [MIN_NOTICE_DAYS] days after the notice. Its creation window and its reminder day are then always after
-     * [noticeDay].
+     * least [MIN_NOTICE_DAYS] days after the notice. Its reminder day is then always after [noticeDay] and its creation
+     * window never closed yet (over the holidays it may open on [noticeDay] itself: 22/12/2028 → 02/01/2029).
      */
     fun representationDateOf(noticeDay: LocalDate): LocalDate {
         var date = noticeDay.plusDays(MIN_NOTICE_DAYS.toLong())
