@@ -6,6 +6,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.DirectDebitMandateStatus.APPROVED
 import org.commonlink.entity.DirectDebitMandateStatus.CANCELED
@@ -19,6 +20,7 @@ import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.QontoNotConfiguredException
+import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
@@ -48,7 +50,9 @@ class DirectDebitMandateServiceTest {
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
     private val alertProvider = mockk<ObjectProvider<TechnicalAlertService>> { every { ifAvailable } returns alerts }
     private val profileRepository = mockk<AssociationProfileRepository>()
-    private val service = DirectDebitMandateService(repository, profileRepository, tokenManager, sync, alertProvider)
+    private val applier = mockk<DirectDebitMandateStateApplier>(relaxed = true)
+    private val service = DirectDebitMandateService(repository, profileRepository, tokenManager, sync, alertProvider, applier)
+    private val reason = DirectDebitMandateEndReason.AUTOMATIC_END
 
     private val userId = UUID.randomUUID()
     private val associationId = UUID.randomUUID()
@@ -97,7 +101,7 @@ class DirectDebitMandateServiceTest {
         every { repository.findById(mandateId) } returns Optional.empty()
 
         assertThrows<NotFoundException> { service.reRead(mandateId) }
-        assertThrows<NotFoundException> { service.cancel(mandateId) }
+        assertThrows<NotFoundException> { service.cancel(mandateId, reason) }
     }
 
     @Test
@@ -113,16 +117,44 @@ class DirectDebitMandateServiceTest {
         given(mandate(APPROVED))
         every { sync.cancel(mandateId, "q-1", "at") } returns DirectDebitMandateTransition(mandateId, APPROVED, CANCELED)
 
-        assertEquals(CANCELED, service.cancel(mandateId).to)
+        assertEquals(CANCELED, service.cancel(mandateId, reason).to)
         verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
+        verifyOrder {
+            applier.requestEnd(mandateId, reason)
+            sync.cancel(mandateId, "q-1", "at")
+        }
+        verify(exactly = 0) { applier.withdrawEndRequest(any(), any()) }
+    }
+
+    @Test
+    fun `cancel - Qonto still showing the mandate in force withdraws the reason requested`() {
+        given(mandate(APPROVED))
+        every { sync.cancel(mandateId, "q-1", "at") } returns DirectDebitMandateTransition(mandateId, APPROVED, APPROVED)
+
+        service.cancel(mandateId, reason)
+
+        verify { applier.withdrawEndRequest(mandateId, reason) }
+    }
+
+    @Test
+    fun `cancel - a refusal withdraws the reason requested, no answer keeps it (the cancellation may have been taken)`() {
+        given(mandate(APPROVED))
+        every { sync.cancel(mandateId, "q-1", "at") } throws QontoRequestRefusedException("POST", 400, "invalid")
+        assertThrows<DirectDebitMandateUpstreamException> { service.cancel(mandateId, reason) }
+        verify(exactly = 1) { applier.withdrawEndRequest(mandateId, reason) }
+
+        every { sync.cancel(mandateId, "q-1", "at") } throws QontoUnavailableException("POST", 503)
+        assertThrows<DirectDebitMandateUpstreamException> { service.cancel(mandateId, reason) }
+        verify(exactly = 1) { applier.withdrawEndRequest(mandateId, reason) }
     }
 
     @Test
     fun `cancel - a mandate that never reached Qonto is not cancelable, nothing called`() {
         given(mandate(REQUESTED, qontoMandateId = null))
 
-        assertThrows<DirectDebitMandateNotCancelableException> { service.cancel(mandateId) }
+        assertThrows<DirectDebitMandateNotCancelableException> { service.cancel(mandateId, reason) }
         verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+        verify(exactly = 0) { applier.requestEnd(any(), any()) }
     }
 
     @Test
@@ -130,10 +162,11 @@ class DirectDebitMandateServiceTest {
         given(mandate(APPROVED))
         every { sync.cancel(mandateId, "q-1", "at") } throws DirectDebitMandateNotCancelableException("no")
 
-        val ex = assertThrows<DirectDebitMandateNotCancelableException> { service.cancel(mandateId) }
+        val ex = assertThrows<DirectDebitMandateNotCancelableException> { service.cancel(mandateId, reason) }
         assertEquals("MANDATE_NOT_CANCELABLE", ex.errorCode)
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, ex.httpStatus)
         verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
+        verify { applier.withdrawEndRequest(mandateId, reason) }
     }
 
     @Test
@@ -141,8 +174,9 @@ class DirectDebitMandateServiceTest {
         given(mandate(PENDING_SIGNATURE))
         every { sync.cancel(mandateId, "q-1", "at") } throws DirectDebitMandateVanishedException(true, "gone")
 
-        assertThrows<DirectDebitMandateVanishedException> { service.cancel(mandateId) }
+        assertThrows<DirectDebitMandateVanishedException> { service.cancel(mandateId, reason) }
         verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
+        verify { applier.withdrawEndRequest(mandateId, reason) }
     }
 
     @Test
@@ -150,7 +184,7 @@ class DirectDebitMandateServiceTest {
         given(mandate(APPROVED))
         every { sync.cancel(mandateId, "q-1", "at") } throws QontoUnavailableException("POST /v2/sepa/direct_debit_mandates/{id}/cancel", 503)
 
-        assertThrows<DirectDebitMandateUpstreamException> { service.cancel(mandateId) }
+        assertThrows<DirectDebitMandateUpstreamException> { service.cancel(mandateId, reason) }
         verify { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "direct debit mandate $mandateId", any()) }
     }
 
@@ -215,6 +249,7 @@ class DirectDebitMandateServiceTest {
         service.revoke(userId)
 
         verify(exactly = 1) { sync.cancel(active.id!!, "q-a", "at") }
+        verify { applier.requestEnd(active.id!!, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION) }
     }
 
     @Test

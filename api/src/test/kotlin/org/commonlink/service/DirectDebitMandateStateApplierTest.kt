@@ -14,6 +14,7 @@ import org.commonlink.entity.DirectDebitMandateStatus.DECLINED
 import org.commonlink.entity.DirectDebitMandateStatus.EXPIRED
 import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
 import org.commonlink.entity.DirectDebitMandateStatus.REPLACED
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus.REQUESTED
 import org.commonlink.entity.DirectDebitMandateStatus.UNRECOGNISED
 import org.commonlink.event.DirectDebitMandateApprovedEvent
@@ -165,6 +166,49 @@ class DirectDebitMandateStateApplierTest {
 
         assertEquals(CANCELED, row.status)
         assertEquals(Instant.parse("2026-12-03T15:00:00.123456Z"), row.revokedAt)
+        assertEquals(DirectDebitMandateEndReason.CANCELED_OUTSIDE, row.endReason)
+    }
+
+    @Test
+    fun `end reason - the reason requested before the call is recorded, whichever re-read applies the cancellation`() {
+        // A webhook re-read applies the cancellation before the one that follows our own call: the request still wins.
+        val row = mandate(APPROVED, qontoMandateId = "q-1").apply { endReasonRequested = DirectDebitMandateEndReason.AUTOMATIC_END }
+        every { repository.lockById(mandateId) } returns row
+
+        applier.apply(mandateId, qonto("canceled"))
+        applier.apply(mandateId, qonto("canceled"))
+
+        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, row.endReason)
+    }
+
+    @Test
+    fun `end reason - never overwritten, and none for a request canceled before its signature`() {
+        val ended = mandate(APPROVED, qontoMandateId = "q-1").apply { endReason = DirectDebitMandateEndReason.REVOKED_BY_BANK }
+        every { repository.lockById(mandateId) } returns ended
+        applier.apply(mandateId, qonto("canceled"))
+        assertEquals(DirectDebitMandateEndReason.REVOKED_BY_BANK, ended.endReason)
+
+        val pending = mandate(PENDING_SIGNATURE, qontoMandateId = "q-1").apply { endReasonRequested = DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION }
+        every { repository.lockById(mandateId) } returns pending
+        applier.apply(mandateId, qonto("canceled"))
+        assertEquals(CANCELED, pending.status)
+        assertNull(pending.endReason)
+    }
+
+    @Test
+    fun `end request - written under the lock, withdrawn only when it is still the same request`() {
+        val row = mandate(APPROVED, qontoMandateId = "q-1")
+        every { repository.lockById(mandateId) } returns row
+
+        applier.requestEnd(mandateId, DirectDebitMandateEndReason.AUTOMATIC_END)
+        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, row.endReasonRequested)
+
+        applier.withdrawEndRequest(mandateId, DirectDebitMandateEndReason.REVOKED_BY_BANK)
+        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, row.endReasonRequested)
+
+        applier.withdrawEndRequest(mandateId, DirectDebitMandateEndReason.AUTOMATIC_END)
+        assertNull(row.endReasonRequested)
+        verify { entityManager.refresh(row) }
     }
 
     @Test
@@ -288,6 +332,7 @@ class DirectDebitMandateStateApplierTest {
         assertEquals(APPROVED, transition.to)
         assertEquals(REPLACED, previous.status)
         assertEquals(now.truncatedTo(ChronoUnit.MICROS), previous.revokedAt)
+        assertEquals(DirectDebitMandateEndReason.REPLACED, previous.endReason)
         verifyOrder {
             repository.lockById(previous.id!!)
             entityManager.refresh(previous)
@@ -324,6 +369,8 @@ class DirectDebitMandateStateApplierTest {
 
         assertEquals(CANCELED, transition.to)
         assertEquals(Instant.parse("2026-12-01T10:00:00Z"), row.revokedAt)
+        // Replaced before F6 bis (no end reason yet): REPLACED is written, never a revocation.
+        assertEquals(DirectDebitMandateEndReason.REPLACED, row.endReason)
         verify(exactly = 0) { events.publishEvent(any<Any>()) }
     }
 }

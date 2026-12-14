@@ -65,8 +65,10 @@ class DirectDebitMandateStanding(
  *   instants in Paris time. A lapsed mandate stays `APPROVED`: nothing is written, nothing is sent to Qonto; it
  *   blocks the next publication only, never a collection, and is replaced by a new signature.
  * - **Collection suspended** (decision 17): no signed mandate, and the newest of the association's signed mandates
- *   (signature date known, by creation) is `CANCELED`, i.e. revoked. A request canceled before its signature, a mandate
- *   expired at Qonto or a lapsed mandate never suspend it. A new signed mandate lifts it.
+ *   (signature date known, by creation) is `CANCELED` for a revocation: its end reason is a revocation
+ *   ([DirectDebitMandateEndReason.isRevocation]) or unknown (ended before billing sprint F6 bis). A request canceled
+ *   before its signature, a mandate expired at Qonto, a lapsed mandate or an automatic end
+ *   ([DirectDebitMandateEndReason.AUTOMATIC_END]: tab state `NONE`) never suspend it. A new signed mandate lifts it.
  */
 @Service
 class DirectDebitMandateStandingService(
@@ -117,7 +119,8 @@ class DirectDebitMandateStandingService(
             val inFlight = mandates.firstOrNull { it.status in IN_FLIGHT }
             val lapsesOn = active?.let { lapsesOn(it) }
             val lastSigned = mandates.firstOrNull { it.signedAt != null }
-            val collectSuspended = active == null && lastSigned?.status == DirectDebitMandateStatus.CANCELED
+            val collectSuspended = active == null && lastSigned?.status == DirectDebitMandateStatus.CANCELED &&
+                lastSigned.endReason?.isRevocation != false
             return DirectDebitMandateStanding(
                 active = active,
                 inFlight = inFlight,

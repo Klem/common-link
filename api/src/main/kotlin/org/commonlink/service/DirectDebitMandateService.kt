@@ -4,9 +4,11 @@ import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.event.DirectDebitMandateReplacedEvent
 import org.commonlink.exception.DirectDebitMandateConflictException
 import org.commonlink.exception.DirectDebitMandateErrorCode
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.DirectDebitMandateVanishedException
+import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoNotConfiguredException
@@ -36,6 +38,7 @@ class DirectDebitMandateService(
     private val tokenManager: QontoTokenManager,
     private val sync: DirectDebitMandateQontoSync,
     private val technicalAlerts: ObjectProvider<TechnicalAlertService>,
+    private val applier: DirectDebitMandateStateApplier,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -68,6 +71,12 @@ class DirectDebitMandateService(
      * Cancels mandate [mandateId] at Qonto (answer kept), then re-reads it for its status (decision 28). Checks no
      * ownership: the caller ([revoke], a replacement) does.
      *
+     * [reason] is written on the mandate before the call ([DirectDebitMandateStateApplier.requestEnd]) and becomes its
+     * end reason when it moves to `CANCELED`, whichever path applies the move (F6 bis). It is withdrawn when Qonto refuses
+     * (`mandate_not_cancelable`, another refusal, a 404) or still shows the mandate in force; it stays when Qonto does
+     * not answer, since the cancellation may have been taken (a later cancellation outside the platform would then
+     * inherit it: accepted, the caller retries).
+     *
      * @return the transition of the re-read (`CANCELED` when Qonto took the cancellation).
      * @throws NotFoundException when the mandate does not exist.
      * @throws DirectDebitMandateNotCancelableException when the mandate never reached Qonto, or Qonto answers
@@ -76,16 +85,26 @@ class DirectDebitMandateService(
      * @throws DirectDebitMandateVanishedException when Qonto answers 404 (502, alert raised).
      * @throws DirectDebitMandateUpstreamException when Qonto refuses otherwise or does not answer (502, alert raised).
      */
-    fun cancel(mandateId: UUID): DirectDebitMandateTransition {
+    fun cancel(mandateId: UUID, reason: DirectDebitMandateEndReason): DirectDebitMandateTransition {
         val mandate = mandateRepository.findById(mandateId)
             .orElseThrow { NotFoundException("Direct debit mandate not found: $mandateId") }
         val qontoMandateId = mandate.qontoMandateId
             ?: throw DirectDebitMandateNotCancelableException("This direct debit mandate was never created at Qonto")
+        val accessToken = accessToken()
+        applier.requestEnd(mandateId, reason)
         try {
-            val transition = sync.cancel(mandateId, qontoMandateId, accessToken())
+            val transition = sync.cancel(mandateId, qontoMandateId, accessToken)
             log.info("Direct debit mandate {} cancellation: {} -> {}", mandateId, transition.from, transition.to)
+            if (transition.to in STILL_IN_FORCE) applier.withdrawEndRequest(mandateId, reason)
             return transition
+        } catch (ex: DirectDebitMandateNotCancelableException) {
+            applier.withdrawEndRequest(mandateId, reason)
+            throw ex
+        } catch (ex: DirectDebitMandateVanishedException) {
+            applier.withdrawEndRequest(mandateId, reason)
+            throw ex
         } catch (ex: QontoException) {
+            if (ex !is QontoUnavailableException) applier.withdrawEndRequest(mandateId, reason)
             log.warn("Cancellation of direct debit mandate {} failed at Qonto: {}", mandateId, ex.javaClass.simpleName)
             technicalAlerts.ifAvailable?.reportForSubject(
                 TechnicalAlertKind.QONTO_MANDATE_FAILURE,
@@ -133,13 +152,13 @@ class DirectDebitMandateService(
         }
         inFlight?.let { pending ->
             try {
-                requireCanceled(cancel(pending.id!!))
+                requireCanceled(cancel(pending.id!!, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION))
             } catch (ex: DirectDebitMandateVanishedException) {
                 // Unknown at Qonto: closed by the re-read (UNRECOGNISED), nothing left to cancel.
                 if (!ex.closed) throw ex
             }
         }
-        active?.let { requireCanceled(cancel(it.id!!)) }
+        active?.let { requireCanceled(cancel(it.id!!, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION)) }
         log.info("Direct debit mandate of association {} revoked", associationId)
     }
 
@@ -159,7 +178,7 @@ class DirectDebitMandateService(
     fun finishReplacement(mandateId: UUID): DirectDebitMandateTransition {
         val reRead = reRead(mandateId)
         if (reRead.to != DirectDebitMandateStatus.REPLACED) return reRead
-        return cancel(mandateId)
+        return cancel(mandateId, DirectDebitMandateEndReason.REPLACED)
     }
 
     /**

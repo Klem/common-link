@@ -6,6 +6,7 @@ import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.DirectDebitMandateStatus.APPROVED
 import org.commonlink.entity.DirectDebitMandateStatus.CANCELED
@@ -53,12 +54,14 @@ class DirectDebitMandateStandingServiceTest {
         lastDebit: Instant? = null,
         createdAt: Instant = Instant.parse("2026-12-03T10:00:00Z"),
         revokedAt: Instant? = null,
+        endReason: DirectDebitMandateEndReason? = null,
     ) = DirectDebitMandate(
         id = UUID.randomUUID(), associationId = associationId, status = status, uniqueMandateReference = "RUM-1",
         signedAt = signed, iban = "FR7630004000031234567890143", requestedBy = userId,
         requestedByEmail = "compte@asso.example", signerName = "Marie Dupont", signerRole = "Trésorière",
         signaturePlace = "Poitiers", authorised = true, requestedAt = createdAt, requestedIp = "203.0.113.7",
         lastDebitPresentedAt = lastDebit, revokedAt = revokedAt, createdAt = createdAt, updatedAt = createdAt,
+        endReason = endReason,
     )
 
     /** The date [date] (`yyyy-MM-dd`). */
@@ -123,6 +126,20 @@ class DirectDebitMandateStandingServiceTest {
         assertFalse(DirectDebitMandateStandingService.standingOf(listOf(mandate(EXPIRED)), today).collectSuspended)
         assertFalse(DirectDebitMandateStandingService.standingOf(listOf(mandate(CANCELED, signed = null)), today).collectSuspended)
         assertFalse(DirectDebitMandateStandingService.standingOf(emptyList(), today).collectSuspended)
+    }
+
+    @Test
+    fun `collection - suspended by a revocation or an end of unknown reason, never by an automatic end or a replacement`() {
+        val today = on("2027-01-01")
+        fun suspended(reason: DirectDebitMandateEndReason?) =
+            DirectDebitMandateStandingService.standingOf(listOf(mandate(CANCELED, endReason = reason)), today).collectSuspended
+
+        assertTrue(suspended(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION))
+        assertTrue(suspended(DirectDebitMandateEndReason.CANCELED_OUTSIDE))
+        assertTrue(suspended(DirectDebitMandateEndReason.REVOKED_BY_BANK))
+        assertTrue(suspended(null))
+        assertFalse(suspended(DirectDebitMandateEndReason.AUTOMATIC_END))
+        assertFalse(suspended(DirectDebitMandateEndReason.REPLACED))
     }
 
     @Test
@@ -218,6 +235,12 @@ class DirectDebitMandateStandingServiceTest {
 
         givenMandates()
         assertEquals(DirectDebitMandateTabState.NONE, service.stateFor(userId).state)
+
+        givenMandates(mandate(CANCELED, endReason = DirectDebitMandateEndReason.AUTOMATIC_END))
+        val ended = service.stateFor(userId)
+        assertEquals(DirectDebitMandateTabState.NONE, ended.state)
+        assertFalse(ended.collectSuspended)
+        assertNull(ended.revokedOn)
     }
 
     @Test
