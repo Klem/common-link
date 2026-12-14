@@ -4,6 +4,7 @@ import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.event.DirectDebitMandateReplacedEvent
 import org.commonlink.exception.DirectDebitMandateConflictException
 import org.commonlink.exception.DirectDebitMandateErrorCode
+import org.commonlink.dto.DirectDebitMandateRevocationBlocker
 import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
@@ -39,6 +40,7 @@ class DirectDebitMandateService(
     private val sync: DirectDebitMandateQontoSync,
     private val technicalAlerts: ObjectProvider<TechnicalAlertService>,
     private val applier: DirectDebitMandateStateApplier,
+    private val revocationGuard: DirectDebitMandateRevocationGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -123,9 +125,14 @@ class DirectDebitMandateService(
      * Not atomic across both: when Qonto cancels the pending mandate and then refuses the signed one, the signed mandate
      * stays in force, the error is returned, and a new revocation resumes from there.
      *
+     * With a signed mandate, refused before any call to Qonto while it must stay in force ([DirectDebitMandateRevocationGuard],
+     * F6 bis): a campaign published or paused, an invoice not paid, a donation still to bill. A mandate awaiting its
+     * first signature alone can always be canceled.
+     *
      * @throws UserNotFoundException when [userId] has no association profile (404).
      * @throws DirectDebitMandateConflictException `NO_ACTIVE_MANDATE` when there is nothing to revoke, or
-     *   `SIGNATURE_ALREADY_IN_PROGRESS` while a request is being created at Qonto (409).
+     *   `SIGNATURE_ALREADY_IN_PROGRESS` while a request is being created at Qonto, `REVOCATION_BLOCKED_BY_CAMPAIGN` or
+     *   `REVOCATION_BLOCKED_BY_INVOICE` while the signed mandate must stay in force (409).
      * @throws DirectDebitMandateNotCancelableException when Qonto refuses (422 `MANDATE_NOT_CANCELABLE`, decision 28).
      * @throws QontoNotConfiguredException when Qonto is not connected (503).
      * @throws DirectDebitMandateVanishedException when Qonto does not know the signed mandate (502).
@@ -149,6 +156,19 @@ class DirectDebitMandateService(
                 DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS,
                 "A direct debit mandate signature request is being created",
             )
+        }
+        if (active != null) {
+            when (revocationGuard.blockerOf(associationId)) {
+                DirectDebitMandateRevocationBlocker.CAMPAIGN -> throw DirectDebitMandateConflictException(
+                    DirectDebitMandateErrorCode.REVOCATION_BLOCKED_BY_CAMPAIGN,
+                    "A campaign is published or paused: the direct debit mandate stays in force",
+                )
+                DirectDebitMandateRevocationBlocker.INVOICE -> throw DirectDebitMandateConflictException(
+                    DirectDebitMandateErrorCode.REVOCATION_BLOCKED_BY_INVOICE,
+                    "Something remains to be paid: the direct debit mandate stays in force",
+                )
+                null -> Unit
+            }
         }
         inFlight?.let { pending ->
             try {

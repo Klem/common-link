@@ -13,6 +13,7 @@ import org.commonlink.repository.BillingRunRepository
 import org.commonlink.repository.UnbilledBelowFloorRow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -183,6 +184,24 @@ class MonthlyInvoiceServiceTest {
         assertTrue(detail.captured.contains(a.toString()) && detail.captured.contains(b.toString()))
         verify(exactly = 0) { writer.writeFor(any(), any(), any()) }
         verify(exactly = 1) { runRepository.markCompleted(januaryKey, passTime) }
+    }
+
+    @Test
+    fun `donations to bill - from the floor of the first open month, the previous one while it is not closed`() {
+        val associationId = UUID.randomUUID()
+        val now = Instant.parse("2027-02-10T10:00:00Z")
+        val from = slot<Instant>()
+        every { invoiceRepository.existsBillableDonationSince(associationId, capture(from)) } returns true
+
+        assertTrue(service.hasDonationsToBill(associationId, now))
+        // January still open: its pass takes donations from 1 December.
+        assertEquals(Instant.parse("2026-11-30T23:00:00Z"), from.captured)
+
+        every { runRepository.findById(januaryKey) } returns Optional.of(BillingRun(januaryKey, passTime, completedAt = passTime))
+        every { invoiceRepository.existsBillableDonationSince(associationId, capture(from)) } returns false
+        assertFalse(service.hasDonationsToBill(associationId, now))
+        // January closed: February's pass takes donations from 1 January.
+        assertEquals(Instant.parse("2026-12-31T23:00:00Z"), from.captured)
     }
 
     @Test

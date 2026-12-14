@@ -2,8 +2,10 @@ package org.commonlink.service
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.dto.DirectDebitMandateTabState
+import org.commonlink.dto.DirectDebitMandateRevocationBlocker
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateEndReason
@@ -41,7 +43,8 @@ class DirectDebitMandateStandingServiceTest {
     private val profileRepository = mockk<AssociationProfileRepository>()
     private val documentRepository = mockk<DirectDebitMandateDocumentRepository>()
     private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
-    private val service = DirectDebitMandateStandingService(mandateRepository, profileRepository, documentRepository, creditor)
+    private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
+    private val service = DirectDebitMandateStandingService(mandateRepository, profileRepository, documentRepository, creditor, revocationGuard)
 
     private val associationId = UUID.randomUUID()
     private val userId = UUID.randomUUID()
@@ -215,6 +218,28 @@ class DirectDebitMandateStandingServiceTest {
         assertEquals("Marie Dupont", state.pendingRequest?.signerName)
         assertEquals("Trésorière", state.pendingRequest?.signerRole)
         assertEquals("RUM-1", state.uniqueMandateReference)
+    }
+
+    @Test
+    fun `state - revocable with a mandate and nothing keeping it in force, the blocker given otherwise, guard read only when signed`() {
+        givenMandates(mandate(APPROVED))
+        val free = service.stateFor(userId)
+        assertTrue(free.revocable)
+        assertNull(free.revocationBlockedBy)
+
+        every { revocationGuard.blockerOf(associationId) } returns DirectDebitMandateRevocationBlocker.INVOICE
+        val blocked = service.stateFor(userId)
+        assertFalse(blocked.revocable)
+        assertEquals(DirectDebitMandateRevocationBlocker.INVOICE, blocked.revocationBlockedBy)
+
+        givenMandates(mandate(PENDING_SIGNATURE, signed = null))
+        val pending = service.stateFor(userId)
+        assertTrue(pending.revocable)
+        assertNull(pending.revocationBlockedBy)
+
+        givenMandates(mandate(CANCELED))
+        assertFalse(service.stateFor(userId).revocable)
+        verify(exactly = 2) { revocationGuard.blockerOf(associationId) }
     }
 
     @Test

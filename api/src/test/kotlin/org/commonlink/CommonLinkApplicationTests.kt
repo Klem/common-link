@@ -167,6 +167,7 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var directDebitMandateDocumentService: org.commonlink.service.DirectDebitMandateDocumentService
     @MockkBean private lateinit var directDebitMandateService: org.commonlink.service.DirectDebitMandateService
     @MockkBean private lateinit var directDebitMandateStandingService: org.commonlink.service.DirectDebitMandateStandingService
+    @MockkBean private lateinit var directDebitMandateRevocationGuard: org.commonlink.service.DirectDebitMandateRevocationGuard
     @MockkBean private lateinit var directDebitMandateWebhookService: org.commonlink.service.DirectDebitMandateWebhookService
     @MockkBean private lateinit var monthlyInvoiceService: org.commonlink.service.MonthlyInvoiceService
     @MockkBean private lateinit var monthlyInvoiceWriter: org.commonlink.service.MonthlyInvoiceWriter

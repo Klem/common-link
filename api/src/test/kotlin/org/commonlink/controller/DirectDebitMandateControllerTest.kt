@@ -6,6 +6,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.commonlink.dto.DirectDebitMandatePdfDownload
 import org.commonlink.dto.DirectDebitMandatePendingRequest
+import org.commonlink.dto.DirectDebitMandateRevocationBlocker
 import org.commonlink.dto.DirectDebitMandateStateResponse
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.exception.ConflictException
@@ -191,7 +192,8 @@ class DirectDebitMandateControllerTest {
         lastDebitOn = null, revokedOn = null, pdfAvailable = true, collectSuspended = false,
         pendingRequest = DirectDebitMandatePendingRequest(Instant.parse("2026-12-20T10:00:00Z"), "Marie Dupont", "Trésorière"),
         lastSignerName = "Marie Dupont", lastSignerRole = "Trésorière", creditorName = "CommonLink SAS",
-        creditorIdentifier = "FR77ZZZ8B4614",
+        creditorIdentifier = "FR77ZZZ8B4614", revocable = false,
+        revocationBlockedBy = DirectDebitMandateRevocationBlocker.CAMPAIGN,
     )
 
     @Test
@@ -278,6 +280,8 @@ class DirectDebitMandateControllerTest {
             DirectDebitMandateNotCancelableException("not now") to "MANDATE_NOT_CANCELABLE",
             DirectDebitMandateConflictException(DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE, "x") to "NO_ACTIVE_MANDATE",
             DirectDebitMandateConflictException(DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS, "x") to "SIGNATURE_ALREADY_IN_PROGRESS",
+            DirectDebitMandateConflictException(DirectDebitMandateErrorCode.REVOCATION_BLOCKED_BY_CAMPAIGN, "x") to "REVOCATION_BLOCKED_BY_CAMPAIGN",
+            DirectDebitMandateConflictException(DirectDebitMandateErrorCode.REVOCATION_BLOCKED_BY_INVOICE, "x") to "REVOCATION_BLOCKED_BY_INVOICE",
             DirectDebitMandateUpstreamException("down") to "QONTO_UNAVAILABLE",
             QontoNotConfiguredException() to "QONTO_NOT_CONFIGURED",
         ).forEach { (ex, code) ->

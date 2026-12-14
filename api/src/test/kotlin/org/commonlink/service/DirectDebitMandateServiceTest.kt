@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import org.commonlink.dto.DirectDebitMandateRevocationBlocker
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateEndReason
@@ -51,7 +52,8 @@ class DirectDebitMandateServiceTest {
     private val alertProvider = mockk<ObjectProvider<TechnicalAlertService>> { every { ifAvailable } returns alerts }
     private val profileRepository = mockk<AssociationProfileRepository>()
     private val applier = mockk<DirectDebitMandateStateApplier>(relaxed = true)
-    private val service = DirectDebitMandateService(repository, profileRepository, tokenManager, sync, alertProvider, applier)
+    private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
+    private val service = DirectDebitMandateService(repository, profileRepository, tokenManager, sync, alertProvider, applier, revocationGuard)
     private val reason = DirectDebitMandateEndReason.AUTOMATIC_END
 
     private val userId = UUID.randomUUID()
@@ -250,6 +252,38 @@ class DirectDebitMandateServiceTest {
 
         verify(exactly = 1) { sync.cancel(active.id!!, "q-a", "at") }
         verify { applier.requestEnd(active.id!!, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION) }
+    }
+
+    @Test
+    fun `revoke - a signed mandate that must stay in force is a coded 409 before any call to Qonto`() {
+        val pending = associationMandate(PENDING_SIGNATURE, "q-p")
+        val active = associationMandate(APPROVED, "q-a")
+        association(inFlight = pending, active = active)
+
+        mapOf(
+            DirectDebitMandateRevocationBlocker.CAMPAIGN to "REVOCATION_BLOCKED_BY_CAMPAIGN",
+            DirectDebitMandateRevocationBlocker.INVOICE to "REVOCATION_BLOCKED_BY_INVOICE",
+        ).forEach { (blocker, code) ->
+            every { revocationGuard.blockerOf(associationId) } returns blocker
+            val ex = assertThrows<DirectDebitMandateConflictException> { service.revoke(userId) }
+            assertEquals(code, ex.errorCode)
+            assertEquals(HttpStatus.CONFLICT, ex.httpStatus)
+        }
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+        verify(exactly = 0) { tokenManager.getValidAccessToken() }
+    }
+
+    @Test
+    fun `revoke - a first mandate awaiting its signature alone is canceled without reading the guard`() {
+        val pending = associationMandate(PENDING_SIGNATURE, "q-p")
+        association(inFlight = pending, active = null)
+        every { revocationGuard.blockerOf(any()) } returns DirectDebitMandateRevocationBlocker.CAMPAIGN
+        every { sync.cancel(pending.id!!, "q-p", "at") } returns canceled(pending)
+
+        service.revoke(userId)
+
+        verify(exactly = 0) { revocationGuard.blockerOf(any()) }
+        verify(exactly = 1) { sync.cancel(pending.id!!, "q-p", "at") }
     }
 
     @Test

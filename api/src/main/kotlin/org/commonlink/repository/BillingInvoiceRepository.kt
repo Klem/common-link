@@ -2,6 +2,7 @@ package org.commonlink.repository
 
 import jakarta.persistence.LockModeType
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
@@ -42,6 +43,12 @@ interface UnbilledBelowFloorRow {
  */
 interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
 
+    /**
+     * Whether [associationId] has an invoice in another status than [status] (an invoice still due when [status] is
+     * `PAID`: revocation guard of F6 bis). Served by `uq_billing_invoices_association_period` (leading column).
+     */
+    fun existsByAssociationIdAndStatusNot(associationId: UUID, status: BillingInvoiceStatus): Boolean
+
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
 
@@ -73,6 +80,22 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         @Param("from") from: Instant,
         @Param("to") to: Instant,
     ): List<UUID>
+
+    /**
+     * Whether [associationId] has a donation collected on or after [from] and linked to no invoice yet: a donation a
+     * coming pass of the 1st will bill (revocation guard of F6 bis). Same eligibility as [findBillableDonations], served
+     * by `idx_donations_campaign_confirmed`.
+     */
+    @Query("""
+        SELECT CASE WHEN COUNT(d) > 0 THEN true ELSE false END
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND d.confirmedAt >= :from
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+    """)
+    fun existsBillableDonationSince(@Param("associationId") associationId: UUID, @Param("from") from: Instant): Boolean
 
     /** Eligible donations of [associationId] in `[from, to)`, oldest first: what its next invoice takes. */
     @Query("""

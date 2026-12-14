@@ -33,6 +33,10 @@ export const DirectDebitMandateErrorCode = {
   MANDATE_NOT_CANCELABLE: 'MANDATE_NOT_CANCELABLE',
   NO_ACTIVE_MANDATE: 'NO_ACTIVE_MANDATE',
   SIGNATURE_LINK_EXPIRED: 'SIGNATURE_LINK_EXPIRED',
+  /** Revocation refused while a signed mandate must stay in force: a campaign is published or paused (F6 bis). */
+  REVOCATION_BLOCKED_BY_CAMPAIGN: 'REVOCATION_BLOCKED_BY_CAMPAIGN',
+  /** Revocation refused while a signed mandate must stay in force: an invoice is not paid, or a donation is still to bill. */
+  REVOCATION_BLOCKED_BY_INVOICE: 'REVOCATION_BLOCKED_BY_INVOICE',
   /** Answered by the Qonto connection check shared with the curator endpoints (`QontoErrorCode` in the API). */
   QONTO_NOT_CONFIGURED: 'QONTO_NOT_CONFIGURED',
 } as const;
@@ -45,6 +49,16 @@ export type DirectDebitMandateErrorCode = typeof DirectDebitMandateErrorCode[key
 export const SIGNER_NAME_MAX = 255;
 export const SIGNER_ROLE_MAX = 100;
 export const SIGNATURE_PLACE_MAX = 100;
+
+/** What keeps the signed mandate in force (`DirectDebitMandateRevocationBlocker` in the API, F6 bis). */
+export const DirectDebitMandateRevocationBlocker = {
+  /** A campaign is published, paused, or waiting for a revert to draft. */
+  CAMPAIGN: 'CAMPAIGN',
+  /** An invoice is not paid yet, or a donation collected and not billed yet will be. */
+  INVOICE: 'INVOICE',
+} as const;
+export type DirectDebitMandateRevocationBlocker =
+  typeof DirectDebitMandateRevocationBlocker[keyof typeof DirectDebitMandateRevocationBlocker];
 
 /** The request awaiting its signature, as CommonLink recorded it. `requestedAt` is an ISO instant. */
 export interface DirectDebitMandatePendingRequest {
@@ -79,6 +93,10 @@ export interface DirectDebitMandateStateDto {
   lastSignerRole: string | null;
   creditorName: string;
   creditorIdentifier: string;
+  /** Whether the revocation would be accepted: a mandate to revoke or cancel, nothing keeping a signed one in force. */
+  revocable: boolean;
+  /** What keeps the signed mandate in force; null without a signed mandate or when nothing does. */
+  revocationBlockedBy: DirectDebitMandateRevocationBlocker | null;
 }
 
 /** Body of `POST …/signature` and `POST …/replacement`. */

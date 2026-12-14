@@ -47,8 +47,8 @@ import java.util.UUID
  * signature, 409 `SIGNATURE_LINK_EXPIRED` (no link to reopen), `SIGNATURE_ALREADY_IN_PROGRESS` or
  * `MANDATE_ALREADY_ACTIVE`, 404 without association profile, 502 `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
  *
- * `POST /revocation` answers 200 with the new state, 409 `NO_ACTIVE_MANDATE` (nothing to revoke) or
- * `SIGNATURE_ALREADY_IN_PROGRESS`, 422 `MANDATE_NOT_CANCELABLE`, 404 without association profile, 502
+ * `POST /revocation` answers 200 with the new state, 409 `NO_ACTIVE_MANDATE` (nothing to revoke),
+ * `SIGNATURE_ALREADY_IN_PROGRESS`, `REVOCATION_BLOCKED_BY_CAMPAIGN` or `REVOCATION_BLOCKED_BY_INVOICE` (F6 bis), 422 `MANDATE_NOT_CANCELABLE`, 404 without association profile, 502
  * `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
  *
  * `GET /` answers 200 with the state of the "Mandat de prélèvement" tab (database only), 404 without association profile.
@@ -220,7 +220,8 @@ class DirectDebitMandateController(
     @Operation(
         summary = "Revoke the SEPA direct debit mandate",
         description = "Cancels at Qonto the mandate awaiting its signature, if any, then the signed one: collection is " +
-            "suspended and the next publication requires a new mandate. When Qonto " +
+            "suspended and the next publication requires a new mandate. Refused (409) while a signed mandate must " +
+            "stay in force: a campaign published or paused, an invoice not paid, a donation still to bill. When Qonto " +
             "refuses (a debit being processed): 422 MANDATE_NOT_CANCELABLE, the mandate stays in force.",
     )
     @ApiResponses(
@@ -230,7 +231,9 @@ class DirectDebitMandateController(
         ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
         ApiResponse(
             responseCode = "409",
-            description = "NO_ACTIVE_MANDATE: nothing to revoke; or SIGNATURE_ALREADY_IN_PROGRESS: a request is being created",
+            description = "NO_ACTIVE_MANDATE: nothing to revoke; SIGNATURE_ALREADY_IN_PROGRESS: a request is being " +
+                "created; REVOCATION_BLOCKED_BY_CAMPAIGN: a campaign is published or paused; REVOCATION_BLOCKED_BY_INVOICE: " +
+                "an invoice is not paid or a donation is still to bill",
             content = [Content()],
         ),
         ApiResponse(

@@ -52,6 +52,8 @@ const dto = (state: DirectDebitMandateTabState, extra: Partial<DirectDebitMandat
   lastSignerRole: null,
   creditorName: 'CommonLink SAS',
   creditorIdentifier: 'FR77ZZZ8B4614',
+  revocable: true,
+  revocationBlockedBy: null,
   ...extra,
 });
 

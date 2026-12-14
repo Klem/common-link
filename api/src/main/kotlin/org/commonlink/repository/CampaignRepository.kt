@@ -65,6 +65,9 @@ interface CampaignRepository : JpaRepository<Campaign, UUID> {
     @EntityGraph(attributePaths = ["milestones"])
     fun findWithDetailsByIdAndAssociationId(id: UUID, associationId: UUID): Optional<Campaign>
 
+    /** Whether the association has a campaign in one of [statuses] (revocation guard of F6 bis). */
+    fun existsByAssociationIdAndStatusIn(associationId: UUID, statuses: Collection<CampaignStatus>): Boolean
+
     /** Count of campaigns with the given status for the association. */
     fun countByAssociationIdAndStatus(associationId: UUID, status: CampaignStatus): Long
 

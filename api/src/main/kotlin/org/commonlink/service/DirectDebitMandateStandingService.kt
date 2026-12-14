@@ -76,6 +76,7 @@ class DirectDebitMandateStandingService(
     private val profileRepository: AssociationProfileRepository,
     private val documentRepository: DirectDebitMandateDocumentRepository,
     private val creditor: SepaCreditorProperties,
+    private val revocationGuard: DirectDebitMandateRevocationGuard,
 ) {
     /** Clock of the lapse; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -149,7 +150,8 @@ class DirectDebitMandateStandingService(
     /**
      * The state of the "Mandat de prélèvement" tab for the association of user [userId]: the mandate shown
      * ([DirectDebitMandateStanding.shown]), the request awaiting its signature, the last signer declared (to prefill
-     * the form) and CommonLink as creditor (the same source as the PDF).
+     * the form), CommonLink as creditor (the same source as the PDF), and whether it can be revoked
+     * ([DirectDebitMandateRevocationGuard], read only with a signed mandate).
      *
      * @throws UserNotFoundException when [userId] has no association profile (404).
      */
@@ -161,6 +163,7 @@ class DirectDebitMandateStandingService(
         val active = standing.active
         val inFlight = standing.inFlight
         val shown = standing.shown
+        val blocker = active?.let { revocationGuard.blockerOf(profile.id!!) }
         val state = when {
             active != null && standing.lapsed -> DirectDebitMandateTabState.LAPSED
             active != null -> DirectDebitMandateTabState.ACTIVE
@@ -187,6 +190,8 @@ class DirectDebitMandateStandingService(
             lastSignerRole = profile.debitMandateSignerRole,
             creditorName = creditor.name,
             creditorIdentifier = creditor.ics,
+            revocable = (active != null || inFlight != null) && blocker == null,
+            revocationBlockedBy = blocker,
         )
     }
 }

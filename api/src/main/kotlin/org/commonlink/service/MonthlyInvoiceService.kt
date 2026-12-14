@@ -147,6 +147,21 @@ class MonthlyInvoiceService(
     }
 
     /**
+     * Whether a coming pass of the 1st will bill a donation of [associationId] at [now]: a donation collected, unbilled,
+     * on or after the floor of the first month still open (the current month when the previous one is closed, else the
+     * previous one). Older unbilled donations are never billed automatically (decision Q2) and do not count.
+     */
+    fun hasDonationsToBill(associationId: UUID): Boolean = hasDonationsToBill(associationId, clock.instant())
+
+    /** [hasDonationsToBill] at [now]. */
+    internal fun hasDonationsToBill(associationId: UUID, now: Instant): Boolean {
+        val current = BillingPeriod.monthOf(now)
+        val previousClosed = runRepository.findByIdOrNull(current.minusMonths(1).atDay(1))?.completedAt != null
+        val firstOpen = if (previousClosed) current else current.minusMonths(1)
+        return invoiceRepository.existsBillableDonationSince(associationId, BillingPeriod.floorOf(firstOpen))
+    }
+
+    /**
      * Estimate of the current Paris month for [associationId] at [now]: the donations the next pass would take for it,
      * i.e. collected, unbilled, in the current month, plus those of the previous month when that month is already
      * closed (late donations, plan F3.5); otherwise they still wait for the previous month's invoice. Grouped into

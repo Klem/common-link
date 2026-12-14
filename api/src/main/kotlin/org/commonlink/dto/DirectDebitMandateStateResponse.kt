@@ -31,6 +31,18 @@ enum class DirectDebitMandateTabState {
 }
 
 /**
+ * What keeps the association from revoking its signed mandate (billing sprint F6 bis): the tab hides the « Révoquer »
+ * button and shows « Pour arrêter… ». A contract with the front: never rename a value.
+ */
+enum class DirectDebitMandateRevocationBlocker {
+    /** A campaign is published, paused, or waiting for a revert to draft. */
+    CAMPAIGN,
+
+    /** An invoice is not paid yet, or a donation collected and not billed yet will be. */
+    INVOICE,
+}
+
+/**
  * The signature request awaiting its signature on Qonto's page, as CommonLink recorded it ("Demandée le … par …").
  *
  * @param requestedAt When the request was made.
@@ -70,6 +82,9 @@ data class DirectDebitMandatePendingRequest(
  * @param lastSignerRole Role of [lastSignerName].
  * @param creditorName CommonLink as SEPA creditor, as on the PDF.
  * @param creditorIdentifier CommonLink's SEPA Creditor Identifier (ICS), as on the PDF.
+ * @param revocable Whether `POST .../revocation` would be accepted (F6 bis): a mandate to revoke or cancel, and nothing
+ *   keeping a signed one in force.
+ * @param revocationBlockedBy What keeps the signed mandate in force; null without a signed mandate or when nothing does.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -90,4 +105,6 @@ data class DirectDebitMandateStateResponse(
     val lastSignerRole: String?,
     val creditorName: String,
     val creditorIdentifier: String,
+    val revocable: Boolean,
+    val revocationBlockedBy: DirectDebitMandateRevocationBlocker?,
 )

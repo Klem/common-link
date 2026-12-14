@@ -178,6 +178,29 @@ class BillingInvoiceRepositoryTest(
     }
 
     @Test
+    fun `revocation guard reads - published campaign, invoice not paid, donation still to bill since the floor`() {
+        val id = association.id!!
+        assertTrue(campaignRepository.existsByAssociationIdAndStatusIn(id, setOf(CampaignStatus.LIVE, CampaignStatus.PAUSED)))
+        assertFalse(campaignRepository.existsByAssociationIdAndStatusIn(id, setOf(CampaignStatus.PAUSED, CampaignStatus.REVERT_REQUESTED)))
+
+        assertFalse(invoiceRepository.existsByAssociationIdAndStatusNot(id, BillingInvoiceStatus.PAID))
+        val paid = persisted(invoice(id, YearMonth.of(2026, 11)).apply { status = BillingInvoiceStatus.PAID })
+        assertFalse(invoiceRepository.existsByAssociationIdAndStatusNot(id, BillingInvoiceStatus.PAID))
+        persisted(invoice(id, YearMonth.of(2026, 12)).apply { status = BillingInvoiceStatus.SENT })
+        assertTrue(invoiceRepository.existsByAssociationIdAndStatusNot(id, BillingInvoiceStatus.PAID))
+
+        donation(floor.minusSeconds(1))
+        donation(null)
+        assertFalse(invoiceRepository.existsBillableDonationSince(id, floor))
+        val billed = donation(floor)
+        linked(billed, paid)
+        assertFalse(invoiceRepository.existsBillableDonationSince(id, floor))
+        donation(floor.plusSeconds(1))
+        assertTrue(invoiceRepository.existsBillableDonationSince(id, floor))
+        assertFalse(invoiceRepository.existsBillableDonationSince(association("billing-guard-other").id!!, floor))
+    }
+
+    @Test
     fun `unbilled below floor - counted per association, billed and recent donations not counted`() {
         donation(floor.minusSeconds(1))
         donation(floor.minus(40, ChronoUnit.DAYS))
