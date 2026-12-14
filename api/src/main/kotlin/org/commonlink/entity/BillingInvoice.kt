@@ -215,6 +215,13 @@ class BillingInvoice(
     @Column(name = "qonto_checked_at")
     var qontoCheckedAt: Instant? = null,
 
+    /**
+     * The direct debit mandate announced by the e-mail sent at its signature (F6 bis, V121, C6): the debit is then
+     * created on this mandate only; null otherwise (the rule of F5 on the signature date applies).
+     */
+    @Column(name = "announced_mandate_id")
+    var announcedMandateId: UUID? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,
 

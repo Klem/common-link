@@ -786,6 +786,45 @@ enum class DirectDebitMandateStatus {
     UNRECOGNISED,
 }
 
+/**
+ * Why a signed [DirectDebitMandate] ended (billing sprint F6 bis, V121, decision 12): written when it leaves
+ * [DirectDebitMandateStatus.APPROVED]. Only [REVOKED_BY_ASSOCIATION], [CANCELED_OUTSIDE] and [REVOKED_BY_BANK] are a
+ * revocation (collection suspended, invoices due to be paid by transfer, e-mail 7). Stored as a string column with a
+ * CHECK constraint whose values must stay identical to these entries.
+ */
+enum class DirectDebitMandateEndReason {
+    /** Revoked by the association with the « Révoquer » button. */
+    REVOKED_BY_ASSOCIATION,
+
+    /** Canceled at Qonto outside the platform (e.g. by the finance team after a revocation received by the bank). */
+    CANCELED_OUTSIDE,
+
+    /** Canceled by CommonLink after a debit rejected for a revocation reason (MD01, AC06). */
+    REVOKED_BY_BANK,
+
+    /** Ended by CommonLink once the last campaign is closed and every invoice is paid. Not a revocation. */
+    AUTOMATIC_END,
+
+    /** Replaced by a new signed mandate (account change, lapsed mandate). Not a revocation. */
+    REPLACED;
+
+    /** Whether this end is a revocation (suspends the collection, triggers the billing effects). */
+    val isRevocation: Boolean
+        get() = this == REVOKED_BY_ASSOCIATION || this == CANCELED_OUTSIDE || this == REVOKED_BY_BANK
+}
+
+/**
+ * Which e-mail a [DirectDebitMandateNotice] is (billing sprint F6 bis, V121). Stored as a string column with a CHECK
+ * constraint whose values must stay identical to these entries.
+ */
+enum class DirectDebitMandateNoticeKind {
+    /** E-mail 7: the mandate was revoked (collection suspended, invoices due to be paid by transfer). */
+    REVOKED,
+
+    /** The invoices still due are debited on the new signed mandate: their date and amounts (prior notification). */
+    SIGNED_WITH_DUE,
+}
+
 /** What a stored [QontoMandateResponse] answered. CHECK constraint in V108, identical to these entries. */
 enum class QontoMandateResponseKind {
     /** Response to the creation of the mandate (`POST /v2/sepa/direct_debit_mandates`). */
