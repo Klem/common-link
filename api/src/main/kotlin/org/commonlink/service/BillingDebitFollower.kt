@@ -100,9 +100,11 @@ class BillingDebitFollower(
     }
 
     /**
-     * Marks `PAID` [invoice] paid at Qonto (C82) and records it. Qonto refusing: the invoice is re-read, already `paid`
-     * (a transfer arrived as well, F6 plan D, alerted then) → recorded; otherwise alerted (repeated at most once per
-     * cooldown). Qonto unreachable → retried at the next pass.
+     * Marks `PAID` [invoice] paid at Qonto (C82) and records it. Qonto refusing: the invoice is re-read; already `paid`
+     * → recorded, silently when Qonto's payment day is the day sent (our own earlier call whose answer was lost),
+     * otherwise with the alert [TechnicalAlertKind.BILLING_DEBIT_TRANSFER_OVERLAP] (a transfer paid it as well, possibly
+     * within the hour before the [BillingTransferWatcher] re-read it: the finance team refunds the transfer by hand);
+     * not `paid` → alerted (repeated at most once per cooldown). Qonto unreachable → retried at the next pass.
      *
      * @return true when recorded by this call.
      */
@@ -114,7 +116,8 @@ class BillingDebitFollower(
             log.warn("Invoice {} not marked paid at Qonto yet: {}", invoice.id, ex.javaClass.simpleName)
             return false
         } catch (ex: QontoRequestRefusedException) {
-            if (qontoStatusOf(invoice, accessToken) != "paid") {
+            val qonto = qontoInvoiceOf(invoice, accessToken)
+            if (qonto?.status != "paid") {
                 log.warn("Qonto refused to mark invoice {} paid: {}", invoice.id, ex.message)
                 alert(
                     TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "marquage payé refusé",
@@ -123,7 +126,18 @@ class BillingDebitFollower(
                 )
                 return false
             }
-            log.info("Invoice {} already paid at Qonto", invoice.id)
+            val qontoDay = BillingPeriod.dayOf(BillingDebitService.paidAtOf(qonto.paidAt, now()))
+            if (qontoDay != BillingPeriod.dayOf(paidAt)) {
+                log.warn("Invoice {} paid at Qonto on {} besides its settled debit: alerted", invoice.id, qontoDay)
+                alert(
+                    TechnicalAlertKind.BILLING_DEBIT_TRANSFER_OVERLAP, invoice, "virement et prélèvement réglés",
+                    "prélèvement réglé le ${MonthlyInvoiceTexts.date(BillingPeriod.dayOf(paidAt))}, mais la facture était déjà payée chez Qonto " +
+                        "le ${MonthlyInvoiceTexts.date(qontoDay)} (virement ou marquage à la main)",
+                    "vérifier dans Qonto, puis rembourser le virement à l'association à la main (e-mail 8)",
+                )
+            } else {
+                log.info("Invoice {} already paid at Qonto", invoice.id)
+            }
         }
         return store.markQontoPaid(invoice.id, now())
     }
@@ -157,9 +171,12 @@ class BillingDebitFollower(
     }
 
     /** Status of [invoice] at Qonto, re-read after a refusal; null when Qonto does not answer it. */
-    private fun qontoStatusOf(invoice: BillingInvoice, accessToken: String): String? =
+    private fun qontoStatusOf(invoice: BillingInvoice, accessToken: String): String? = qontoInvoiceOf(invoice, accessToken)?.status
+
+    /** [invoice] at Qonto, re-read after a refusal; null when Qonto does not answer it. */
+    private fun qontoInvoiceOf(invoice: BillingInvoice, accessToken: String): QontoInvoice? =
         try {
-            gateway.getInvoice(accessToken, invoice.qontoInvoiceId!!).status
+            gateway.getInvoice(accessToken, invoice.qontoInvoiceId!!)
         } catch (read: QontoException) {
             if (read is QontoUnauthorizedException) throw read
             null

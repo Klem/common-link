@@ -254,15 +254,37 @@ class BillingDebitFollowerTest {
     }
 
     @Test
-    fun `marking paid refused but Qonto already shows the invoice paid (a transfer as well) - recorded, no alert`() {
+    fun `marking paid refused, Qonto shows it paid on the day sent (our own answer lost) - recorded, no alert`() {
         val paid = invoice(BillingInvoiceStatus.PAID)
+        val day = BillingPeriod.dayOf(paid.paidAt!!)
         every { gateway.markInvoiceAsPaid("token", "qi-1", any()) } throws QontoRequestRefusedException("POST", 422, "invalid")
-        every { gateway.getInvoice("token", "qi-1") } returns mockk { every { status } returns "paid" }
+        every { gateway.getInvoice("token", "qi-1") } returns mockk {
+            every { status } returns "paid"
+            every { paidAt } returns day.toString()
+        }
         every { store.markQontoPaid(INVOICE_ID, now) } returns true
 
         assertTrue(follower().markPaid(paid, "token"))
 
         verify(exactly = 0) { alerts.reportForSubject(any(), any(), any()) }
+    }
+
+    @Test
+    fun `marking paid refused, Qonto shows it paid on another day (a transfer as well) - recorded, overlap alerted once`() {
+        val paid = invoice(BillingInvoiceStatus.PAID)
+        val day = BillingPeriod.dayOf(paid.paidAt!!)
+        every { profileRepository.findById(associationId) } returns Optional.empty()
+        every { gateway.markInvoiceAsPaid("token", "qi-1", any()) } throws QontoRequestRefusedException("POST", 422, "invalid")
+        every { gateway.getInvoice("token", "qi-1") } returns mockk {
+            every { status } returns "paid"
+            every { paidAt } returns day.minusDays(2).toString()
+        }
+        every { store.markQontoPaid(INVOICE_ID, now) } returns true
+
+        assertTrue(follower().markPaid(paid, "token"))
+
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_TRANSFER_OVERLAP, any(), any()) }
+        verify { store.markQontoPaid(INVOICE_ID, now) }
     }
 
     private companion object {
