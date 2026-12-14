@@ -183,7 +183,7 @@ class MonthlyInvoiceIssueServiceTest {
             assertEquals(ourIban, iban)
             assertEquals(listOf("Commission CommonLink 8 % HT", "Commission CommonLink 8 % HT"), items.map { it.title })
             assertEquals(
-                "Dons encaissés en novembre 2026 non inclus dans la facture n° F-2026-009 (base : 12,00 €)",
+                "Dons encaissés en novembre 2026 non facturés jusqu'ici (base : 12,00 €)",
                 items[0].description,
             )
             assertEquals("8 % HT des dons encaissés du 01/12 au 31/12/2026 (base : 1 000,00 €)", items[1].description)

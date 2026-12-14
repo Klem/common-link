@@ -442,16 +442,21 @@ class SmtpEmailService(
     }
 
     /**
-     * Sends the monthly invoice e-mail (billing sprint F4, plan F4.5; texts to be validated by Julian, C19), HTML with
-     * [SIGNATURE_HTML]: multipart with the PDF attached for the [BillingInvoiceSendChannel.EMAIL] version, plain for the
-     * [BillingInvoiceSendChannel.E_INVOICE] version (the invoice went by the e-invoicing network: « vous est envoyée »,
-     * never « a été transmise », since Qonto only accepted it). The settlement block announces the direct debit (the
-     * announced date, masked account, RUM, ICS) or the transfer (our IBAN and BIC, the invoice number as reference, the
-     * announced date as deadline); our IBAN appears in the transfer block only. When the announced date is not the
-     * printed due date (the e-mail left too late for it, or after it), one sentence says the due date is moved to it to
-     * leave the 10 days of notice, without penalty. Every value is HTML-escaped. The direct debit block says a reminder
-     * leaves 5 days before (F5, C87; text to be validated by Julian). No link to the association's space until the
-     * Billing screen is online (Julian's text of 10/12/2026, billing part 2).
+     * Sends the monthly invoice e-mail (billing sprint F4, plan F4.5), e-mail 1 of Julian's texts of 10/12/2026
+     * (`billing-email-drafts.md` attached to « Facturation partie 2 »), HTML with [BILLING_SIGNATURE_HTML]: multipart
+     * with the PDF attached for the [BillingInvoiceSendChannel.EMAIL] version (« est jointe à cet e-mail »), plain for
+     * the [BillingInvoiceSendChannel.E_INVOICE] version (« vous a été envoyée sur votre plateforme de facturation
+     * électronique »). The amount, in bold, is followed by « (8 % HT des dons encaissés en {mois}, soit {base}, plus la
+     * TVA) », the invoice's frozen rate, billed month and base, word for word.
+     *
+     * The direct debit block (Julian's e-mail 1): the announced date in bold, the masked account, « RUM …, créancier
+     * CommonLink, ICS … », then « Vous n'avez rien à faire… Nous vous enverrons un rappel 5 jours avant. ». The transfer
+     * block, absent from Julian's e-mail 1, takes the layout of his e-mail 6: the announced date as deadline, then
+     * beneficiary, our IBAN and BIC, and the invoice number as reference in bold; our IBAN appears in this block only.
+     * When the announced date is not the printed due date (the e-mail left too late for it, or after it), one sentence
+     * says the due date is moved to it to leave the 10 days of notice, without penalty (not in Julian's file). Every
+     * value is HTML-escaped. No link to the association's space until the Billing screen is online (Julian's e-mail 1:
+     * « n'apparaît que si l'écran Facturation est en ligne »).
      */
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
@@ -460,27 +465,36 @@ class SmtpEmailService(
         helper.setFrom(from)
         helper.setTo(email.recipient)
         helper.setSubject(email.subject())
-        val heading = "Votre facture CommonLink n° ${escapeHtml(email.invoiceNumber)} (${MonthlyInvoiceTexts.month(email.billedMonth)})"
+        val month = MonthlyInvoiceTexts.month(email.billedMonth)
+        val heading = "Votre facture CommonLink de $month (n° ${escapeHtml(email.invoiceNumber)})"
         val intro = if (withPdf) {
             "<p>$heading est jointe à cet e-mail.</p>"
         } else {
-            "<p>$heading vous est envoyée par le réseau de la facture électronique, sur votre plateforme de facturation.</p>"
+            "<p>$heading vous a été envoyée sur votre plateforme de facturation électronique.</p>"
         }
-        val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
+        val amountLine = "<li>Montant : <strong>${MonthlyInvoiceTexts.euros(email.totalAmount)} TTC</strong> " +
+            "(${MonthlyInvoiceTexts.percent(email.feeRate)} HT des dons encaissés en $month, " +
+            "soit ${MonthlyInvoiceTexts.euros(email.baseAmount)}, plus la TVA).</li>"
         val due = MonthlyInvoiceTexts.longDate(email.settlementDate)
         val settlement = when (email.settlement) {
             BillingInvoiceSettlement.DIRECT_DEBIT -> """
                 <ul>
-                <li>Montant : $amount TTC.</li>
-                <li>Prélèvement : le $due, sur le compte ${escapeHtml(email.maskedIban!!)}.</li>
-                <li>Mandat de prélèvement : référence (RUM) ${escapeHtml(email.uniqueMandateReference!!)} ; créancier ${escapeHtml(email.creditorName)}, identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}.</li>
+                $amountLine
+                <li>Prélèvement : <strong>le $due</strong>, sur le compte ${escapeHtml(email.maskedIban!!)}.</li>
+                <li>Mandat de prélèvement : RUM ${escapeHtml(email.uniqueMandateReference!!)}, créancier $CREDITOR_NAME, ICS ${escapeHtml(email.creditorIcs)}.</li>
                 </ul>
-                <p>Vous n'avez rien à faire : le montant sera prélevé à cette date. Un rappel vous sera envoyé ${BillingPeriod.REMINDER_DAYS} jours avant le prélèvement.</p>
+                <p>Vous n'avez rien à faire : le montant sera prélevé à cette date. Nous vous enverrons un rappel ${BillingPeriod.REMINDER_DAYS} jours avant.</p>
             """.trimIndent()
             BillingInvoiceSettlement.TRANSFER -> """
                 <ul>
-                <li>Montant : $amount TTC, à régler par virement au plus tard le $due.</li>
-                <li>Bénéficiaire : ${escapeHtml(email.creditorName)} ; IBAN ${escapeHtml(email.creditorIban!!)}${email.creditorBic?.let { " ; BIC " + escapeHtml(it) } ?: ""} ; référence à indiquer : ${escapeHtml(email.invoiceNumber)}.</li>
+                $amountLine
+                </ul>
+                <p>Cette facture se règle par virement, au plus tard le <strong>$due</strong> :</p>
+                <ul>
+                <li>Bénéficiaire : $CREDITOR_NAME</li>
+                <li>IBAN : ${escapeHtml(email.creditorIban!!)}</li>
+                ${email.creditorBic?.let { "<li>BIC : ${escapeHtml(it)}</li>" } ?: ""}
+                <li>Référence à indiquer : <strong>${escapeHtml(email.invoiceNumber)}</strong></li>
                 </ul>
             """.trimIndent()
         }
@@ -490,15 +504,16 @@ class SmtpEmailService(
         } else {
             null
         }
-        setSignedHtml(helper, listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved).joinToString("\n"))
+        setSignedHtml(helper, listOfNotNull("<p>Bonjour,</p>", intro, settlement, moved).joinToString("\n"), BILLING_SIGNATURE_HTML)
         if (withPdf) helper.addAttachment(email.pdfFileName!!, ByteArrayDataSource(email.pdfBytes!!, "application/pdf"))
         mailSender.send(message)
     }
 
     /**
-     * Sends the reminder of an association's debits on one date (billing sprint F5, C86; draft to be validated by
-     * Julian, C87): the date, the debited account (masked), the mandate's RUM and CommonLink's ICS, one line per invoice
-     * (number, billed month, amount including VAT) and the total. Never our IBAN. Every value is HTML-escaped.
+     * Sends the reminder of an association's debits on one date (billing sprint F5, C86), e-mail 2 of Julian's texts of
+     * 10/12/2026 word for word, with [BILLING_SIGNATURE_HTML]: the date, the total in bold, the debited account (masked)
+     * and the mandate's RUM, one line per invoice (number, billed month, amount), then « Pensez à approvisionner le
+     * compte d'ici là. ». Never our IBAN, no link. Every value is HTML-escaped.
      */
     override fun sendDirectDebitReminder(email: DirectDebitReminderEmail) {
         val message = mailSender.createMimeMessage()
@@ -507,38 +522,27 @@ class SmtpEmailService(
         helper.setTo(email.recipient)
         helper.setSubject(email.subject())
         val lines = email.invoices.joinToString("\n") {
-            "<li>facture n° ${escapeHtml(it.number)} (${MonthlyInvoiceTexts.month(it.billedMonth)}) : ${MonthlyInvoiceTexts.euros(it.totalAmount)} TTC</li>"
+            "<li>facture n° ${escapeHtml(it.number)} (${MonthlyInvoiceTexts.month(it.billedMonth)}) : ${MonthlyInvoiceTexts.euros(it.totalAmount)}</li>"
         }
-        val perInvoice = if (email.invoices.size > 1) ", en un prélèvement par facture" else ""
-        val link = escapeHtml(email.dashboardUrl)
-        setSignedHtml(
-            helper,
-            """
-            <p>Bonjour,</p>
-            <p>Le ${MonthlyInvoiceTexts.longDate(email.collectionDate)}, nous prélèverons sur le compte ${escapeHtml(email.maskedIban)}
-            (mandat de prélèvement, référence (RUM) ${escapeHtml(email.uniqueMandateReference)} ; créancier ${escapeHtml(email.creditorName)},
-            identifiant créancier SEPA (ICS) ${escapeHtml(email.creditorIcs)}) :</p>
-            <ul>
-            $lines
-            </ul>
-            <p>Total : ${MonthlyInvoiceTexts.euros(email.total)}$perInvoice.</p>
-            <p>Merci de vérifier que le compte est suffisamment approvisionné à cette date. Vous n'avez rien d'autre à faire.</p>
-            <p>Votre espace CommonLink : <a href="$link">$link</a></p>
-            """.trimIndent(),
-        )
+        val intro = "<p>Le ${MonthlyInvoiceTexts.longDate(email.collectionDate)}, nous prélèverons " +
+            "<strong>${MonthlyInvoiceTexts.euros(email.total)}</strong> sur le compte ${escapeHtml(email.maskedIban)} " +
+            "(mandat de prélèvement RUM ${escapeHtml(email.uniqueMandateReference)}) :</p>"
+        val body = listOf("<p>Bonjour,</p>", intro, "<ul>\n$lines\n</ul>", "<p>Pensez à approvisionner le compte d'ici là.</p>")
+        setSignedHtml(helper, body.joinToString("\n"), BILLING_SIGNATURE_HTML)
         mailSender.send(message)
     }
 
     /**
-     * Sets [body] as the HTML content of the mail, followed by [SIGNATURE_HTML]. Every mail sent by this service goes
+     * Sets [body] as the HTML content of the mail, followed by [signature]. Every mail sent by this service goes
      * through here, so the signature (company identity and ORIAS registration) is present exactly once in each of them,
      * association, donor, curator, compliance and technical alerts alike.
      *
-     * @param helper The helper of the message being built.
-     * @param body   The mail-specific HTML, without any closing formula — the signature carries it.
+     * @param helper    The helper of the message being built.
+     * @param body      The mail-specific HTML, without any closing formula — the signature carries it.
+     * @param signature [SIGNATURE_HTML] by default; [BILLING_SIGNATURE_HTML] for the billing e-mails.
      */
-    private fun setSignedHtml(helper: MimeMessageHelper, body: String) {
-        helper.setText("$body\n$SIGNATURE_HTML", true)
+    private fun setSignedHtml(helper: MimeMessageHelper, body: String, signature: String = SIGNATURE_HTML) {
+        helper.setText("$body\n$signature", true)
     }
 
     /** Minimal HTML escaping for values interpolated into an HTML mail body. */
@@ -549,13 +553,24 @@ class SmtpEmailService(
         .replace("\"", "&quot;")
 
     companion object {
-        /** Closing formula and legal identity appended to every mail (see [setSignedHtml]). */
-        internal val SIGNATURE_HTML = """
-            <p>Merci de votre confiance !<br>L'équipe CommonLink</p>
+        /** Creditor and beneficiary named in the billing e-mails, as Julian's texts of 10/12/2026 write it. */
+        private const val CREDITOR_NAME = "CommonLink"
+
+        /** Company identity and ORIAS registration, closing every mail (see [setSignedHtml]). */
+        private val LEGAL_IDENTITY_HTML = """
             <p style="font-size:12px;color:#666">CommonLink SAS, 1047 Chemin des Impiniers, 06220 Vallauris.<br>
             Web : <a href="https://www.common-link.org">https://www.common-link.org</a><br>
             Courriel : <a href="mailto:contact@common-link.org">contact@common-link.org</a><br>
             Immatriculation ORIAS : 26010395</p>
         """.trimIndent()
+
+        /** Closing formula and legal identity appended to every mail but the billing ones (see [setSignedHtml]). */
+        internal val SIGNATURE_HTML = "<p>Merci de votre confiance !<br>L'équipe CommonLink</p>\n$LEGAL_IDENTITY_HTML"
+
+        /**
+         * Signature of the billing e-mails (invoice, reminder): « L'équipe CommonLink » alone, Julian's rules of
+         * 10/12/2026 (signature « L'équipe CommonLink », never « Merci de… »), then the legal identity.
+         */
+        internal val BILLING_SIGNATURE_HTML = "<p>L'équipe CommonLink</p>\n$LEGAL_IDENTITY_HTML"
     }
 }

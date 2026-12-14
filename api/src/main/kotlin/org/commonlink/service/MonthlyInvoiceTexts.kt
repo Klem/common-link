@@ -18,10 +18,9 @@ import java.util.Locale
  * - Title of every line: « Commission CommonLink 8 % HT » (the word of the terms of use, Julian's answer J11; on
  *   CommonLink's screens it is never « commission »).
  * - Month line: « 8 % HT des dons encaissés du 01/12 au 31/12/2026 (base : 1 000,00 €) » (decision 7).
- * - Late line citing the invoice of its month: « Dons encaissés en décembre 2026 non inclus dans la facture
- *   n° F-2027-004 (base : 12,00 €) » (Julian's answer J19).
- * - Late line whose month had no invoice: « Dons encaissés en décembre 2026 non facturés jusqu'ici (base : 12,00 €) »
- *   (proposal J25 of the mail of 09/12, applied while Julian has not answered).
+ * - Late line, whether or not its month had an invoice: « Dons encaissés en décembre 2026 non facturés jusqu'ici
+ *   (base : 12,00 €) » (Julian's answer J25 of 10/12/2026: « pour tous les cas »). The line still references the
+ *   invoice of its month in the database (V116); its number is no longer printed.
  *
  * Amounts: decimal comma, a no-break space (U+00A0) between thousands and before « € »; set explicitly, since the
  * JDK's French locale groups with a narrow no-break space (U+202F). Months in words ([Locale.FRENCH]), dates
@@ -38,8 +37,8 @@ object MonthlyInvoiceTexts {
     /** Qonto's limit for an item description (the stricter of its text and its schema). */
     const val MAX_DESCRIPTION_LENGTH = 300
 
-    /** Description of a late line whose month had no invoice to cite: proposal J25, pending Julian's answer. */
-    private const val UNREFERENCED_LATE_LINE = "Dons encaissés en %s non facturés jusqu'ici (base : %s)"
+    /** Description of every late line: Julian's answer J25 of 10/12/2026. */
+    private const val LATE_LINE = "Dons encaissés en %s non facturés jusqu'ici (base : %s)"
 
     private val FRENCH = Locale.FRENCH
     private val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM", FRENCH)
@@ -84,13 +83,9 @@ object MonthlyInvoiceTexts {
 
     /**
      * Description of [line] (see the class description): the month line names the first and last day of the billed
-     * month; a late line names its month and cites [referencedNumber], the Qonto number of the invoice of that month,
-     * when the line cites one.
-     *
-     * @throws IllegalArgumentException when a late line cites an invoice but [referencedNumber] is blank: never an
-     *   empty « n° » (F3bis.11, Q5).
+     * month; a late line names its month, in the same words whether or not it references an invoice (J25).
      */
-    fun lineDescription(line: BillingInvoiceLine, referencedNumber: String?): String {
+    fun lineDescription(line: BillingInvoiceLine): String {
         val base = euros(line.baseAmount)
         if (!line.isLate()) {
             val first = line.periodMonth.atDay(1)
@@ -98,9 +93,7 @@ object MonthlyInvoiceTexts {
             return "${percent(line.feeRate)} HT des dons encaissés du " +
                 "${first.format(DAY_MONTH)} au ${last.format(DAY_MONTH_YEAR)} (base : $base)"
         }
-        if (line.referencedInvoiceId == null) return UNREFERENCED_LATE_LINE.format(month(line.sourceMonth), base)
-        require(!referencedNumber.isNullOrBlank()) { "a late line citing an invoice needs that invoice's number" }
-        return "Dons encaissés en ${month(line.sourceMonth)} non inclus dans la facture n° $referencedNumber (base : $base)"
+        return LATE_LINE.format(month(line.sourceMonth), base)
     }
 
     /**
@@ -108,9 +101,9 @@ object MonthlyInvoiceTexts {
      * VAT rate = the line's (fractions, as Qonto expects). Qonto then computes the line's VAT exactly as
      * [BillingCalculator] did (rounded on the line).
      */
-    fun item(line: BillingInvoiceLine, referencedNumber: String?): QontoInvoiceItem = QontoInvoiceItem(
+    fun item(line: BillingInvoiceLine): QontoInvoiceItem = QontoInvoiceItem(
         title = lineTitle(line.feeRate),
-        description = lineDescription(line, referencedNumber),
+        description = lineDescription(line),
         quantity = BigDecimal.ONE,
         unitPrice = line.netAmount.setScale(2, RoundingMode.UNNECESSARY),
         vatRate = line.vatRate,

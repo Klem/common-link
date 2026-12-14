@@ -361,17 +361,14 @@ class MonthlyInvoiceIssueService(
         if (lines.isEmpty() || !sumsMatch(invoice, lines)) {
             return Conditions.Waiting(BillingInvoiceIssueProblem.LINES_MISMATCH, "la facture n'a pas de lignes, ou ses lignes ne font pas son total")
         }
-        val numbers = mutableMapOf<UUID, String>()
         lines.filter { it.referencedInvoiceId != null }.forEach { line ->
             val cited = invoiceRepository.findById(line.referencedInvoiceId!!).orElse(null)
-            val number = cited?.qontoInvoiceNumber
-            if (cited == null || number.isNullOrBlank() || cited.status == BillingInvoiceStatus.BLOCKED) {
+            if (cited == null || cited.qontoInvoiceNumber.isNullOrBlank() || cited.status == BillingInvoiceStatus.BLOCKED) {
                 return Conditions.Waiting(
                     BillingInvoiceIssueProblem.REFERENCED_INVOICE_NOT_ISSUED,
                     "la facture du mois ${line.sourceMonth}, citée par une ligne, n'est pas encore émise (ou est bloquée)",
                 )
             }
-            numbers[line.id] = number
         }
         if (profile.contactEmail.isNullOrBlank()) {
             return Conditions.Waiting(BillingInvoiceIssueProblem.NO_CONTACT_EMAIL, "l'association n'a pas d'adresse de contact")
@@ -394,7 +391,7 @@ class MonthlyInvoiceIssueService(
             is QontoBillingClientResult.Completed -> {
                 val clientId = profile.qontoClientId
                     ?: return Conditions.Waiting(BillingInvoiceIssueProblem.NO_QONTO_CLIENT, "l'association n'est pas encore cliente chez Qonto")
-                Conditions.Ready(clientId, lines.map { MonthlyInvoiceTexts.item(it, numbers[it.id]) })
+                Conditions.Ready(clientId, lines.map { MonthlyInvoiceTexts.item(it) })
             }
         }
     }

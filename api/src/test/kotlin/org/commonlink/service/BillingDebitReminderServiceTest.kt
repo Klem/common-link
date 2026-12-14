@@ -4,8 +4,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import org.commonlink.config.BillingProperties
-import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceSettlement
@@ -53,7 +51,6 @@ class BillingDebitReminderServiceTest {
 
     private fun service() = BillingDebitReminderService(
         invoiceRepository, reminderRepository, mandateRepository, profileRepository, emailService, alerts,
-        BillingProperties(), SepaCreditorProperties("CommonLink SAS", "Paris", "FR77ZZZ8B4614", "RCS"), "http://localhost:3000/",
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     private fun invoice(number: String, sentAt: Instant, month: YearMonth = YearMonth.of(2026, 12)) = BillingInvoice(
@@ -92,8 +89,7 @@ class BillingDebitReminderServiceTest {
 
         assertEquals(listOf("F-2027-001"), email.captured.invoices.map { it.number })
         assertEquals("RUM-1", email.captured.uniqueMandateReference)
-        assertEquals("FR77ZZZ8B4614", email.captured.creditorIcs)
-        assertEquals("http://localhost:3000/fr/dashboard/association", email.captured.dashboardUrl)
+        assertEquals("FR76 •••• •••• •••• •••• 0189", email.captured.maskedIban)
         verify(exactly = 1) { reminderRepository.insertIfAbsent(associationId, date, any()) }
         verify(exactly = 1) { reminderRepository.markSent(associationId, date, any(), 1) }
     }
