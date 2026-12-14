@@ -26,6 +26,8 @@ import org.commonlink.service.BillingNoticeService
 import org.commonlink.service.BillingNoticeStore
 import org.commonlink.service.BillingPeriod
 import org.commonlink.service.BillingQontoContext
+import org.commonlink.service.BillingTransferOutcome
+import org.commonlink.service.BillingTransferWatcher
 import org.commonlink.service.DirectDebitMandateService
 import org.commonlink.service.DirectDebitMandateTransition
 import org.commonlink.service.FakeQontoGateway
@@ -101,9 +103,13 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     private var loseNextCreationAnswer = false
     private val markedPaid = mutableListOf<String>()
 
+    /** Status the Qonto invoices are read with (a transfer makes them `paid`, on 11/01/2027). */
+    private var qontoInvoiceStatus = "unpaid"
+
     private val gateway = object : QontoGateway by fake {
         override fun getInvoice(accessToken: String, invoiceId: String) = QontoInvoice(
-            invoiceId, "F-2027-001", "unpaid", ttc, BigDecimal("16.00"), null, null, null, null, null, null, null, null, null,
+            invoiceId, "F-2027-001", qontoInvoiceStatus, ttc, BigDecimal("16.00"), null, null,
+            if (qontoInvoiceStatus == "paid") "2027-01-11" else null, null, null, null, null, null, null,
         )
 
         override fun markInvoiceAsPaid(accessToken: String, invoiceId: String, paidAt: LocalDate): QontoInvoice {
@@ -134,7 +140,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
-        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -477,6 +483,54 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE, failed.settlementProblem)
         assertNull(failed.transferReason)
         assertNotNull(noticeRepository.findById(notice.id).get().canceledAt)
+    }
+
+    private fun watcher() = BillingTransferWatcher(debitRepository, associationProfileRepository, store, gateway, alerts)
+        .also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    @Test
+    fun `transfer while a debit is scheduled - canceled at Qonto, debit CANCELED and no longer followed, PAID`() {
+        val (invoice, _) = sentInvoice()
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        assertEquals(BillingDebitStatus.SCHEDULED, debit.status)
+        val cutoff = now.minus(BillingTransferWatcher.CHECK_INTERVAL)
+        assertEquals(listOf(invoice.id), invoiceRepository.findToCheckAtQonto(cutoff).map { it.id })
+        qontoInvoiceStatus = "paid"
+
+        assertEquals(BillingTransferOutcome.SETTLED, watcher().check(invoiceRepository.findById(invoice.id).get(), pass))
+
+        val paid = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.PAID, paid.status)
+        assertEquals(Instant.parse("2027-01-10T23:00:00Z"), paid.paidAt)
+        // Paid at Qonto already: nothing left to mark there.
+        assertEquals(now, paid.qontoMarkedPaidAt)
+        assertEquals(BillingDebitStatus.CANCELED, debitRepository.findById(debit.id).get().status)
+        assertEquals("canceled", fake.getDirectDebitSubscription("at", debit.qontoSubscriptionId!!).status)
+        assertEquals(emptyList<UUID>(), invoiceRepository.findToCheckAtQonto(now.plusSeconds(7_200)).map { it.id })
+        assertEquals(emptyList<UUID>(), invoiceRepository.findToMarkPaid().map { it.id })
+        val floor = collectionDate.minusDays(BillingDebitService.SETTLED_FOLLOW_DAYS)
+        assertEquals(emptyList<UUID>(), debitRepository.findToFollow(now.plusSeconds(86_400), now.plusSeconds(86_400), floor).map { it.id })
+    }
+
+    @Test
+    fun `transfer while the debit is collected - alert J21, invoice follows its debit, re-read an hour later`() {
+        val (invoice, _) = sentInvoice()
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        fake.settleCollection(fake.listDirectDebitCollections("at", debit.qontoSubscriptionId!!, 1).collections.single().id, "on_hold")
+        follower().follow(debitRepository.findById(debit.id).get(), "at")
+        assertEquals(BillingDebitStatus.COLLECTED, debitRepository.findById(debit.id).get().status)
+        qontoInvoiceStatus = "paid"
+
+        assertEquals(BillingTransferOutcome.OVERLAP, watcher().check(invoiceRepository.findById(invoice.id).get(), pass))
+
+        val debiting = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.DEBITING, debiting.status)
+        assertEquals(now, debiting.qontoCheckedAt)
+        assertEquals(emptyList<UUID>(), invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)).map { it.id })
+        assertEquals(listOf(invoice.id), invoiceRepository.findToCheckAtQonto(now.plusSeconds(1)).map { it.id })
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_TRANSFER_OVERLAP, any(), any()) }
     }
 
     @Test

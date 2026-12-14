@@ -49,6 +49,7 @@ class BillingDebitServiceTest {
     private val follower = mockk<BillingDebitFollower>()
     private val reminders = mockk<BillingDebitReminderService>()
     private val notices = mockk<BillingNoticeService>(relaxed = true)
+    private val transfers = mockk<BillingTransferWatcher>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
@@ -63,7 +64,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */

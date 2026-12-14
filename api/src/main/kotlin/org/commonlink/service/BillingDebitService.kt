@@ -47,6 +47,7 @@ enum class BillingDebitOutcome {
 
 /** Summary of one debit pass. */
 data class BillingDebitPassReport(
+    val transfers: Int,
     val reminders: Int,
     val notices: Int,
     val creations: Map<BillingDebitOutcome, Int>,
@@ -60,11 +61,13 @@ data class BillingDebitPassReport(
  * [MonthlyInvoiceScheduler] after the issue pass. [runPending], no transaction:
  * 1. `app.billing.debit.enabled` false → nothing (C90);
  * 2. one token and settlement account per pass ([BillingQontoContext.open]);
- * 3. reminders 5 days before ([BillingDebitReminderService.sendDue]), then the notices queued after a failed debit
+ * 3. the invoices still due re-read at Qonto, at most once an hour, looking for a transfer that paid them
+ *    ([BillingTransferWatcher.check], F6), before anything is announced or debited for them;
+ * 4. reminders 5 days before ([BillingDebitReminderService.sendDue]), then the notices queued after a failed debit
  *    ([BillingNoticeService.sendDue], F6: next presentation, postponement, transfer);
- * 4. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
- * 5. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto;
- * 6. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
+ * 5. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
+ * 6. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto;
+ * 7. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
  *    connection ends the pass.
  *
  * **Creation** of a `SENT` invoice's debit, on its announced date as is (C75), from the
@@ -105,6 +108,7 @@ class BillingDebitService(
     private val follower: BillingDebitFollower,
     private val reminderService: BillingDebitReminderService,
     private val noticeService: BillingNoticeService,
+    private val transferWatcher: BillingTransferWatcher,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val alerts: TechnicalAlertService,
@@ -185,11 +189,15 @@ class BillingDebitService(
         val pass = qontoContext.open() ?: return null
         val creations = mutableMapOf<BillingDebitOutcome, Int>()
         val changes = mutableMapOf<BillingDebitChange, Int>()
+        var transfers = 0
         var reminders = 0
         var notices = 0
         var markedPaid = 0
         var failed = 0
         try {
+            invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->
+                if (!runOne(invoice.id) { if (transferWatcher.check(invoice, pass) == BillingTransferOutcome.SETTLED) transfers++ }) failed++
+            }
             reminders = reminderService.sendDue()
             notices = noticeService.sendDue(pass)
             val today = today()
@@ -210,10 +218,10 @@ class BillingDebitService(
         } catch (ex: QontoUnauthorizedException) {
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
-        val report = BillingDebitPassReport(reminders, notices, creations, changes, markedPaid, failed)
+        val report = BillingDebitPassReport(transfers, reminders, notices, creations, changes, markedPaid, failed)
         log.info(
-            "Debit pass: {} reminders, {} notices, creations {}, changes {}, {} marked paid, {} failed",
-            reminders, notices, creations, changes, markedPaid, failed,
+            "Debit pass: {} paid by transfer, {} reminders, {} notices, creations {}, changes {}, {} marked paid, {} failed",
+            transfers, reminders, notices, creations, changes, markedPaid, failed,
         )
         return report
     }
