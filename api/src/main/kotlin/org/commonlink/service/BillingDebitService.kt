@@ -130,9 +130,11 @@ class BillingDebitService(
         private const val WINDOW_SPAN_DAYS = 14L
 
         /**
-         * Whether [mandate] can debit an invoice whose e-mail left at [sentAt] (C76): signed (UTC day, as the mandate tab
-         * and PDF show it) strictly before the Paris day of [sentAt]. Signed the same day = after: its RUM and account
-         * may not be the ones the e-mail announced. Shared with the reminder ([BillingDebitReminderService]).
+         * Whether [mandate] can debit an invoice whose announcing e-mail left at [sentAt] (C76): signed (UTC day, as the
+         * mandate tab and PDF show it) strictly before the Paris day of [sentAt]. Signed the same day = after: its RUM and
+         * account may not be the ones the e-mail announced. The announcing e-mail is the invoice e-mail, or since F6 the
+         * notice of a later presentation ([BillingInvoice.announcedAt]). Shared with the reminder
+         * ([BillingDebitReminderService]) and the notices ([BillingNoticeService]).
          */
         fun announcedByEmail(mandate: DirectDebitMandate, sentAt: Instant): Boolean {
             val signedOn = DirectDebitMandateStandingService.signedOn(mandate.signedAt) ?: return false
@@ -233,9 +235,9 @@ class BillingDebitService(
             ?.takeIf { usable(it, date) }
             ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE,
                 "aucun mandat de prélèvement en vigueur au ${MonthlyInvoiceTexts.date(date)} (révoqué, annulé, caduc ou incomplet)")
-        if (!announcedByEmail(mandate, invoice.sentAt!!)) {
+        if (!announcedByEmail(mandate, invoice.announcedAt()!!)) {
             return notPresented(invoice, BillingInvoiceSettlementProblem.MANDATE_REPLACED,
-                "mandat signé après l'e-mail de facture : son compte et sa référence (RUM) n'ont pas été notifiés 10 jours avant")
+                "mandat signé après l'e-mail qui a annoncé ce prélèvement : son compte et sa référence (RUM) n'ont pas été notifiés 10 jours avant")
         }
         val qontoInvoice = try {
             gateway.getInvoice(pass.accessToken, invoice.qontoInvoiceId!!)

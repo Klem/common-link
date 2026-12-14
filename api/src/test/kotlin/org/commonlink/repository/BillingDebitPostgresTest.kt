@@ -7,6 +7,9 @@ import org.commonlink.config.BillingProperties
 import org.commonlink.config.QontoProperties
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceNotice
+import org.commonlink.entity.BillingInvoiceNoticeKind
+import org.commonlink.entity.BillingInvoiceTransferReason
 import org.commonlink.entity.BillingInvoiceSendChannel
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceSettlementProblem
@@ -71,6 +74,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var debitRepository: BillingDebitRepository
     @Autowired private lateinit var reminderRepository: BillingDebitReminderRepository
     @Autowired private lateinit var mandateRepository: DirectDebitMandateRepository
+    @Autowired private lateinit var noticeRepository: BillingInvoiceNoticeRepository
     @Autowired private lateinit var store: BillingDebitStore
     @Autowired private lateinit var jdbc: JdbcTemplate
 
@@ -128,6 +132,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @AfterEach
     fun cleanUp() {
         jdbc.update("DELETE FROM billing_debit_reminders")
+        jdbc.update("DELETE FROM billing_invoice_notices")
         jdbc.update("DELETE FROM billing_debits")
         jdbc.update("DELETE FROM billing_invoices")
         jdbc.update("DELETE FROM direct_debit_mandates WHERE association_id IN (SELECT id FROM association_profiles WHERE identifier = 'F5PG-TEST')")
@@ -136,7 +141,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     }
 
     /** An association with an approved mandate, signed on 20/12/2026, known to the demo Qonto; its `SENT` invoice. */
-    private fun sentInvoice(): Pair<BillingInvoice, DirectDebitMandate> {
+    private fun sentInvoice(month: YearMonth = YearMonth.of(2026, 12)): Pair<BillingInvoice, DirectDebitMandate> {
         clocks(now)
         val user = userRepository.save(TestFixtures.associationUser(email = "f5pg-${UUID.randomUUID()}@example.com"))
         val profile = associationProfileRepository.save(TestFixtures.associationProfile(user, identifier = "F5PG-TEST"))
@@ -157,10 +162,10 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         val sentAt = Instant.parse("2027-01-01T01:00:00Z")
         val invoice = invoiceRepository.save(
             BillingInvoice(
-                id = UUID.randomUUID(), associationId = profile.id!!, periodMonth = YearMonth.of(2026, 12),
+                id = UUID.randomUUID(), associationId = profile.id!!, periodMonth = month,
                 baseAmount = BigDecimal("1000.00"), feeRate = BigDecimal("0.0800"), netAmount = BigDecimal("80.00"),
                 vatRate = BigDecimal("0.2000"), vatAmount = BigDecimal("16.00"), totalAmount = ttc,
-                status = BillingInvoiceStatus.SENT, qontoInvoiceId = "qi-${UUID.randomUUID()}", qontoInvoiceNumber = "F-2027-001",
+                status = BillingInvoiceStatus.SENT, qontoInvoiceId = "qi-${UUID.randomUUID()}", qontoInvoiceNumber = "F-$month",
                 issueDate = LocalDate.of(2027, 1, 1), dueDate = collectionDate, sentAt = sentAt,
                 sentChannel = BillingInvoiceSendChannel.EMAIL, announcedSettlement = BillingInvoiceSettlement.DIRECT_DEBIT,
                 announcedSettlementDate = collectionDate, issuedAt = sentAt, createdAt = sentAt, updatedAt = sentAt,
@@ -228,27 +233,178 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(subscriptionsAtQonto().single().id, debitRepository.findById(requested.id).get().qontoSubscriptionId)
     }
 
-    @Test
-    fun `rejected for insufficient funds - SETTLEMENT_FAILED, reason kept, nothing presented again, alerted`() {
-        val (invoice, mandate) = sentInvoice()
-        service().create(invoice, pass)
-        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+    /** Creates [invoice]'s debit, then has Qonto end its collection with [status], [group], [code] and re-reads it. */
+    private fun debitEndingWith(invoice: BillingInvoice, status: String, group: String? = null, code: String? = null): BillingDebitChange {
+        service().create(invoiceRepository.findById(invoice.id).get(), pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last()
         val collectionId = fake.listDirectDebitCollections("at", debit.qontoSubscriptionId!!, 1).collections.single().id
-        fake.settleCollection(collectionId, "rejected", "insufficient_funds", "AM04")
+        if (status == "refunded" || status == "returned") {
+            fake.settleCollection(collectionId, "completed")
+            follower().follow(debitRepository.findById(debit.id).get(), "at")
+        }
+        fake.settleCollection(collectionId, status, group, code)
+        return follower().follow(debitRepository.findById(debit.id).get(), "at")
+    }
 
-        assertEquals(BillingDebitChange.FAILED, follower().follow(debit, "at"))
+    private fun notices(invoice: BillingInvoice) = noticeRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id)
+
+    @Test
+    fun `rejected for insufficient funds - NOTICE_DUE for presentation 2, REFUSED notice queued, reason kept, alerted`() {
+        val (invoice, mandate) = sentInvoice()
+
+        assertEquals(BillingDebitChange.FAILED, debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04"))
+
+        val failed = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, failed.status)
+        assertEquals(2.toShort(), failed.presentation)
+        assertNull(failed.settlementProblem)
+        val row = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        assertEquals(BillingDebitStatus.FAILED, row.status)
+        assertEquals("insufficient_funds", row.statusReasonGroup)
+        assertEquals("AM04", row.statusReasonCode)
+        val notice = notices(invoice).single()
+        assertEquals(BillingInvoiceNoticeKind.REFUSED, notice.kind)
+        assertEquals(row.id, notice.debitId)
+        assertEquals(2.toShort(), notice.presentation)
+        assertNull(notice.collectionDate)
+        assertNotNull(mandateRepository.findById(mandate.id!!).get().lastDebitPresentedAt)
+        // Not SENT: no new debit before the notice leaves.
+        assertEquals(BillingDebitOutcome.SKIPPED, service().create(failed, pass))
+        assertEquals(1, debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).size)
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), any()) }
+    }
+
+    @Test
+    fun `rejected for a revoked mandate - TRANSFER_DUE, never presented again, no notice`() {
+        val (invoice, _) = sentInvoice()
+
+        debitEndingWith(invoice, "rejected", "no_mandate", "MD01")
+
+        val failed = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, failed.status)
+        assertEquals(BillingInvoiceTransferReason.MANDATE_REVOKED, failed.transferReason)
+        assertEquals(emptyList<BillingInvoiceNotice>(), notices(invoice))
+    }
+
+    @Test
+    fun `rejected on our side or declined by Qonto - SETTLEMENT_FAILED DEBIT_FAILED, presentation not counted`() {
+        val (invoice, _) = sentInvoice()
+
+        debitEndingWith(invoice, "rejected", "configuration_error")
 
         val failed = invoiceRepository.findById(invoice.id).get()
         assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, failed.status)
         assertEquals(BillingInvoiceSettlementProblem.DEBIT_FAILED, failed.settlementProblem)
-        val row = debitRepository.findById(debit.id).get()
-        assertEquals(BillingDebitStatus.FAILED, row.status)
-        assertEquals("insufficient_funds", row.statusReasonGroup)
-        assertEquals("AM04", row.statusReasonCode)
-        assertNotNull(mandateRepository.findById(mandate.id!!).get().lastDebitPresentedAt)
-        assertEquals(BillingDebitOutcome.SKIPPED, service().create(failed, pass))
-        assertEquals(1, debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).size)
-        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), any()) }
+        assertEquals(1.toShort(), failed.presentation)
+        assertEquals(emptyList<BillingInvoiceNotice>(), notices(invoice))
+    }
+
+    @Test
+    fun `refunded after being paid and marked at Qonto - NOTICE_DUE with a REFUNDED notice, marked unpaid at Qonto`() {
+        val (invoice, _) = sentInvoice()
+
+        assertEquals(BillingDebitChange.REVERSED, debitEndingWith(invoice, "refunded", "refund", "MD06"))
+
+        val refunded = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, refunded.status)
+        assertNull(refunded.paidAt)
+        assertNull(refunded.qontoMarkedPaidAt)
+        assertEquals(BillingInvoiceNoticeKind.REFUNDED, notices(invoice).single().kind)
+    }
+
+    @Test
+    fun `refunded as unauthorized - SETTLEMENT_FAILED DEBIT_REVERSED, no notice`() {
+        val (invoice, _) = sentInvoice()
+
+        debitEndingWith(invoice, "refunded", "no_mandate", "MD01")
+
+        val refunded = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, refunded.status)
+        assertEquals(BillingInvoiceSettlementProblem.DEBIT_REVERSED, refunded.settlementProblem)
+        assertEquals(emptyList<BillingInvoiceNotice>(), notices(invoice))
+    }
+
+    @Test
+    fun `refunded once the mandate ended - TRANSFER_DUE REFUND_WITHOUT_MANDATE with a TRANSFER notice`() {
+        val (invoice, mandate) = sentInvoice()
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        val collectionId = fake.listDirectDebitCollections("at", debit.qontoSubscriptionId!!, 1).collections.single().id
+        fake.settleCollection(collectionId, "completed")
+        follower().follow(debitRepository.findById(debit.id).get(), "at")
+        jdbc.update("UPDATE direct_debit_mandates SET status = 'CANCELED' WHERE id = ?", mandate.id)
+        fake.settleCollection(collectionId, "refunded", "refund", "MD06")
+
+        follower().follow(debitRepository.findById(debit.id).get(), "at")
+
+        val refunded = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, refunded.status)
+        assertEquals(BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE, refunded.transferReason)
+        assertEquals(BillingInvoiceNoticeKind.TRANSFER, notices(invoice).single().kind)
+    }
+
+    @Test
+    fun `presentation 2 refused - POSTPONED notice for presentation 3, presentation 3 refused - TRANSFER_DUE, article 31`() {
+        val (invoice, _) = sentInvoice()
+        jdbc.update("UPDATE billing_invoices SET presentation = 2, notice_sent_at = sent_at WHERE id = ?", invoice.id)
+
+        debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04")
+        assertEquals(BillingInvoiceNoticeKind.POSTPONED, notices(invoice).single().kind)
+        assertEquals(3.toShort(), invoiceRepository.findById(invoice.id).get().presentation)
+
+        // The notice left (simulated): SENT again for presentation 3 on a later date.
+        val postponed = collectionDate.plusDays(31)
+        jdbc.update("UPDATE billing_invoice_notices SET collection_date = ?, sent_at = now() WHERE invoice_id = ?", postponed, invoice.id)
+        jdbc.update("UPDATE billing_invoices SET status = 'SENT', announced_settlement_date = ? WHERE id = ?", postponed, invoice.id)
+        clocks(Instant.parse("2027-02-10T09:00:00Z"))
+
+        debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04")
+
+        val last = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, last.status)
+        assertEquals(BillingInvoiceTransferReason.POSTPONEMENT_FAILED, last.transferReason)
+        assertEquals(listOf(BillingInvoiceNoticeKind.POSTPONED, BillingInvoiceNoticeKind.TRANSFER), notices(invoice).map { it.kind })
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_TRANSFER_DUE, any(), any()) }
+    }
+
+    @Test
+    fun `our own cancellation for a transfer - PAID, debit CANCELED and no longer followed`() {
+        val (invoice, _) = sentInvoice()
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        val paidAt = Instant.parse("2027-01-12T08:00:00Z")
+
+        assertEquals(true, store.cancelForTransfer(debit.id, paidAt, now))
+        assertEquals(false, store.cancelForContest(debit.id, now))
+        val paid = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.PAID, paid.status)
+        assertEquals(paidAt, paid.paidAt)
+        assertNotNull(paid.qontoMarkedPaidAt)
+        assertEquals(BillingDebitStatus.CANCELED, debitRepository.findById(debit.id).get().status)
+        val floor = collectionDate.minusDays(BillingDebitService.SETTLED_FOLLOW_DAYS)
+        assertEquals(emptyList<UUID>(), debitRepository.findToFollow(now.plusSeconds(86_400), now.plusSeconds(86_400), floor).map { it.id })
+    }
+
+    @Test
+    fun `our own cancellation for a contestation - SENT again, debit CANCELED`() {
+        val (other, _) = sentInvoice()
+        service().create(other, pass)
+        val otherDebit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(other.id).single()
+        assertEquals(true, store.cancelForContest(otherDebit.id, now))
+        assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(other.id).get().status)
+        assertEquals(BillingDebitStatus.CANCELED, debitRepository.findById(otherDebit.id).get().status)
+    }
+
+    @Test
+    fun `paid at Qonto while a notice waits - PAID, notice canceled`() {
+        val (invoice, _) = sentInvoice()
+        debitEndingWith(invoice, "rejected", "insufficient_funds", "AM04")
+
+        assertEquals(true, store.markPaidAtQonto(invoice.id, now, now))
+
+        assertEquals(BillingInvoiceStatus.PAID, invoiceRepository.findById(invoice.id).get().status)
+        assertNotNull(notices(invoice).single().canceledAt)
+        assertEquals(emptyList<UUID>(), noticeRepository.findToSend(now.plusSeconds(3600)).map { it.id })
     }
 
     @Test

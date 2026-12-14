@@ -479,6 +479,16 @@ class FakeQontoGateway(
         return invoiceOf(invoice, withAttachment = true)
     }
 
+    /** `paid` → `unpaid`, `paid_at` cleared; any other status → HTTP 422 `invalid` (assumed, not tried in the sandbox). */
+    override fun unmarkInvoiceAsPaid(accessToken: String, invoiceId: String): QontoInvoice {
+        val operation = "POST /v2/client_invoices/{id}/unmark_as_paid"
+        val invoice = invoiceOf(operation, invoiceId)
+        if (invoice.status != "paid") throw refusal(operation, 422, QontoApiErrors.INVALID, "Invoice is not paid")
+        invoice.status = "unpaid"
+        invoice.paidAt = null
+        return invoiceOf(invoice, withAttachment = true)
+    }
+
     /**
      * The PDF of an invoice of this run: `application/pdf`, link `demo://attachments/{id}`; unknown → HTTP 404
      * `not_found` (assumed, not tried in the sandbox).

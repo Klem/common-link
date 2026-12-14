@@ -531,6 +531,18 @@ class QontoClient(
         }) { invoiceOf(it.path("client_invoice")) }
     }
 
+    /** `POST /v2/client_invoices/{id}/unmark_as_paid`, no body: `{"client_invoice": {…}}` with status `unpaid`. */
+    override fun unmarkInvoiceAsPaid(accessToken: String, invoiceId: String): QontoInvoice {
+        val operation = "POST /v2/client_invoices/{id}/unmark_as_paid"
+        return read(operation, {
+            restClient.post()
+                .uri("${properties.apiBaseUrl}/v2/client_invoices/{id}/unmark_as_paid", invoiceId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .toEntity(ByteArray::class.java)
+        }) { invoiceOf(it.path("client_invoice")) }
+    }
+
     /** `GET /v2/attachments/{id}`: `{"attachment": {"id", "file_name", "file_content_type", "url", …}}`. */
     override fun getAttachment(accessToken: String, attachmentId: String): QontoAttachment {
         val operation = "GET /v2/attachments/{id}"

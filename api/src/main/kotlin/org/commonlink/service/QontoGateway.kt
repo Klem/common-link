@@ -226,6 +226,13 @@ interface QontoGateway {
     fun markInvoiceAsPaid(accessToken: String, invoiceId: String, paidAt: LocalDate): QontoInvoice
 
     /**
+     * Marks invoice [invoiceId] unpaid again (`POST /v2/client_invoices/{id}/unmark_as_paid`, no body, `paid` →
+     * `unpaid`; documented on 14/12/2026, not yet tried in the sandbox): after a debit reversed once the invoice was marked
+     * paid (billing sprint F6, plan E).
+     */
+    fun unmarkInvoiceAsPaid(accessToken: String, invoiceId: String): QontoInvoice
+
+    /**
      * Reads attachment [attachmentId] (`GET /v2/attachments/{id}`, scope `attachment.read` or `organization.read`):
      * its pre-signed [QontoAttachment.url] is valid 30 minutes.
      */

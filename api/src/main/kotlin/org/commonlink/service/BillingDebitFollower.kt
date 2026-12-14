@@ -2,7 +2,11 @@ package org.commonlink.service
 
 import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceStatus
+import org.commonlink.entity.BillingInvoiceTransferReason
+import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoRequestRefusedException
+import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.BillingInvoiceRepository
@@ -10,22 +14,25 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * Follows the outcome of the debits at Qonto (billing sprint F5, plan F5.3, C80 to C83), called by the debit pass for
- * each debit due for a re-read: no webhook (Klem, 10/12), the re-read of **our** subscription's collection decides.
+ * Follows the outcome of the debits at Qonto (billing sprints F5 and F6, C80 to C83), called by the debit pass for each
+ * debit due for a re-read: no webhook (Klem, 10/12), the re-read of **our** subscription's collection decides.
  *
  * - [follow]: reads the collection of the debit's subscription (one per one-off subscription; several → the latest,
- *   logged), applies it ([BillingDebitStore.applyCollection]) and raises one alert per change: failed
- *   ([TechnicalAlertKind.BILLING_DEBIT_FAILED], « révocation probable » for `no_mandate`, `account_closed`,
- *   `wrong_bank_details`), reversed ([TechnicalAlertKind.BILLING_DEBIT_REVERSED], « repasser la facture non payée dans
- *   Qonto » when it was marked paid there), unknown status ([TechnicalAlertKind.BILLING_DEBIT_WAITING]). Settled → the
- *   invoice is marked paid at Qonto at once.
+ *   logged), applies it ([BillingDebitStore.applyCollection]: a failure moves the invoice as Julian's table says) and
+ *   raises one alert per change, whose next step says what the application does (new presentation, postponement,
+ *   transfer) or what is left to do by hand. The postponed presentation failing too raises
+ *   [TechnicalAlertKind.BILLING_INVOICE_TRANSFER_DUE] (article 31). Settled → the invoice is marked paid at Qonto at once;
+ *   reversed after being marked paid → marked unpaid at Qonto at once ([unmarkPaid]).
  * - [markPaid]: marks a `PAID` invoice paid at Qonto on the Paris day of its payment (replayable, proven in F1);
  *   Qonto unreachable → retried at the next pass; refused → alerted (repeated at most once per cooldown).
+ * - [unmarkPaid]: marks an invoice no longer `PAID` unpaid at Qonto (F6, plan E); retried at each pass until done.
  *
- * Nothing is presented again automatically (C83): Julian contacts the association and asks for a transfer.
+ * Every alert subject carries the debit date, so that the failures of the successive presentations of one invoice are
+ * each alerted (the throttling key includes the subject).
  */
 @Service
 class BillingDebitFollower(
@@ -40,11 +47,6 @@ class BillingDebitFollower(
     /** Clock of the re-reads; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
 
-    companion object {
-        /** Reason groups that most likely mean the mandate was revoked at the debtor's bank (C8 of Klem, 08/12). */
-        private val PROBABLE_REVOCATION = setOf("no_mandate", "account_closed", "wrong_bank_details")
-    }
-
     /**
      * Re-reads the collection of [debit] with [accessToken] and applies it.
      *
@@ -54,40 +56,47 @@ class BillingDebitFollower(
         val subscriptionId = debit.qontoSubscriptionId ?: return BillingDebitChange.NONE
         val page = gateway.listDirectDebitCollections(accessToken, subscriptionId, 1)
         if (page.collections.size > 1) log.warn("Debit {}: {} collections at Qonto, the latest is read", debit.id, page.collections.size)
-        val collection = page.collections.maxByOrNull { it.collectionDate ?: java.time.LocalDate.MIN }
+        val collection = page.collections.maxByOrNull { it.collectionDate ?: LocalDate.MIN }
         if (collection == null) {
             store.markFollowed(debit.id, now())
             return BillingDebitChange.NONE
         }
-        val (change, markedAtQonto) = store.applyCollection(debit.id, collection, now())
-        if (change == BillingDebitChange.NONE) return change
+        val applied = store.applyCollection(debit.id, collection, now())
+        if (applied.change == BillingDebitChange.NONE) return applied.change
         val invoice = invoiceRepository.findById(debit.invoiceId).orElseThrow()
-        when (change) {
+        val date = MonthlyInvoiceTexts.date(debit.collectionDate)
+        when (applied.change) {
             BillingDebitChange.COLLECTED -> log.info("Debit {} collected (on_hold)", debit.id)
             BillingDebitChange.SETTLED -> {
                 log.info("Debit {} settled: invoice {} paid", debit.id, invoice.id)
-                markPaid(invoice, accessToken)
+                if (invoice.status == BillingInvoiceStatus.PAID && invoice.qontoMarkedPaidAt == null) markPaid(invoice, accessToken)
             }
-            BillingDebitChange.FAILED -> alert(
-                TechnicalAlertKind.BILLING_DEBIT_FAILED, invoice, "rejet",
-                "prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)} ${collection.status} chez Qonto" + reasonOf(collection),
-                "contacter l'association et lui demander un virement (référence : numéro de facture), puis marquer la facture payée dans Qonto" +
-                    if (collection.statusReasonGroup in PROBABLE_REVOCATION) " ; révocation probable : annuler aussi le mandat dans Qonto (la collecte sera suspendue)" else "",
-            )
-            BillingDebitChange.REVERSED -> alert(
-                TechnicalAlertKind.BILLING_DEBIT_REVERSED, invoice, "retour",
-                "prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)} ${collection.status} chez Qonto" + reasonOf(collection),
-                "contacter l'association et lui demander un virement" +
-                    if (markedAtQonto) " ; repasser la facture « non payée » dans Qonto à la main" else "",
-            )
+            BillingDebitChange.FAILED, BillingDebitChange.REVERSED -> {
+                val unmarked = applied.markedAtQonto && invoice.status != BillingInvoiceStatus.PAID && unmarkPaid(invoice, accessToken)
+                val kind = when {
+                    applied.transferReason == BillingInvoiceTransferReason.POSTPONEMENT_FAILED -> TechnicalAlertKind.BILLING_INVOICE_TRANSFER_DUE
+                    applied.change == BillingDebitChange.FAILED -> TechnicalAlertKind.BILLING_DEBIT_FAILED
+                    else -> TechnicalAlertKind.BILLING_DEBIT_REVERSED
+                }
+                val motif = (if (applied.change == BillingDebitChange.FAILED) "rejet du " else "retour du ") + date
+                alert(
+                    kind, invoice, motif,
+                    "prélèvement du $date ${collection.status} chez Qonto" + reasonOf(collection),
+                    nextStep(applied, invoice) + when {
+                        unmarked -> " ; facture repassée « non payée » dans Qonto"
+                        applied.markedAtQonto && invoice.status != BillingInvoiceStatus.PAID -> " ; repasser la facture « non payée » dans Qonto (nouvel essai automatique à chaque passage)"
+                        else -> ""
+                    },
+                )
+            }
             BillingDebitChange.UNKNOWN_STATUS -> alert(
-                TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "statut inconnu",
-                "statut Qonto inconnu « ${collection.status} » pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
+                TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "statut inconnu du $date",
+                "statut Qonto inconnu « ${collection.status} » pour le prélèvement du $date",
                 "vérifier le prélèvement dans Qonto ; relu à chaque passage",
             )
             BillingDebitChange.NONE -> Unit
         }
-        return change
+        return applied.change
     }
 
     /**
@@ -112,6 +121,67 @@ class BillingDebitFollower(
             return false
         }
         return store.markQontoPaid(invoice.id, now())
+    }
+
+    /**
+     * Marks [invoice], no longer `PAID` (a reversed debit), unpaid at Qonto (F6, plan E) and records it, so that the
+     * transfer re-read reads it again. Qonto refusing: the invoice is re-read, already `unpaid` → recorded; otherwise
+     * alerted (repeated at most once per cooldown). Qonto unreachable → retried at the next pass.
+     *
+     * @return true when the invoice is recorded unpaid at Qonto by this call.
+     */
+    fun unmarkPaid(invoice: BillingInvoice, accessToken: String): Boolean {
+        try {
+            gateway.unmarkInvoiceAsPaid(accessToken, invoice.qontoInvoiceId!!)
+        } catch (ex: QontoUnavailableException) {
+            log.warn("Invoice {} not marked unpaid at Qonto yet: {}", invoice.id, ex.javaClass.simpleName)
+            return false
+        } catch (ex: QontoRequestRefusedException) {
+            val status = try {
+                gateway.getInvoice(accessToken, invoice.qontoInvoiceId!!).status
+            } catch (read: QontoException) {
+                if (read is QontoUnauthorizedException) throw read
+                null
+            }
+            if (status != "unpaid") {
+                log.warn("Qonto refused to mark invoice {} unpaid: {}", invoice.id, ex.message)
+                alert(
+                    TechnicalAlertKind.BILLING_DEBIT_WAITING, invoice, "marquage non payé refusé",
+                    "prélèvement remboursé ou rejeté, mais Qonto refuse de repasser la facture « non payée » (HTTP ${ex.status}${ex.errorCode?.let { ", $it" } ?: ""})",
+                    "repasser la facture « non payée » dans Qonto à la main ; nouvel essai à chaque passage",
+                )
+                return false
+            }
+        }
+        log.info("Invoice {} marked unpaid at Qonto", invoice.id)
+        return store.clearQontoPaid(invoice.id, now())
+    }
+
+    /** What the application does next for an invoice whose debit failed (the alert's next step, J12). */
+    private fun nextStep(applied: BillingDebitApplied, invoice: BillingInvoice): String = when (applied.invoiceStatus) {
+        null -> "facture « ${invoice.status} » : rien d'automatique, vérifier dans Qonto"
+        BillingInvoiceStatus.NOTICE_DUE ->
+            if (applied.presentation == BillingDebitStore.LAST_PRESENTATION) {
+                "report au prélèvement du 15 (au moins 10 jours après l'e-mail) annoncé par e-mail à l'association"
+            } else {
+                "nouvelle présentation (au moins 10 jours après l'e-mail) annoncée par e-mail à l'association"
+            }
+        BillingInvoiceStatus.TRANSFER_DUE -> when (applied.transferReason) {
+            BillingInvoiceTransferReason.POSTPONEMENT_FAILED ->
+                "article 31 : facture « à régler par virement », e-mail envoyé à l'association ; envoyer le préavis à la main"
+            BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE ->
+                "plus de mandat de prélèvement en vigueur : facture « à régler par virement », e-mail envoyé à l'association"
+            else ->
+                "mandat de prélèvement révoqué ou bloqué : jamais présenté de nouveau, facture « à régler par virement » ; " +
+                    "annuler le mandat dans Qonto (la collecte sera suspendue) et prévenir l'association (aucun e-mail automatique)"
+        }
+        else -> when (applied.failure) {
+            BillingDebitFailure.OUR_SIDE ->
+                "motif de notre côté (compte Qonto) : ne compte pas comme un refus ; vérifier le compte Qonto, puis demander un virement à l'association (référence : numéro de facture)"
+            BillingDebitFailure.UNAUTHORIZED_REFUND ->
+                "remboursement pour prélèvement non autorisé : jamais présenté de nouveau ; traiter à la main avec l'association"
+            else -> "refusé par Qonto, pas par la banque : contacter l'association et lui demander un virement (référence : numéro de facture)"
+        }
     }
 
     /** « ; motif <group> (code <code>) » of a failed [collection], when Qonto gives them. */

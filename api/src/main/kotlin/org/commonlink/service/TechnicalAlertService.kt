@@ -255,11 +255,29 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
      */
     BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté : traitement à la main", "ERROR", finance = true),
 
-    /** A debit was declined, rejected or canceled at Qonto (F5, C83): handled by hand. Copied to finances@. */
-    BILLING_DEBIT_FAILED("Prélèvement de facture rejeté : traitement à la main", "ERROR", finance = true),
+    /**
+     * A debit was declined, rejected or canceled at Qonto (F5, C83). Since F6, the next step says what the application
+     * does (new presentation, postponement, transfer) or what is left to do by hand. Copied to finances@.
+     */
+    BILLING_DEBIT_FAILED("Prélèvement de facture rejeté", "ERROR", finance = true),
 
-    /** A debit was returned by the bank or refunded to the association (F5, C83): handled by hand. Copied to finances@. */
-    BILLING_DEBIT_REVERSED("Prélèvement de facture retourné ou remboursé : traitement à la main", "ERROR", finance = true),
+    /**
+     * A debit was returned by the bank or refunded to the association (F5, C83). Since F6, the next step says what the
+     * application does or what is left to do by hand. Copied to finances@.
+     */
+    BILLING_DEBIT_REVERSED("Prélèvement de facture retourné ou remboursé", "ERROR", finance = true),
+
+    /**
+     * The postponed presentation of an invoice failed too (F6, decision 7, article 31): the invoice is to be paid by
+     * transfer, e-mail 6 A leaves; the formal notice is sent by hand. Copied to finances@.
+     */
+    BILLING_INVOICE_TRANSFER_DUE("Facture à régler par virement : article 31", "ERROR", finance = true),
+
+    /**
+     * Qonto shows an invoice paid (a transfer) while its debit can no longer be canceled (F6, J21): both will arrive;
+     * refund the transfer by hand once the debit is settled (e-mail 8). Copied to finances@.
+     */
+    BILLING_DEBIT_TRANSFER_OVERLAP("Facture réglée deux fois : virement reçu, prélèvement déjà parti", "ERROR", finance = true),
 
     /**
      * Several Qonto debits were found for one invoice after an uncertain creation (F5, C78): the oldest is kept, the

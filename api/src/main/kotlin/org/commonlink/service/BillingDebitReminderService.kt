@@ -81,7 +81,7 @@ class BillingDebitReminderService(
     private fun remind(associationId: UUID, collectionDate: LocalDate, invoices: List<BillingInvoice>): Boolean {
         val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED))
             ?.takeIf { !it.uniqueMandateReference.isNullOrBlank() } ?: return false
-        val listed = invoices.filter { BillingDebitService.announcedByEmail(mandate, it.sentAt!!) }
+        val listed = invoices.filter { BillingDebitService.announcedByEmail(mandate, it.announcedAt()!!) }
         if (listed.isEmpty()) return false
         val profile = profileRepository.findById(associationId).orElseThrow()
         val recipient = profile.contactEmail?.trim()?.ifEmpty { null }
