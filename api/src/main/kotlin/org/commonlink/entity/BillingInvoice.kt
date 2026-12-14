@@ -39,8 +39,13 @@ import java.util.UUID
  *
  * Since F5 (V119), an invoice announced as a direct debit is debited at its [announcedSettlementDate]
  * ([org.commonlink.service.BillingDebitService]): `SENT → DEBITING → PAID`, or `SETTLEMENT_FAILED` (reason in
- * [settlementProblem], handled by hand); `PAID → SETTLEMENT_FAILED` when the debit is returned or refunded. Its debits
- * are in [BillingDebit]; the changes go through [org.commonlink.service.BillingDebitStore].
+ * [settlementProblem], handled by hand). Its debits are in [BillingDebit]; the changes go through
+ * [org.commonlink.service.BillingDebitStore].
+ *
+ * Since F6 (V120), a rejected or refunded debit is presented again: `DEBITING` (or `PAID`) → `NOTICE_DUE` → (notice
+ * e-mail, [BillingInvoiceNotice]) → `SENT` with the next [presentation] and date, at most 3 presentations, then
+ * `TRANSFER_DUE` (reason in [transferReason]). A transfer seen at Qonto settles the invoice from any unpaid status
+ * ([qontoCheckedAt]); a curator holds it while its amount is contested ([contestedAt]).
  */
 @Entity
 @Table(
@@ -176,9 +181,50 @@ class BillingInvoice(
     @Column(name = "qonto_marked_paid_at")
     var qontoMarkedPaidAt: Instant? = null,
 
+    /**
+     * Which presentation [announcedSettlementDate] is for (F6, V120): 1 = announced by the invoice e-mail, 2 = new
+     * presentation after a rejection or a refund, 3 = postponement to a 15th. Never above 3 (CHECK).
+     */
+    @Column(name = "presentation", nullable = false)
+    var presentation: Short = 1,
+
+    /**
+     * When the notice announcing the current presentation left (F6, V120): presentations 2 and 3; null for the 1st,
+     * announced by the invoice e-mail ([sentAt]). See [announcedAt].
+     */
+    @Column(name = "notice_sent_at")
+    var noticeSentAt: Instant? = null,
+
+    /** Why the invoice is `TRANSFER_DUE` (F6, V120); null otherwise. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "transfer_reason", length = 32)
+    var transferReason: BillingInvoiceTransferReason? = null,
+
+    /**
+     * When a curator recorded that the association contests the amount (F6, V120, decision 9): no notice, reminder nor
+     * debit until [org.commonlink.service.BillingContestService.resume]. Set with [contestedBy], or neither (CHECK).
+     */
+    @Column(name = "contested_at")
+    var contestedAt: Instant? = null,
+
+    /** The curator ([User] id) who recorded the contestation; null when not contested. */
+    @Column(name = "contested_by")
+    var contestedBy: UUID? = null,
+
+    /** Last re-read of the Qonto invoice looking for a transfer (F6, V120, C6); null before the first. */
+    @Column(name = "qonto_checked_at")
+    var qontoCheckedAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,
 
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant,
-)
+) {
+    /**
+     * When the e-mail announcing the current presentation left: the notice of a presentation 2 or 3 ([noticeSentAt]),
+     * else the invoice e-mail ([sentAt]); null before the invoice e-mail. A mandate signed on that Paris day or later
+     * does not serve that announcement ([org.commonlink.service.BillingDebitService.announcedByEmail]).
+     */
+    fun announcedAt(): Instant? = noticeSentAt ?: sentAt
+}

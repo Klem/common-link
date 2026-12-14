@@ -805,9 +805,8 @@ enum class QontoMandateResponseKind {
 }
 
 /**
- * Status of a CommonLink monthly invoice ([BillingInvoice], billing sprints F3 and F4). CHECK constraint
- * `chk_billing_invoices_status` (V117), identical to these entries. Later sub-sprints (debits, rejections) add their
- * values by replacing that CHECK.
+ * Status of a CommonLink monthly invoice ([BillingInvoice], billing sprints F3 to F6). CHECK constraint
+ * `chk_billing_invoices_status` (V117, replaced in V119 and V120), identical to these entries.
  */
 enum class BillingInvoiceStatus {
     /**
@@ -825,7 +824,11 @@ enum class BillingInvoiceStatus {
     /** Created at Qonto with totals equal to ours: numbered, not sent yet (its PDF and our e-mail are pending). */
     ISSUED,
 
-    /** Our e-mail left (the prior notification of the debit), after the e-invoicing sending when there was one. */
+    /**
+     * Our e-mail left (the prior notification of the debit), after the e-invoicing sending when there was one. Since F6,
+     * also an invoice whose next presentation was announced by a notice ([BillingInvoice.presentation] 2 or 3, date in
+     * [BillingInvoice.announcedSettlementDate], e-mail at [BillingInvoice.noticeSentAt]), waiting for its debit.
+     */
     SENT,
 
     /**
@@ -835,6 +838,19 @@ enum class BillingInvoiceStatus {
     DEBITING,
 
     /**
+     * A debit was rejected or refunded and will be presented again (billing sprint F6): the notice of the next
+     * presentation ([BillingInvoiceNotice]) is still to be sent; once sent, the invoice is `SENT` again with the new date.
+     * Only for an invoice announced as a direct debit (CHECK in V120).
+     */
+    NOTICE_DUE,
+
+    /**
+     * « À régler par virement » (billing sprint F6): never presented again as a debit; the reason is in
+     * [BillingInvoice.transferReason]. Settled when Qonto shows the invoice paid (a transfer matched there or by hand).
+     */
+    TRANSFER_DUE,
+
+    /**
      * Paid: the debit was settled at Qonto (`completed`), or Qonto already showed the invoice paid before its debit
      * (a transfer matched by Qonto or by hand). [BillingInvoice.paidAt] is set; marked paid at Qonto once
      * ([BillingInvoice.qontoMarkedPaidAt]).
@@ -842,8 +858,9 @@ enum class BillingInvoiceStatus {
     PAID,
 
     /**
-     * Not debited, or its debit failed or was reversed (F5): a human handles it (contacts the association, asks for a
-     * transfer); never presented again automatically before F6. The reason is in [BillingInvoice.settlementProblem].
+     * Handled by hand (F5, kept by F6 for what the application does not automate): not debited, a debit refused or
+     * declined by Qonto, a refund contested as unauthorized, a contestation lifted too late. A human contacts the
+     * association. The reason is in [BillingInvoice.settlementProblem]. Settled when Qonto shows the invoice paid.
      */
     SETTLEMENT_FAILED,
 
@@ -928,9 +945,9 @@ enum class BillingInvoiceSettlement {
 }
 
 /**
- * Why a monthly invoice is `SETTLEMENT_FAILED` (billing sprint F5, column `settlement_problem`, CHECK in V119, identical
- * to these entries). Each one raises one alert to the technical mailbox and to finances@ (C83, C85); nothing is
- * retried automatically.
+ * Why a monthly invoice is `SETTLEMENT_FAILED` (billing sprint F5, column `settlement_problem`, CHECK in V119, replaced
+ * in V120, identical to these entries). Each one raises one alert to the technical mailbox and to finances@ (C83, C85);
+ * nothing is presented again automatically (the rejections and refunds F6 presents again never land here).
  */
 enum class BillingInvoiceSettlementProblem {
     /** The creation window of the debit (C74) passed before the debit could be created at Qonto. */
@@ -954,11 +971,60 @@ enum class BillingInvoiceSettlementProblem {
     /** The debit Qonto created does not carry the invoice's amount including VAT: canceled at Qonto at once (C79). */
     AMOUNT_MISMATCH,
 
-    /** The debit was declined, rejected or canceled at Qonto (C81). */
+    /**
+     * The debit failed for a reason the application does not present again (F6, C3): declined or canceled by Qonto, or
+     * rejected for a reason on CommonLink's side (`configuration_error`, `eligibility_lost`, `dd_not_enabled_on_account`,
+     * `amount_limit_reached`).
+     */
     DEBIT_FAILED,
 
-    /** The debit was returned by the bank or refunded to the debtor, after being collected (C81). */
+    /** The debit was refunded to the association as unauthorized (MD01, up to 13 months): never presented again (F6). */
     DEBIT_REVERSED,
+
+    /**
+     * A contestation was lifted once the reminder of the announced debit was due (F6, C8): a new prior notification is
+     * needed and Julian has no text for it yet; sent by hand.
+     */
+    CONTEST_LIFTED_TOO_LATE,
+}
+
+/**
+ * Why a monthly invoice is `TRANSFER_DUE` (billing sprint F6, column `transfer_reason`, CHECK in V120, identical to these
+ * entries).
+ */
+enum class BillingInvoiceTransferReason {
+    /** The postponed presentation (the 3rd) failed too: article 31, the association receives e-mail 6 A. */
+    POSTPONEMENT_FAILED,
+
+    /** The debit was refunded to the association while no mandate is in force any more: e-mail 6 B. */
+    REFUND_WITHOUT_MANDATE,
+
+    /**
+     * The debit was rejected because the mandate is revoked or blocked (MD01, AC06): never presented again. Mandate
+     * cancellation and e-mail 7 come with billing sprint F6 bis; until then, an alert asks for them.
+     */
+    MANDATE_REVOKED,
+
+    /** The next presentation was due but no mandate was in force any more (revoked in between): no e-mail before F6 bis. */
+    NO_MANDATE_IN_FORCE,
+}
+
+/**
+ * What a [BillingInvoiceNotice] announces to the association (billing sprint F6, column `kind`, CHECK in V120,
+ * identical to these entries; Julian's e-mails of 10/12/2026).
+ */
+enum class BillingInvoiceNoticeKind {
+    /** E-mail 3: the bank refused the debit, presented again on a date at least 10 days after the e-mail. */
+    REFUSED,
+
+    /** E-mail 4: the bank refunded the debit, presented again on a date at least 10 days after the e-mail. */
+    REFUNDED,
+
+    /** E-mail 5: the new presentation failed, postponed to a 15th at least 10 days after the e-mail. */
+    POSTPONED,
+
+    /** E-mail 6 (variant A or B from [BillingInvoice.transferReason]): to be paid by transfer. */
+    TRANSFER,
 }
 
 /**
@@ -987,6 +1053,9 @@ enum class BillingDebitStatus {
     /** Qonto refused the creation, or none was created within the window: nothing exists at Qonto. Final. */
     REFUSED,
 
-    /** Canceled by CommonLink at Qonto (amount different from the invoice's, C79). Final. */
+    /**
+     * Canceled by CommonLink at Qonto: amount different from the invoice's (C79), a transfer received for the invoice, or
+     * a contestation (F6). Never followed again, so that its `canceled` collection is never read as a rejection. Final.
+     */
     CANCELED,
 }

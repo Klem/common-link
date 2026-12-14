@@ -230,19 +230,21 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
      * `SENT` invoices announced as a direct debit whose announced date is on or before [until], earliest date first: the
      * candidates of the debit creation. The caller passes a bound wide enough to hold the creation window (C74) and
      * keeps those whose first creation day has come. Covered by the partial index `idx_billing_invoices_to_debit` (V119).
+     * A contested invoice is never debited (F6, decision 9).
      */
     @Query("""
         SELECT i FROM BillingInvoice i
         WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.SENT
           AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
           AND i.announcedSettlementDate <= :until
+          AND i.contestedAt IS NULL
         ORDER BY i.announcedSettlementDate ASC, i.createdAt ASC
     """)
     fun findToDebit(@Param("until") until: LocalDate): List<BillingInvoice>
 
     /**
      * Invoices announced as a direct debit, `SENT` or `DEBITING`, whose announced date is between [from] and [to]
-     * (inclusive): the invoices of the reminders 5 days before (C86). Same partial index.
+     * (inclusive), not contested (F6): the invoices of the reminders 5 days before (C86). Same partial index.
      */
     @Query("""
         SELECT i FROM BillingInvoice i
@@ -250,6 +252,7 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
                            org.commonlink.entity.BillingInvoiceStatus.DEBITING)
           AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
           AND i.announcedSettlementDate BETWEEN :from AND :to
+          AND i.contestedAt IS NULL
         ORDER BY i.associationId ASC, i.announcedSettlementDate ASC, i.periodMonth ASC
     """)
     fun findToRemind(@Param("from") from: LocalDate, @Param("to") to: LocalDate): List<BillingInvoice>
@@ -260,4 +263,61 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.PAID AND i.qontoMarkedPaidAt IS NULL
     """)
     fun findToMarkPaid(): List<BillingInvoice>
+
+    // ── Rejections, transfers, contestations (billing sprint F6) ─────────────────────────────────────────────────────
+
+    /**
+     * Unpaid invoices (`SENT`, `DEBITING`, `NOTICE_DUE`, `TRANSFER_DUE`, `SETTLEMENT_FAILED`) whose Qonto invoice was not
+     * re-read since [cutoff], looking for a transfer (C6). Never those still marked paid at Qonto by CommonLink
+     * ([BillingInvoice.qontoMarkedPaidAt]): Qonto would show our own marking. Partial index `idx_billing_invoices_to_check`.
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status IN (org.commonlink.entity.BillingInvoiceStatus.SENT,
+                           org.commonlink.entity.BillingInvoiceStatus.DEBITING,
+                           org.commonlink.entity.BillingInvoiceStatus.NOTICE_DUE,
+                           org.commonlink.entity.BillingInvoiceStatus.TRANSFER_DUE,
+                           org.commonlink.entity.BillingInvoiceStatus.SETTLEMENT_FAILED)
+          AND i.qontoMarkedPaidAt IS NULL
+          AND (i.qontoCheckedAt IS NULL OR i.qontoCheckedAt < :cutoff)
+        ORDER BY i.createdAt ASC
+    """)
+    fun findToCheckAtQonto(@Param("cutoff") cutoff: Instant): List<BillingInvoice>
+
+    /**
+     * Invoices no longer paid (a reversed debit) still marked paid at Qonto: to mark unpaid there (F6, plan E). Partial
+     * index `idx_billing_invoices_to_unmark_paid`.
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status <> org.commonlink.entity.BillingInvoiceStatus.PAID AND i.qontoMarkedPaidAt IS NOT NULL
+    """)
+    fun findToUnmarkPaid(): List<BillingInvoice>
+
+    /** `DEBITING` invoices a curator contests: their scheduled debit is to cancel (F6). Index `idx_billing_invoices_contested`. */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.DEBITING AND i.contestedAt IS NOT NULL
+    """)
+    fun findContestedDebiting(): List<BillingInvoice>
+
+    /**
+     * Other invoices of association [associationId] announced as a direct debit on [date], `SENT` or `DEBITING`, besides
+     * [excludedId]: e-mail 5 names the one debited that day with the postponed invoice (C12).
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.associationId = :associationId
+          AND i.id <> :excludedId
+          AND i.status IN (org.commonlink.entity.BillingInvoiceStatus.SENT,
+                           org.commonlink.entity.BillingInvoiceStatus.DEBITING)
+          AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
+          AND i.announcedSettlementDate = :date
+        ORDER BY i.periodMonth DESC
+    """)
+    fun findAnnouncedOn(
+        @Param("associationId") associationId: UUID,
+        @Param("date") date: LocalDate,
+        @Param("excludedId") excludedId: UUID,
+    ): List<BillingInvoice>
 }
