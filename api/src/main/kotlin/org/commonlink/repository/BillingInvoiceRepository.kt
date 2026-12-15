@@ -2,6 +2,7 @@ package org.commonlink.repository
 
 import jakarta.persistence.LockModeType
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -103,24 +104,41 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
     // ── Association's Billing screen (billing sprint F8) ──────────────────────────────────────────────────────────
 
     /**
-     * One page of the invoices of [associationId] in [statuses] (the visible ones), sorted and paged in the query by
-     * [pageable] (billed month or amount, then id). Served by `uq_billing_invoices_association_period` (leading column):
-     * one invoice per association and month, so a sort on the amount orders a dozen rows a year.
+     * One page of the invoices of [associationId] the association sees: in [statuses] and without [hiddenProblem] (see
+     * [org.commonlink.service.BillingInvoiceDisplay]), sorted and paged in the query by [pageable] (billed month or
+     * amount, then id; count query derived). Served by `uq_billing_invoices_association_period` (leading column): one
+     * invoice per association and month, so a sort on the amount orders a dozen rows a year.
      */
-    fun findByAssociationIdAndStatusIn(
-        associationId: UUID,
-        statuses: Collection<BillingInvoiceStatus>,
+    @Query(
+        """
+        SELECT i FROM BillingInvoice i
+        WHERE i.associationId = :associationId AND i.status IN :statuses
+          AND (i.settlementProblem IS NULL OR i.settlementProblem <> :hiddenProblem)
+        """,
+    )
+    fun findVisible(
+        @Param("associationId") associationId: UUID,
+        @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
+        @Param("hiddenProblem") hiddenProblem: BillingInvoiceSettlementProblem,
         pageable: Pageable,
     ): Page<BillingInvoice>
 
     /**
-     * Invoice [id] if it belongs to [associationId] and is in [statuses] (the visible ones): the ownership and visibility
-     * check of the detail and of the PDF in one read (primary key).
+     * Invoice [id] if it belongs to [associationId] and the association sees it (in [statuses], without
+     * [hiddenProblem]): the ownership and visibility check of the detail and of the PDF in one read (primary key).
      */
-    fun findByIdAndAssociationIdAndStatusIn(
-        id: UUID,
-        associationId: UUID,
-        statuses: Collection<BillingInvoiceStatus>,
+    @Query(
+        """
+        SELECT i FROM BillingInvoice i
+        WHERE i.id = :id AND i.associationId = :associationId AND i.status IN :statuses
+          AND (i.settlementProblem IS NULL OR i.settlementProblem <> :hiddenProblem)
+        """,
+    )
+    fun findVisibleById(
+        @Param("id") id: UUID,
+        @Param("associationId") associationId: UUID,
+        @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
+        @Param("hiddenProblem") hiddenProblem: BillingInvoiceSettlementProblem,
     ): BillingInvoice?
 
     /**

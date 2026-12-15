@@ -306,7 +306,7 @@ app:
     # Monthly invoices (pass of the 1st). See application.yml for the role of each key; same safe defaults.
     invoice-sweep:
       enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
-      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT1H}
       initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
       grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
     # Issue at Qonto and sending (F4). See application.yml. On in production; BILLING_INVOICE_ISSUE_ENABLED=false stops

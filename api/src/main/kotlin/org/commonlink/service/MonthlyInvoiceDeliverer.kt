@@ -8,6 +8,7 @@ import org.commonlink.entity.BillingInvoiceIssueProblem
 import org.commonlink.entity.BillingInvoiceSendChannel
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceStatus
+import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
@@ -101,6 +102,13 @@ class MonthlyInvoiceDeliverer(
     internal var clock: Clock = Clock.systemUTC()
 
     companion object {
+        /**
+         * Whether the invoice e-mail announces a direct debit with [mandate] (C12): an `APPROVED` mandate with its RUM.
+         * The single rule of the e-mail and of the Billing screen's next debit date (F8), so they never disagree.
+         */
+        fun announcesDebit(mandate: DirectDebitMandate?): Boolean =
+            mandate != null && mandate.status == DirectDebitMandateStatus.APPROVED && !mandate.uniqueMandateReference.isNullOrBlank()
+
         /** Name of the stored and attached PDF: `facture-<Qonto number>.pdf`, anything but letters, digits and `-` replaced. */
         fun fileName(number: String): String = "facture-${number.replace(Regex("[^A-Za-z0-9-]"), "-")}.pdf"
 
@@ -226,7 +234,7 @@ class MonthlyInvoiceDeliverer(
         settlementDate: LocalDate,
     ): MonthlyInvoiceEmail {
         val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(invoice.associationId, listOf(DirectDebitMandateStatus.APPROVED))
-            ?.takeIf { !it.uniqueMandateReference.isNullOrBlank() }
+            ?.takeIf { announcesDebit(it) }
         val pdf = if (channel == BillingInvoiceSendChannel.EMAIL) documentRepository.findById(invoice.id).orElseThrow() else null
         return MonthlyInvoiceEmail(
             recipient = recipient,

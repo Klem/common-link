@@ -8,6 +8,7 @@ import org.commonlink.entity.BillingInvoiceDonation
 import org.commonlink.entity.BillingInvoiceLine
 import org.commonlink.entity.BillingInvoiceNotice
 import org.commonlink.entity.BillingInvoiceNoticeKind
+import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.Campaign
 import org.commonlink.entity.CampaignStatus
@@ -84,12 +85,13 @@ class AssociationBillingRepositoryTest(
         associationId: UUID = association.id!!,
         base: String = "100.00",
         id: UUID = UUID.randomUUID(),
+        problem: BillingInvoiceSettlementProblem? = null,
     ): BillingInvoice {
         val invoice = BillingInvoice(
             id = id, associationId = associationId, periodMonth = period, baseAmount = BigDecimal(base),
             feeRate = BigDecimal("0.0800"), netAmount = BigDecimal("8.00"), vatRate = BigDecimal("0.2000"),
             vatAmount = BigDecimal("1.60"), totalAmount = BigDecimal(total), status = status, createdAt = now, updatedAt = now,
-        )
+        ).apply { settlementProblem = problem }
         entityManager.persist(invoice)
         entityManager.flush()
         return invoice
@@ -169,7 +171,7 @@ class AssociationBillingRepositoryTest(
     }
 
     @Test
-    fun `visible page - sorted and paged in the query, id tie-breaker, invisible and other association excluded`() {
+    fun `visible page - sorted and paged in the query, id tie-breaker, invisible, canceled at Qonto and other association excluded`() {
         // Same amount for December and October: the id breaks the tie (ids chosen so that every ordering agrees).
         val dec = invoice(YearMonth.of(2026, 12), BillingInvoiceStatus.SENT, total = "9.60",
             id = UUID.fromString("00000000-0000-0000-0000-0000000000f2"))
@@ -180,24 +182,27 @@ class AssociationBillingRepositoryTest(
         invoice(YearMonth.of(2026, 9), BillingInvoiceStatus.ISSUED)
         invoice(YearMonth.of(2026, 8), BillingInvoiceStatus.BLOCKED)
         invoice(YearMonth.of(2026, 7), BillingInvoiceStatus.ISSUING)
+        invoice(YearMonth.of(2026, 6), BillingInvoiceStatus.SETTLEMENT_FAILED,
+            problem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE)
         invoice(YearMonth.of(2026, 12), BillingInvoiceStatus.SENT, associationId = association("f8-c").id!!)
         val visible = BillingInvoiceDisplay.VISIBLE_STATUSES
+        val hidden = BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM
 
-        val byPeriod = invoiceRepository.findByAssociationIdAndStatusIn(
-            association.id!!, visible,
+        val byPeriod = invoiceRepository.findVisible(
+            association.id!!, visible, hidden,
             PageRequest.of(0, 2, Sort.by(Sort.Direction.DESC, "periodMonth").and(Sort.by(Sort.Direction.ASC, "id"))),
         )
         assertEquals(3, byPeriod.totalElements)
         assertEquals(listOf(dec.id, nov.id), byPeriod.content.map { it.id })
 
-        val byAmount = invoiceRepository.findByAssociationIdAndStatusIn(
-            association.id!!, visible,
+        val byAmount = invoiceRepository.findVisible(
+            association.id!!, visible, hidden,
             PageRequest.of(0, 3, Sort.by(Sort.Direction.ASC, "totalAmount").and(Sort.by(Sort.Direction.ASC, "id"))),
         )
         assertEquals(listOf(nov.id, oct.id, dec.id), byAmount.content.map { it.id })
 
-        val second = invoiceRepository.findByAssociationIdAndStatusIn(
-            association.id!!, visible,
+        val second = invoiceRepository.findVisible(
+            association.id!!, visible, hidden,
             PageRequest.of(1, 2, Sort.by(Sort.Direction.DESC, "periodMonth").and(Sort.by(Sort.Direction.ASC, "id"))),
         )
         assertEquals(listOf(oct.id), second.content.map { it.id })
@@ -207,11 +212,18 @@ class AssociationBillingRepositoryTest(
     fun `one invoice - found only for its association and while visible`() {
         val sent = invoice(YearMonth.of(2026, 12), BillingInvoiceStatus.SENT)
         val issued = invoice(YearMonth.of(2026, 11), BillingInvoiceStatus.ISSUED)
+        val failed = invoice(YearMonth.of(2026, 10), BillingInvoiceStatus.SETTLEMENT_FAILED,
+            problem = BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE)
+        val canceled = invoice(YearMonth.of(2026, 9), BillingInvoiceStatus.SETTLEMENT_FAILED,
+            problem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE)
         val visible = BillingInvoiceDisplay.VISIBLE_STATUSES
+        val hidden = BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM
 
-        assertNotNull(invoiceRepository.findByIdAndAssociationIdAndStatusIn(sent.id, association.id!!, visible))
-        assertNull(invoiceRepository.findByIdAndAssociationIdAndStatusIn(sent.id, UUID.randomUUID(), visible))
-        assertNull(invoiceRepository.findByIdAndAssociationIdAndStatusIn(issued.id, association.id!!, visible))
+        assertNotNull(invoiceRepository.findVisibleById(sent.id, association.id!!, visible, hidden))
+        assertNull(invoiceRepository.findVisibleById(sent.id, UUID.randomUUID(), visible, hidden))
+        assertNull(invoiceRepository.findVisibleById(issued.id, association.id!!, visible, hidden))
+        assertNotNull(invoiceRepository.findVisibleById(failed.id, association.id!!, visible, hidden))
+        assertNull(invoiceRepository.findVisibleById(canceled.id, association.id!!, visible, hidden))
     }
 
     @Test

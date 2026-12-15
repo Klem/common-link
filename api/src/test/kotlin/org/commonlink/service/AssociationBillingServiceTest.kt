@@ -125,7 +125,7 @@ class AssociationBillingServiceTest {
         val paid = invoice(BillingInvoiceStatus.PAID).apply { paidAt = Instant.parse("2026-12-15T09:00:00Z") }
         val pageable = slot<Pageable>()
         val statuses = slot<Collection<BillingInvoiceStatus>>()
-        every { invoiceRepository.findByAssociationIdAndStatusIn(associationId, capture(statuses), capture(pageable)) } answers {
+        every { invoiceRepository.findVisible(associationId, capture(statuses), BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM, capture(pageable)) } answers {
             PageImpl(listOf(sent, paid), pageable.captured, 2)
         }
         every { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(listOf(sent.id, paid.id)) } returns emptyList()
@@ -155,7 +155,7 @@ class AssociationBillingServiceTest {
     fun `list - the last debit of each invoice decides its status`() {
         val debiting = invoice(BillingInvoiceStatus.DEBITING)
         val pageable = slot<Pageable>()
-        every { invoiceRepository.findByAssociationIdAndStatusIn(associationId, any(), capture(pageable)) } answers {
+        every { invoiceRepository.findVisible(associationId, any(), any(), capture(pageable)) } answers {
             PageImpl(listOf(debiting), pageable.captured, 1)
         }
         fun debit(status: BillingDebitStatus) = BillingDebit(
@@ -175,7 +175,7 @@ class AssociationBillingServiceTest {
     @Test
     fun `list - an empty page reads nothing more`() {
         val pageable = slot<Pageable>()
-        every { invoiceRepository.findByAssociationIdAndStatusIn(associationId, any(), capture(pageable)) } answers {
+        every { invoiceRepository.findVisible(associationId, any(), any(), capture(pageable)) } answers {
             PageImpl(emptyList(), pageable.captured, 3)
         }
 
@@ -207,7 +207,7 @@ class AssociationBillingServiceTest {
     // ── detail ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
     private fun detailFixture(invoice: BillingInvoice, debits: List<BillingDebit> = emptyList()) {
-        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(invoice.id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES) } returns invoice
+        every { invoiceRepository.findVisibleById(invoice.id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES, BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM) } returns invoice
         every { debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id) } returns debits
         every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id)) } returns emptyList()
         every { documentRepository.existsById(invoice.id) } returns true
@@ -262,7 +262,7 @@ class AssociationBillingServiceTest {
     @Test
     fun `detail - an invoice of another association or not visible is 404`() {
         val id = UUID.randomUUID()
-        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES) } returns null
+        every { invoiceRepository.findVisibleById(id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES, BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM) } returns null
         assertThrows(NotFoundException::class.java) { service().invoice(userId, id) }
         verify(exactly = 0) { lineRepository.findByInvoiceIdOrderBySourceMonthAsc(any()) }
     }
@@ -272,7 +272,7 @@ class AssociationBillingServiceTest {
     @Test
     fun `pdf - ownership checked before the document is read`() {
         val id = UUID.randomUUID()
-        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(id, associationId, any()) } returns null
+        every { invoiceRepository.findVisibleById(id, associationId, any(), any()) } returns null
         assertThrows(NotFoundException::class.java) { service().invoicePdf(userId, id) }
         verify(exactly = 0) { documentRepository.findById(any()) }
     }
@@ -280,7 +280,7 @@ class AssociationBillingServiceTest {
     @Test
     fun `pdf - stored file returned, none stored is 404`() {
         val invoice = invoice()
-        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(invoice.id, associationId, any()) } returns invoice
+        every { invoiceRepository.findVisibleById(invoice.id, associationId, any(), any()) } returns invoice
         val bytes = byteArrayOf(37, 80, 68, 70)
         every { documentRepository.findById(invoice.id) } returns
             Optional.of(BillingInvoiceDocument(invoice.id, "facture-F-2027-001.pdf", bytes, now))
@@ -325,14 +325,14 @@ class AssociationBillingServiceTest {
     }
 
     @Test
-    fun `summary - no debit date without a mandate in force for it (none, incomplete, lapsed by then)`() {
+    fun `summary - debit date by the invoice e-mail's rule - none without an approved mandate with its RUM`() {
         summaryFixture(null)
         assertNull(service().summary(userId).nextDebitDate)
         summaryFixture(mandate(complete = false))
         assertNull(service().summary(userId).nextDebitDate)
-        // Last debit on 15/02/2024: lapses on 15/02/2027, the day of the next debit.
+        // Last debit on 15/02/2024: lapses on 15/02/2027, but the e-mail would still announce the debit, so does the screen.
         summaryFixture(mandate(lastDebit = Instant.parse("2024-02-15T09:00:00Z")))
-        assertNull(service().summary(userId).nextDebitDate)
+        assertEquals(LocalDate.of(2027, 2, 15), service().summary(userId).nextDebitDate)
         assertNull(service().summary(userId).estimate)
     }
 

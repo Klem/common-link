@@ -87,8 +87,9 @@ class AssociationBillingService(
         PageParams.requirePage(page, size, MAX_PAGE_SIZE)
         val associationId = associationIdOf(userId)
         val order = Sort.by(direction, sort.property).and(Sort.by(Sort.Direction.ASC, "id"))
-        val invoices = invoiceRepository.findByAssociationIdAndStatusIn(
-            associationId, BillingInvoiceDisplay.VISIBLE_STATUSES, PageRequest.of(page, size, order),
+        val invoices = invoiceRepository.findVisible(
+            associationId, BillingInvoiceDisplay.VISIBLE_STATUSES, BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM,
+            PageRequest.of(page, size, order),
         )
         val ids = invoices.content.map { it.id }
         // An empty page (no invoice, or past the last page): nothing more to read.
@@ -172,8 +173,9 @@ class AssociationBillingService(
     /**
      * The summary of the association of user [userId]: the estimate of the current Paris month with its donations
      * ([MonthlyInvoiceService.estimateWithDonations], the same rows as the pass of the 1st would take), the day it is
-     * invoiced (the 1st of the next month), the day it is debited (the 15th of the next month) when a mandate is in
-     * force for that day by the debit pass's own rule ([BillingDebitService.usable]), and whether an invoice is to pay by
+     * invoiced (the 1st of the next month), the day it is debited (the 15th of the next month) when the invoice e-mail
+     * would announce a debit ([MonthlyInvoiceDeliverer.announcesDebit], so the screen never contradicts the e-mail; Klem,
+     * 15/12/2026), and whether an invoice is to pay by
      * transfer ([BillingInvoiceDisplay.isToPayByTransfer] on the candidates, a dozen rows a year at most).
      *
      * @throws NotFoundException when the user has no association profile.
@@ -184,9 +186,9 @@ class AssociationBillingService(
         val current = BillingPeriod.monthOf(now)
         val next = current.plusMonths(1)
         val debitDate = next.atDay(BillingPeriod.DUE_DAY)
-        val mandateInForce = mandateRepository
-            .findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED))
-            ?.let { BillingDebitService.usable(it, debitDate) } == true
+        val debitAnnounced = MonthlyInvoiceDeliverer.announcesDebit(
+            mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)),
+        )
         val toPayByTransfer = invoiceRepository
             .findByAssociationIdAndStatusInAndContestedAtIsNull(associationId, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES)
             .any { BillingInvoiceDisplay.isToPayByTransfer(it) }
@@ -204,7 +206,7 @@ class AssociationBillingService(
             estimate = estimate,
             period = current.toString(),
             nextInvoiceDate = next.atDay(1),
-            nextDebitDate = if (mandateInForce) debitDate else null,
+            nextDebitDate = if (debitAnnounced) debitDate else null,
             hasInvoiceToPayByTransfer = toPayByTransfer,
         )
     }
@@ -215,7 +217,9 @@ class AssociationBillingService(
 
     /** Invoice [invoiceId] if it belongs to the association of user [userId] and is visible; 404 otherwise. */
     private fun visibleInvoice(userId: UUID, invoiceId: UUID): BillingInvoice =
-        invoiceRepository.findByIdAndAssociationIdAndStatusIn(invoiceId, associationIdOf(userId), BillingInvoiceDisplay.VISIBLE_STATUSES)
+        invoiceRepository.findVisibleById(
+            invoiceId, associationIdOf(userId), BillingInvoiceDisplay.VISIBLE_STATUSES, BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM,
+        )
             ?: throw NotFoundException("Invoice not found")
 
     /** Today in Europe/Paris. */

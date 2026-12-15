@@ -27,14 +27,15 @@ class MonthlyInvoiceSchedulerTest {
     private fun yml(file: String) = javaClass.classLoader.getResource(file)!!.readText()
 
     @Test
-    fun `interval and initial delay are the bare configured properties, set in the 3 yml files`() {
+    fun `interval and initial delay are the bare configured properties, set in the 3 yml files - one hour in prod`() {
         val sweep = MonthlyInvoiceScheduler::class.java.getMethod("sweep").getAnnotation(Scheduled::class.java)
 
         assertEquals("\${app.billing.invoice-sweep.delay:PT15M}", sweep.fixedDelayString)
         assertEquals("\${app.billing.invoice-sweep.initial-delay:PT5M}", sweep.initialDelayString)
         ymlFiles.forEach { file ->
             val yml = yml(file)
-            assertTrue(yml.contains("delay: \${BILLING_INVOICE_SWEEP_DELAY:PT15M}"), file)
+            val delay = if (file == "application-prod.yml") "PT1H" else "PT15M"
+            assertTrue(yml.contains("delay: \${BILLING_INVOICE_SWEEP_DELAY:$delay}"), file)
             assertTrue(yml.contains("initial-delay: \${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}"), file)
             assertTrue(yml.contains("grace: \${BILLING_INVOICE_SWEEP_GRACE:PT1H}"), file)
             assertTrue(yml.contains("enabled: \${BILLING_INVOICE_SWEEP_ENABLED:true}"), file)

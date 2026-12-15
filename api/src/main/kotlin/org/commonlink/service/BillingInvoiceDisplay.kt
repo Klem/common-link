@@ -34,6 +34,13 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
             BillingInvoiceStatus.SETTLEMENT_FAILED,
         )
 
+        /**
+         * The settlement problem whose invoice the association never sees, whatever its status: an invoice Qonto no longer
+         * holds as payable (canceled or credited there) is not due (Klem, 15/12/2026). The second filter of the list, the
+         * detail and the PDF, with [VISIBLE_STATUSES].
+         */
+        val HIDDEN_SETTLEMENT_PROBLEM: BillingInvoiceSettlementProblem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
+
         /** The statuses whose invoice may be « À régler par virement » ([isToPayByTransfer]): its candidates. */
         val TRANSFER_CANDIDATE_STATUSES: Set<BillingInvoiceStatus> = setOf(
             BillingInvoiceStatus.SENT,
@@ -58,10 +65,9 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
             return when (invoice.status) {
                 BillingInvoiceStatus.TRANSFER_DUE -> true
                 BillingInvoiceStatus.SENT -> invoice.announcedSettlement == BillingInvoiceSettlement.TRANSFER
-                // Provisional, Q1. Never an invoice Qonto no longer holds as payable (canceled there): it is not due,
-                // so neither the « À régler par virement » status nor our bank details (its display: question to Klem).
-                BillingInvoiceStatus.SETTLEMENT_FAILED ->
-                    invoice.settlementProblem != BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
+                // Provisional, Q1. Never an invoice Qonto no longer holds as payable: it is hidden from the screen
+                // (HIDDEN_SETTLEMENT_PROBLEM), and must not raise the summary's flag nor show our bank details.
+                BillingInvoiceStatus.SETTLEMENT_FAILED -> invoice.settlementProblem != HIDDEN_SETTLEMENT_PROBLEM
                 else -> false
             }
         }

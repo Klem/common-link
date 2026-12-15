@@ -59,7 +59,7 @@ data class BillingProperties(
      * The pass of the 1st: a `fixedDelay` sweep that bills the previous month once, then reads one row per interval.
      *
      * @property enabled      `BILLING_INVOICE_SWEEP_ENABLED`; false = no scheduler bean (tests drive the pass).
-     * @property delay        `BILLING_INVOICE_SWEEP_DELAY`, interval between two sweeps (15 minutes). Read by the
+     * @property delay        `BILLING_INVOICE_SWEEP_DELAY`, interval between two sweeps (15 minutes; one hour in production). Read by the
      *   `@Scheduled` placeholder, declared here for documentation.
      * @property initialDelay `BILLING_INVOICE_SWEEP_INITIAL_DELAY`, first sweep after startup (5 minutes): a start on
      *   the 2nd catches up the 1st. Read by the `@Scheduled` placeholder.
