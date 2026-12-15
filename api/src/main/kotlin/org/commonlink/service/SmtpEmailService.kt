@@ -622,6 +622,53 @@ class SmtpEmailService(
     }
 
     /**
+     * Sends the e-mail of a revoked direct debit mandate (billing sprint F6 bis), e-mail 7 of Julian's texts of
+     * 10/12/2026 word for word, with [BILLING_SIGNATURE_HTML]: the revocation date, or the rejected invoice when the
+     * bank's rejection revealed the revocation; the suspension of the collection while a campaign is published or
+     * paused; the invoices to pay by transfer, one per line with its number as reference, our IBAN and BIC, and the
+     * sentence on a new mandate. Every value is HTML-escaped.
+     */
+    override fun sendMandateRevoked(email: MandateRevokedEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val opening = email.rejectedInvoiceNumber?.let {
+            "<p>Votre banque a rejeté le prélèvement de la facture n° ${escapeHtml(it)} : votre mandat de prélèvement n'est plus utilisable.</p>"
+        } ?: "<p>Votre mandat de prélèvement a été révoqué le ${MonthlyInvoiceTexts.longDate(email.revokedOn)}.</p>"
+        val suspension = if (email.collectionSuspended) {
+            "<p>La collecte de vos campagnes est suspendue jusqu'à la signature d'un nouveau mandat de prélèvement, " +
+                "dans Paramètres, onglet « Mandat de prélèvement ».</p>"
+        } else {
+            null
+        }
+        val invoices = if (email.invoices.isEmpty()) {
+            null
+        } else {
+            val rows = email.invoices.joinToString("\n") {
+                val number = escapeHtml(it.number)
+                "<tr><td>$number</td><td>${MonthlyInvoiceTexts.month(it.billedMonth)}</td>" +
+                    "<td>${MonthlyInvoiceTexts.euros(it.totalAmount)}</td><td><strong>$number</strong></td></tr>"
+            }
+            listOfNotNull(
+                "<p>Ces factures se règlent par virement, un virement par facture avec sa référence :</p>",
+                "<table>\n<tr><th>Facture</th><th>Mois</th><th>Montant</th><th>Référence à indiquer</th></tr>\n$rows\n</table>",
+                "<ul>",
+                "<li>Bénéficiaire : $CREDITOR_NAME</li>",
+                "<li>IBAN : ${escapeHtml(email.creditorIban!!)}</li>",
+                email.creditorBic?.let { "<li>BIC : ${escapeHtml(it)}</li>" },
+                "</ul>",
+                "<p>Si vous signez un nouveau mandat de prélèvement avant de les avoir réglées, elles seront prélevées le 15, " +
+                    "au moins dix jours après la signature.</p>",
+            ).joinToString("\n")
+        }
+        val body = listOfNotNull("<p>Bonjour,</p>", opening, suspension, invoices)
+        setSignedHtml(helper, body.joinToString("\n"), BILLING_SIGNATURE_HTML)
+        mailSender.send(message)
+    }
+
+    /**
      * Sets [body] as the HTML content of the mail, followed by [signature]. Every mail sent by this service goes
      * through here, so the signature (company identity and ORIAS registration) is present exactly once in each of them,
      * association, donor, curator, compliance and technical alerts alike.

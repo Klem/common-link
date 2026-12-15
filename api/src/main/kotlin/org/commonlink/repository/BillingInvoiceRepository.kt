@@ -63,6 +63,23 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
     ): List<UUID>
 
+    /**
+     * The invoices of [associationId] to pay by transfer, not contested, oldest month first: « à régler par virement »
+     * (`TRANSFER_DUE`), or sent as a transfer invoice (`SENT`, issued without a mandate in force). The list of e-mail 7
+     * (F6 bis plan F). Served by `uq_billing_invoices_association_period` (leading column).
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.associationId = :associationId
+          AND i.contestedAt IS NULL
+          AND i.qontoInvoiceNumber IS NOT NULL
+          AND (i.status = org.commonlink.entity.BillingInvoiceStatus.TRANSFER_DUE
+               OR (i.status = org.commonlink.entity.BillingInvoiceStatus.SENT
+                   AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.TRANSFER))
+        ORDER BY i.periodMonth ASC
+    """)
+    fun findPayableByTransfer(@Param("associationId") associationId: UUID): List<BillingInvoice>
+
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
 

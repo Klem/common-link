@@ -53,6 +53,7 @@ class BillingDebitServiceTest {
     private val transfers = mockk<BillingTransferWatcher>(relaxed = true)
     private val contests = mockk<BillingContestService>(relaxed = true)
     private val revocations = mockk<BillingRevocationService>(relaxed = true)
+    private val mandateNotices = mockk<DirectDebitMandateNoticeService>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
@@ -67,7 +68,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, transfers, contests, revocations, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, contests, revocations, mandateNotices, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */
@@ -123,7 +124,7 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, transfers looked for, contested debits canceled, then reminders and notices`() {
+    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, e-mails 7 sent, transfers looked for, contested debits canceled, then reminders and notices`() {
         val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
         val due = invoice()
         val revoked = mandate(status = DirectDebitMandateStatus.CANCELED)
@@ -135,6 +136,7 @@ class BillingDebitServiceTest {
         every { revocations.cancelRevokedByBank(rejected) } returns true
         every { mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS) } returns listOf(revoked)
         every { revocations.apply(revoked, pass) } returns true
+        every { mandateNotices.sendDue(pass) } returns 1
         every { invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)) } returns listOf(due)
         every { transfers.check(due, pass) } returns BillingTransferOutcome.SETTLED
         val contested = invoice().also { it.status = BillingInvoiceStatus.DEBITING; it.contestedAt = now }
@@ -151,6 +153,7 @@ class BillingDebitServiceTest {
         assertEquals(1, report.markedUnpaid)
         assertEquals(1, report.bankRevocations)
         assertEquals(1, report.revocations)
+        assertEquals(1, report.mandateNotices)
         assertEquals(1, report.transfers)
         assertEquals(1, report.contestCancels)
         assertEquals(0, report.failed)
@@ -158,6 +161,7 @@ class BillingDebitServiceTest {
             follower.unmarkPaid(reversed, "token")
             revocations.cancelRevokedByBank(rejected)
             revocations.apply(revoked, pass)
+            mandateNotices.sendDue(pass)
             transfers.check(due, pass)
             contests.cancelContested(contested, pass)
             reminders.sendDue()

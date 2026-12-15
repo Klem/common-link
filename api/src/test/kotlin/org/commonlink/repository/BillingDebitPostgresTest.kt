@@ -16,6 +16,7 @@ import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateEndReason
+import org.commonlink.entity.DirectDebitMandateNotice
 import org.commonlink.entity.DirectDebitMandateNoticeKind
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.repository.DirectDebitMandateNoticeRepository
@@ -41,7 +42,10 @@ import org.commonlink.service.BillingPeriod
 import org.commonlink.service.BillingQontoContext
 import org.commonlink.service.BillingTransferOutcome
 import org.commonlink.service.BillingTransferWatcher
+import org.commonlink.service.DirectDebitMandateNoticeService
+import org.commonlink.service.DirectDebitMandateNoticeStore
 import org.commonlink.service.DirectDebitMandateService
+import org.commonlink.service.MandateRevokedEmail
 import org.commonlink.service.DirectDebitMandateTransition
 import org.commonlink.service.FakeQontoGateway
 import org.commonlink.service.QontoClientDraft
@@ -103,6 +107,8 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var contestStore: BillingContestStore
     @Autowired private lateinit var revocationStore: BillingRevocationStore
     @Autowired private lateinit var mandateNoticeRepository: DirectDebitMandateNoticeRepository
+    @Autowired private lateinit var mandateNoticeStore: DirectDebitMandateNoticeStore
+    @Autowired private lateinit var campaignRepository: CampaignRepository
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -157,7 +163,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
         mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
-        mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -596,7 +602,56 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoiceRepository.findById(other.id).get().status)
         assertEquals(BillingInvoiceTransferReason.MANDATE_REVOKED, invoiceRepository.findById(other.id).get().transferReason)
         assertEquals(invoice.id, mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED)!!.invoiceId)
+
+        // E-mail 7 (F6 bis plan F): the rejection opening, the three invoices to pay by transfer, our IBAN; sent once.
+        associationProfileRepository.findById(invoice.associationId).get().let {
+            it.contactEmail = "contact@asso.example"
+            associationProfileRepository.save(it)
+        }
+        val emails = mockk<EmailService>(relaxed = true)
+        val sent = mutableListOf<MandateRevokedEmail>()
+        every { emails.sendMandateRevoked(capture(sent)) } returns Unit
+
+        assertEquals(1, mandateNotices(emails).sendDue(pass))
+        assertEquals(0, mandateNotices(emails).sendDue(pass))
+
+        val email = sent.single()
+        assertEquals(invoice.qontoInvoiceNumber, email.rejectedInvoiceNumber)
+        assertFalse(email.collectionSuspended)
+        assertEquals(setOf(invoice.qontoInvoiceNumber, other.qontoInvoiceNumber, refused.qontoInvoiceNumber), email.invoices.map { it.number }.toSet())
+        assertEquals(pass.account.iban, email.creditorIban)
+        assertEquals(now, mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED)!!.sentAt)
     }
+
+    @Test
+    fun `e-mail 7 - claimed once under its lease, released, canceled when nothing is left to announce`() {
+        val (invoice, mandate) = sentInvoice()
+        val revoked = end(mandate, DirectDebitMandateEndReason.CANCELED_OUTSIDE)
+        val notice = mandateNoticeRepository.save(
+            DirectDebitMandateNotice(id = UUID.randomUUID(), mandateId = revoked.id!!, kind = DirectDebitMandateNoticeKind.REVOKED, createdAt = now, updatedAt = now),
+        )
+        val cutoff = now.minus(DirectDebitMandateNoticeService.LEASE)
+        assertEquals(listOf(notice.id), mandateNoticeRepository.findToSend(DirectDebitMandateNoticeKind.REVOKED, cutoff).map { it.id })
+        assertEquals(emptyList<UUID>(), mandateNoticeRepository.findToSend(DirectDebitMandateNoticeKind.SIGNED_WITH_DUE, cutoff).map { it.id })
+
+        assertTrue(mandateNoticeStore.claim(notice.id, now, cutoff))
+        assertFalse(mandateNoticeStore.claim(notice.id, now, cutoff))
+        assertEquals(emptyList<UUID>(), mandateNoticeRepository.findToSend(DirectDebitMandateNoticeKind.REVOKED, cutoff).map { it.id })
+        mandateNoticeStore.release(notice.id, now)
+
+        // The invoice is SENT as a direct debit (not to pay by transfer), no campaign published: nothing to announce.
+        assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(invoice.id).get().status)
+        val emails = mockk<EmailService>(relaxed = true)
+        assertEquals(0, mandateNotices(emails).sendDue(pass))
+        io.mockk.verify(exactly = 0) { emails.sendMandateRevoked(any()) }
+        assertNotNull(mandateNoticeRepository.findById(notice.id).get().canceledAt)
+        assertFalse(mandateNoticeStore.markSent(notice.id, now))
+    }
+
+    private fun mandateNotices(emails: EmailService) = DirectDebitMandateNoticeService(
+        mandateNoticeRepository, mandateRepository, invoiceRepository, campaignRepository, associationProfileRepository,
+        mandateNoticeStore, emails, alerts,
+    ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     @Test
     fun `revocation - a debit already sent to the bank is left to its outcome, the revocation is applied`() {

@@ -18,6 +18,7 @@ import org.commonlink.entity.BillingInvoiceSettlement
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -148,6 +149,7 @@ class SmtpEmailServiceTest {
             "sendDirectDebitReminder" to { smtp.sendDirectDebitReminder(reminder("96.00")) },
             "sendDebitNotice" to { smtp.sendDebitNotice(notice(BillingInvoiceNoticeKind.REFUSED)) },
             "sendTransferDue" to { smtp.sendTransferDue(transferDue(afterRefund = false)) },
+            "sendMandateRevoked" to { smtp.sendMandateRevoked(mandateRevoked(suspended = true, rejected = false, invoices = 1)) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -156,7 +158,7 @@ class SmtpEmailServiceTest {
         )
 
         // The billing e-mails close on « L'équipe CommonLink » alone (Julian's rules of 10/12/2026: never « Merci de… »).
-        val billing = setOf("sendMonthlyInvoice", "sendDirectDebitReminder", "sendDebitNotice", "sendTransferDue")
+        val billing = setOf("sendMonthlyInvoice", "sendDirectDebitReminder", "sendDebitNotice", "sendTransferDue", "sendMandateRevoked")
         sends.forEach { (name, send) ->
             send()
             val html = htmlOf(sent.last().apply { saveChanges() })
@@ -663,5 +665,89 @@ class SmtpEmailServiceTest {
         assertVocabulary(html, "e-mail 6 B body")
         assertFalse(email.toString().contains("contact@") || email.toString().contains(ourIban))
         assertFalse(notice(BillingInvoiceNoticeKind.REFUSED).toString().contains(associationMaskedIban))
+    }
+
+    private fun mandateRevoked(suspended: Boolean, rejected: Boolean, invoices: Int) = MandateRevokedEmail(
+        recipient = "contact@asso.example",
+        revokedOn = LocalDate.of(2027, 3, 5),
+        rejectedInvoiceNumber = if (rejected) "F-2027-002" else null,
+        collectionSuspended = suspended,
+        invoices = listOf(
+            MandateRevokedEmail.Invoice("F-2027-001", YearMonth.of(2026, 12), BigDecimal("96.00")),
+            MandateRevokedEmail.Invoice("F-2027-002", YearMonth.of(2027, 1), BigDecimal("1200.00")),
+        ).take(invoices),
+        creditorIban = if (invoices > 0) ourIban else null,
+        creditorBic = if (invoices > 0) "QNTOFRP1XXX" else null,
+    )
+
+    private val newMandateSentence = "<p>Si vous signez un nouveau mandat de prélèvement avant de les avoir réglées, elles seront " +
+        "prélevées le 15, au moins dix jours après la signature.</p>"
+
+    @Test
+    fun `mandate revoked with a campaign published and invoices due - Julian's e-mail 7 word for word, our IBAN, one line per invoice`() {
+        val message = sentWith { it.sendMandateRevoked(mandateRevoked(suspended = true, rejected = false, invoices = 2)) }
+        val html = htmlOf(message)
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Mandat de prélèvement révoqué : collecte suspendue", message.subject)
+        listOf(
+            "<p>Bonjour,</p>",
+            "<p>Votre mandat de prélèvement a été révoqué le vendredi 5 mars 2027.</p>",
+            "<p>La collecte de vos campagnes est suspendue jusqu'à la signature d'un nouveau mandat de prélèvement, " +
+                "dans Paramètres, onglet « Mandat de prélèvement ».</p>",
+            "<p>Ces factures se règlent par virement, un virement par facture avec sa référence :</p>",
+            "<tr><th>Facture</th><th>Mois</th><th>Montant</th><th>Référence à indiquer</th></tr>",
+            "<tr><td>F-2027-001</td><td>décembre 2026</td><td>96,00\u00A0€</td><td><strong>F-2027-001</strong></td></tr>",
+            "<tr><td>F-2027-002</td><td>janvier 2027</td><td>1\u00A0200,00\u00A0€</td><td><strong>F-2027-002</strong></td></tr>",
+            "<li>Bénéficiaire : CommonLink</li>",
+            "<li>IBAN : $ourIban</li>",
+            "<li>BIC : QNTOFRP1XXX</li>",
+            newMandateSentence,
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        assertTrue(html.indexOf("révoqué le") < html.indexOf("collecte de vos campagnes"), html)
+        assertTrue(html.indexOf("collecte de vos campagnes") < html.indexOf("Ces factures"), html)
+        assertVocabulary(message.subject, "e-mail 7 subject")
+        assertVocabulary(html, "e-mail 7 body")
+    }
+
+    @Test
+    fun `mandate revoked without a campaign published - subject of the invoices to pay, no suspension paragraph`() {
+        val message = sentWith { it.sendMandateRevoked(mandateRevoked(suspended = false, rejected = false, invoices = 1)) }
+        val html = htmlOf(message)
+
+        assertEquals("Mandat de prélèvement révoqué : factures à régler par virement", message.subject)
+        assertFalse(html.contains("collecte de vos campagnes"), html)
+        assertTrue(html.contains(newMandateSentence), html)
+        assertTrue(html.contains("<li>IBAN : $ourIban</li>"), html)
+    }
+
+    @Test
+    fun `mandate revoked learned from a rejection, nothing due - rejection opening, no invoice, never our IBAN`() {
+        val email = mandateRevoked(suspended = true, rejected = true, invoices = 0)
+        val html = htmlOf(sentWith { it.sendMandateRevoked(email) })
+
+        assertTrue(
+            html.contains(
+                "<p>Votre banque a rejeté le prélèvement de la facture n° F-2027-002 : votre mandat de prélèvement n'est plus utilisable.</p>",
+            ),
+            html,
+        )
+        assertFalse(html.contains("révoqué le"), html)
+        assertFalse(html.contains("Ces factures"), html)
+        assertFalse(html.contains(ourIban), html)
+        assertFalse(html.contains(newMandateSentence), html)
+        assertVocabulary(html, "e-mail 7 rejection body")
+        assertFalse(email.toString().contains("contact@"))
+    }
+
+    @Test
+    fun `mandate revoked e-mail refuses to announce nothing, or invoices without our IBAN`() {
+        assertThrows(IllegalArgumentException::class.java) { mandateRevoked(suspended = false, rejected = false, invoices = 0) }
+        assertThrows(IllegalArgumentException::class.java) {
+            MandateRevokedEmail(
+                "contact@asso.example", LocalDate.of(2027, 3, 5), null, false,
+                listOf(MandateRevokedEmail.Invoice("F-2027-001", YearMonth.of(2026, 12), BigDecimal("96.00"))), null, null,
+            )
+        }
     }
 }

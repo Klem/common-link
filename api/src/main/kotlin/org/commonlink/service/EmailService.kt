@@ -264,4 +264,12 @@ interface EmailService {
      * @param email The recipient, the invoice and our transfer details.
      */
     fun sendTransferDue(email: TransferDueEmail)
+
+    /**
+     * Sends the e-mail of a revoked direct debit mandate (billing sprint F6 bis, e-mail 7). Throws when the send fails:
+     * the caller releases its lease and retries at the next pass.
+     *
+     * @param email The recipient, the revocation, the suspension, the invoices to pay and our transfer details.
+     */
+    fun sendMandateRevoked(email: MandateRevokedEmail)
 }

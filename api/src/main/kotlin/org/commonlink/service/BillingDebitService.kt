@@ -51,6 +51,7 @@ data class BillingDebitPassReport(
     val markedUnpaid: Int,
     val bankRevocations: Int,
     val revocations: Int,
+    val mandateNotices: Int,
     val transfers: Int,
     val contestCancels: Int,
     val reminders: Int,
@@ -70,7 +71,7 @@ data class BillingDebitPassReport(
  *    own « paid » must not be read as a transfer), then the mandates the bank revoked (a debit rejected MD01 or AC06)
  *    canceled at Qonto ([BillingRevocationService.cancelRevokedByBank], F6 bis), then the revoked mandates' effects
  *    applied ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7
- *    queued),
+ *    queued) and the e-mails 7 sent ([DirectDebitMandateNoticeService.sendDue]),
  *    then the invoices still due re-read at Qonto, at most once an hour,
  *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
  *    debited for them; then the scheduled debits of the contested invoices canceled
@@ -123,6 +124,7 @@ class BillingDebitService(
     private val transferWatcher: BillingTransferWatcher,
     private val contestService: BillingContestService,
     private val revocationService: BillingRevocationService,
+    private val mandateNoticeService: DirectDebitMandateNoticeService,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val alerts: TechnicalAlertService,
@@ -206,6 +208,7 @@ class BillingDebitService(
         var markedUnpaid = 0
         var bankRevocations = 0
         var revocations = 0
+        var mandateNotices = 0
         var transfers = 0
         var contestCancels = 0
         var reminders = 0
@@ -222,6 +225,7 @@ class BillingDebitService(
             mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).forEach { mandate ->
                 if (!runOne(mandate.id!!) { if (revocationService.apply(mandate, pass)) revocations++ }) failed++
             }
+            mandateNotices = mandateNoticeService.sendDue(pass)
             invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->
                 if (!runOne(invoice.id) { if (transferWatcher.check(invoice, pass) == BillingTransferOutcome.SETTLED) transfers++ }) failed++
             }
@@ -249,12 +253,14 @@ class BillingDebitService(
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
         val report = BillingDebitPassReport(
-            markedUnpaid, bankRevocations, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
+            markedUnpaid, bankRevocations, revocations, mandateNotices, transfers, contestCancels, reminders, notices, creations, changes,
+            markedPaid, failed,
         )
         log.info(
-            "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
+            "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} mandate e-mails, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
                 "{} marked paid, {} failed",
-            markedUnpaid, bankRevocations, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
+            markedUnpaid, bankRevocations, revocations, mandateNotices, transfers, contestCancels, reminders, notices, creations, changes,
+            markedPaid, failed,
         )
         return report
     }

@@ -155,6 +155,14 @@ class EmailServiceStub : EmailService {
         logger.info("Transfer request of invoice {} — would send (after refund: {}) to 1 recipient", email.invoiceNumber, email.afterRefund)
     }
 
+    /** Logs e-mail 7 instead of sending it: its variant and invoice count only, no address, no IBAN. */
+    override fun sendMandateRevoked(email: MandateRevokedEmail) {
+        logger.info(
+            "Mandate revoked e-mail — would send (suspended: {}, rejection: {}, {} invoices) to 1 recipient",
+            email.collectionSuspended, email.rejectedInvoiceNumber != null, email.invoices.size,
+        )
+    }
+
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         logger.info(
             "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",

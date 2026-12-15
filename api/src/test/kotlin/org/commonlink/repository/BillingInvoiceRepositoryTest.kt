@@ -201,6 +201,36 @@ class BillingInvoiceRepositoryTest(
     }
 
     @Test
+    fun `invoices of e-mail 7 - to pay by transfer or sent as a transfer invoice, not contested, numbered, oldest month first`() {
+        val id = association.id!!
+        fun numbered(month: YearMonth, status: BillingInvoiceStatus, settlement: BillingInvoiceSettlement? = null) =
+            persisted(
+                invoice(id, month).apply {
+                    this.status = status
+                    qontoInvoiceNumber = "F-$month"
+                    announcedSettlement = settlement
+                },
+            )
+        val transferDue = numbered(YearMonth.of(2026, 10), BillingInvoiceStatus.TRANSFER_DUE)
+        val transferInvoice = numbered(YearMonth.of(2026, 9), BillingInvoiceStatus.SENT, BillingInvoiceSettlement.TRANSFER)
+        numbered(YearMonth.of(2026, 8), BillingInvoiceStatus.SENT, BillingInvoiceSettlement.DIRECT_DEBIT)
+        numbered(YearMonth.of(2026, 7), BillingInvoiceStatus.PAID, BillingInvoiceSettlement.TRANSFER)
+        numbered(YearMonth.of(2026, 6), BillingInvoiceStatus.SETTLEMENT_FAILED)
+        persisted(invoice(id, YearMonth.of(2026, 5)).apply { status = BillingInvoiceStatus.TRANSFER_DUE })
+        numbered(YearMonth.of(2026, 4), BillingInvoiceStatus.TRANSFER_DUE).apply {
+            contestedAt = now
+            contestedBy = UUID.randomUUID()
+            entityManager.flush()
+        }
+        persisted(invoice(association("billing-email7-other").id!!, YearMonth.of(2026, 10)).apply {
+            status = BillingInvoiceStatus.TRANSFER_DUE
+            qontoInvoiceNumber = "F-other"
+        })
+
+        assertEquals(listOf(transferInvoice.id, transferDue.id), invoiceRepository.findPayableByTransfer(id).map { it.id })
+    }
+
+    @Test
     fun `unbilled below floor - counted per association, billed and recent donations not counted`() {
         donation(floor.minusSeconds(1))
         donation(floor.minus(40, ChronoUnit.DAYS))
