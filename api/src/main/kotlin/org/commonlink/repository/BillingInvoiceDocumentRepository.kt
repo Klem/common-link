@@ -17,6 +17,13 @@ interface BillingInvoiceDocumentRepository : Repository<BillingInvoiceDocument, 
     /** Whether invoice [invoiceId] has its PDF, without loading it (primary key). */
     fun existsById(invoiceId: UUID): Boolean
 
+    /**
+     * Those of invoices [invoiceIds] that have their PDF, ids only (the bytes are never loaded): the `pdfAvailable` flag of
+     * a page of the association's Billing screen in one read (billing sprint F8, primary key).
+     */
+    @Query("SELECT d.invoiceId FROM BillingInvoiceDocument d WHERE d.invoiceId IN :invoiceIds")
+    fun findInvoiceIdsIn(@Param("invoiceIds") invoiceIds: Collection<UUID>): List<UUID>
+
     /** The PDF of invoice [invoiceId], if stored (primary key). */
     fun findById(invoiceId: UUID): java.util.Optional<BillingInvoiceDocument>
 

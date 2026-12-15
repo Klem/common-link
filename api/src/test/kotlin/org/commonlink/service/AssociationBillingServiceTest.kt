@@ -1,0 +1,359 @@
+package org.commonlink.service
+
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import org.commonlink.config.BillingProperties
+import org.commonlink.dto.AssociationInvoiceLineKind
+import org.commonlink.dto.AssociationInvoiceSort
+import org.commonlink.dto.BillingInvoiceDisplayStatus
+import org.commonlink.entity.AssociationProfile
+import org.commonlink.entity.BillingDebit
+import org.commonlink.entity.BillingDebitStatus
+import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceDocument
+import org.commonlink.entity.BillingInvoiceLine
+import org.commonlink.entity.BillingInvoiceSettlement
+import org.commonlink.entity.BillingInvoiceStatus
+import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateStatus
+import org.commonlink.exception.NotFoundException
+import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.BillableDonationDetailRow
+import org.commonlink.repository.BillingDebitRepository
+import org.commonlink.repository.BillingInvoiceDocumentRepository
+import org.commonlink.repository.BillingInvoiceDonationRepository
+import org.commonlink.repository.BillingInvoiceLineRepository
+import org.commonlink.repository.BillingInvoiceNoticeRepository
+import org.commonlink.repository.BillingInvoiceRepository
+import org.commonlink.repository.DirectDebitMandateRepository
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
+import java.util.Optional
+import java.util.UUID
+
+/**
+ * [AssociationBillingService] with mocked repositories: the association resolved from the user, the sort, paging and
+ * visible statuses handed to the query, one read per page for debits, notices and PDFs, 404 for an invoice not seen
+ * (the PDF never read then), the donations of a line summing to its base, the transfer block, the summary's dates and
+ * flags, and no dependency on any provider gateway.
+ */
+class AssociationBillingServiceTest {
+
+    private val profileRepository = mockk<AssociationProfileRepository>()
+    private val invoiceRepository = mockk<BillingInvoiceRepository>()
+    private val lineRepository = mockk<BillingInvoiceLineRepository>()
+    private val documentRepository = mockk<BillingInvoiceDocumentRepository>()
+    private val invoiceDonationRepository = mockk<BillingInvoiceDonationRepository>()
+    private val debitRepository = mockk<BillingDebitRepository>()
+    private val noticeRepository = mockk<BillingInvoiceNoticeRepository>()
+    private val mandateRepository = mockk<DirectDebitMandateRepository>()
+    private val monthlyInvoiceService = mockk<MonthlyInvoiceService>()
+    private val transfer = BillingProperties.Transfer(iban = "FR7616958000010000000000000", bic = "QNTOFRP1XXX")
+
+    private fun service(properties: BillingProperties = BillingProperties(transfer = transfer)) = AssociationBillingService(
+        profileRepository, invoiceRepository, lineRepository, documentRepository, invoiceDonationRepository,
+        debitRepository, noticeRepository, mandateRepository, monthlyInvoiceService, properties,
+    ).apply { clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    /** 10 January 2027, 10:00 Paris. */
+    private val now = Instant.parse("2027-01-10T09:00:00Z")
+    private val userId = UUID.randomUUID()
+    private val associationId = UUID.randomUUID()
+    private val profile = mockk<AssociationProfile>().also { every { it.id } returns associationId }
+
+    @BeforeEach
+    fun setUp() {
+        every { profileRepository.findByUserId(userId) } returns Optional.of(profile)
+    }
+
+    private fun invoice(
+        status: BillingInvoiceStatus = BillingInvoiceStatus.SENT,
+        settlement: BillingInvoiceSettlement = BillingInvoiceSettlement.DIRECT_DEBIT,
+        base: String = "100.00",
+    ) = BillingInvoice(
+        id = UUID.randomUUID(), associationId = associationId, periodMonth = YearMonth.of(2026, 12),
+        baseAmount = BigDecimal(base), feeRate = BigDecimal("0.0800"), netAmount = BigDecimal("8.00"),
+        vatRate = BigDecimal("0.2000"), vatAmount = BigDecimal("1.60"), totalAmount = BigDecimal("9.60"),
+        status = status, qontoInvoiceNumber = "F-2027-001", announcedSettlement = settlement,
+        announcedSettlementDate = LocalDate.of(2027, 1, 15), createdAt = now, updatedAt = now,
+    )
+
+    private fun line(invoice: BillingInvoice, source: YearMonth, base: String) = BillingInvoiceLine(
+        id = UUID.randomUUID(), invoiceId = invoice.id, periodMonth = invoice.periodMonth, sourceMonth = source,
+        baseAmount = BigDecimal(base), feeRate = BigDecimal("0.0800"), netAmount = BigDecimal(base).multiply(BigDecimal("0.08")).setScale(2),
+        vatRate = BigDecimal("0.2000"), vatAmount = BigDecimal("0.00"), totalAmount = BigDecimal("0.00"), createdAt = now,
+    )
+
+    private fun donation(amount: String, confirmedAt: String, campaign: String = "Hiver solidaire") = object : BillableDonationDetailRow {
+        private val id = UUID.randomUUID()
+        override fun getId() = id
+        override fun getAmount() = BigDecimal(amount)
+        override fun getConfirmedAt(): Instant = Instant.parse(confirmedAt)
+        override fun getCampaignTitle() = campaign
+    }
+
+    private fun mandate(complete: Boolean = true, lastDebit: Instant? = null) = DirectDebitMandate(
+        id = UUID.randomUUID(), associationId = associationId, status = DirectDebitMandateStatus.APPROVED,
+        qontoMandateId = "m-1", qontoClientId = "c-1", uniqueMandateReference = if (complete) "RUM-1" else null,
+        signedAt = Instant.parse("2026-06-01T00:00:00Z"), requestedBy = userId, requestedByEmail = "a@example.com",
+        signerName = "Marie", signerRole = "Trésorière", authorised = true, requestedAt = now, requestedIp = "203.0.113.7",
+        lastDebitPresentedAt = lastDebit, createdAt = now, updatedAt = now,
+    )
+
+    // ── list ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `list - visible statuses, sort then id in the query, one read each for debits, notices and PDFs`() {
+        val sent = invoice()
+        val paid = invoice(BillingInvoiceStatus.PAID).apply { paidAt = Instant.parse("2026-12-15T09:00:00Z") }
+        val pageable = slot<Pageable>()
+        val statuses = slot<Collection<BillingInvoiceStatus>>()
+        every { invoiceRepository.findByAssociationIdAndStatusIn(associationId, capture(statuses), capture(pageable)) } answers {
+            PageImpl(listOf(sent, paid), pageable.captured, 2)
+        }
+        every { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(listOf(sent.id, paid.id)) } returns emptyList()
+        every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(sent.id, paid.id)) } returns emptyList()
+        every { documentRepository.findInvoiceIdsIn(listOf(sent.id, paid.id)) } returns listOf(paid.id)
+
+        val page = service().listInvoices(userId, AssociationInvoiceSort.AMOUNT, Sort.Direction.ASC, 1, 2)
+
+        assertEquals(BillingInvoiceDisplay.VISIBLE_STATUSES, statuses.captured)
+        assertEquals(1, pageable.captured.pageNumber)
+        assertEquals(2, pageable.captured.pageSize)
+        assertEquals(
+            listOf(Sort.Order.asc("totalAmount"), Sort.Order.asc("id")),
+            pageable.captured.sort.toList(),
+        )
+        assertEquals(listOf(BillingInvoiceDisplayStatus.DEBIT_SCHEDULED, BillingInvoiceDisplayStatus.SETTLED), page.content.map { it.displayStatus })
+        assertEquals(listOf(LocalDate.of(2027, 1, 15), LocalDate.of(2026, 12, 15)), page.content.map { it.displayDate })
+        assertEquals(listOf(false, true), page.content.map { it.pdfAvailable })
+        assertEquals("2026-12", page.content[0].periodMonth)
+        assertEquals("F-2027-001", page.content[0].number)
+        verify(exactly = 1) { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(any()) }
+        verify(exactly = 1) { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(any()) }
+        verify(exactly = 1) { documentRepository.findInvoiceIdsIn(any()) }
+    }
+
+    @Test
+    fun `list - the last debit of each invoice decides its status`() {
+        val debiting = invoice(BillingInvoiceStatus.DEBITING)
+        val pageable = slot<Pageable>()
+        every { invoiceRepository.findByAssociationIdAndStatusIn(associationId, any(), capture(pageable)) } answers {
+            PageImpl(listOf(debiting), pageable.captured, 1)
+        }
+        fun debit(status: BillingDebitStatus) = BillingDebit(
+            id = UUID.randomUUID(), invoiceId = debiting.id, mandateId = UUID.randomUUID(), collectionDate = LocalDate.of(2027, 1, 15),
+            amount = BigDecimal("9.60"), reference = "F-2027-001", status = status, requestedAt = now, createdAt = now, updatedAt = now,
+        )
+        every { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(any()) } returns
+            listOf(debit(BillingDebitStatus.CANCELED), debit(BillingDebitStatus.COLLECTED))
+        every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(any()) } returns emptyList()
+        every { documentRepository.findInvoiceIdsIn(any()) } returns emptyList()
+
+        val row = service().listInvoices(userId, AssociationInvoiceSort.PERIOD, Sort.Direction.DESC, 0, 20).content.single()
+
+        assertEquals(BillingInvoiceDisplayStatus.DEBIT_SENT, row.displayStatus)
+    }
+
+    @Test
+    fun `list - an empty page reads nothing more`() {
+        val pageable = slot<Pageable>()
+        every { invoiceRepository.findByAssociationIdAndStatusIn(associationId, any(), capture(pageable)) } answers {
+            PageImpl(emptyList(), pageable.captured, 3)
+        }
+
+        val page = service().listInvoices(userId, AssociationInvoiceSort.PERIOD, Sort.Direction.DESC, 5, 20)
+
+        assertTrue(page.content.isEmpty())
+        assertEquals(3, page.totalElements)
+        assertEquals(listOf(Sort.Order.desc("periodMonth"), Sort.Order.asc("id")), pageable.captured.sort.toList())
+        verify(exactly = 0) { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(any()) }
+        verify(exactly = 0) { documentRepository.findInvoiceIdsIn(any()) }
+    }
+
+    @Test
+    fun `list - page out of range is refused before any read, no profile is 404`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            service().listInvoices(userId, AssociationInvoiceSort.PERIOD, Sort.Direction.DESC, 0, AssociationBillingService.MAX_PAGE_SIZE + 1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            service().listInvoices(userId, AssociationInvoiceSort.PERIOD, Sort.Direction.DESC, -1, 20)
+        }
+        verify(exactly = 0) { profileRepository.findByUserId(any()) }
+        val stranger = UUID.randomUUID()
+        every { profileRepository.findByUserId(stranger) } returns Optional.empty()
+        assertThrows(NotFoundException::class.java) {
+            service().listInvoices(stranger, AssociationInvoiceSort.PERIOD, Sort.Direction.DESC, 0, 20)
+        }
+    }
+
+    // ── detail ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private fun detailFixture(invoice: BillingInvoice, debits: List<BillingDebit> = emptyList()) {
+        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(invoice.id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES) } returns invoice
+        every { debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id) } returns debits
+        every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id)) } returns emptyList()
+        every { documentRepository.existsById(invoice.id) } returns true
+    }
+
+    @Test
+    fun `detail - each line lists the donations of its Paris month, and they sum to its base`() {
+        val invoice = invoice(base = "65.50")
+        detailFixture(invoice)
+        // Late line (November) and month line (December); 30/11 23:30 UTC is already 1 December in Paris.
+        val late = line(invoice, YearMonth.of(2026, 11), "25.00")
+        val month = line(invoice, YearMonth.of(2026, 12), "40.50")
+        every { lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id) } returns listOf(late, month)
+        every { invoiceDonationRepository.findInvoiceDonations(invoice.id) } returns listOf(
+            donation("10.00", "2026-11-03T10:00:00Z", "Banque alimentaire"),
+            donation("15.00", "2026-11-30T22:59:59Z"),
+            donation("20.25", "2026-11-30T23:30:00Z"),
+            donation("20.25", "2026-12-31T22:59:00Z"),
+        )
+
+        val detail = service().invoice(userId, invoice.id)
+
+        assertEquals(listOf(AssociationInvoiceLineKind.LATE, AssociationInvoiceLineKind.MONTH), detail.lines.map { it.kind })
+        assertEquals(listOf("2026-11", "2026-12"), detail.lines.map { it.sourceMonth })
+        detail.lines.forEach { line ->
+            assertEquals(0, line.baseAmount.compareTo(line.donations.sumOf { it.amount }), line.sourceMonth)
+        }
+        assertEquals(0, detail.baseAmount.compareTo(detail.lines.sumOf { it.baseAmount }))
+        assertEquals(LocalDate.of(2026, 12, 1), detail.lines[1].donations[0].date)
+        assertEquals("Banque alimentaire", detail.lines[0].donations[0].campaignTitle)
+        assertEquals(BillingInvoiceDisplayStatus.DEBIT_SCHEDULED, detail.displayStatus)
+        assertNull(detail.transfer)
+        assertTrue(detail.pdfAvailable)
+    }
+
+    @Test
+    fun `detail - transfer block only for an invoice to pay by transfer, with bank details configured`() {
+        val invoice = invoice(BillingInvoiceStatus.TRANSFER_DUE)
+        detailFixture(invoice)
+        every { lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id) } returns emptyList()
+        every { invoiceDonationRepository.findInvoiceDonations(invoice.id) } returns emptyList()
+
+        val transfer = service().invoice(userId, invoice.id).transfer!!
+        assertEquals("CommonLink", transfer.beneficiary)
+        assertEquals("FR7616958000010000000000000", transfer.iban)
+        assertEquals("QNTOFRP1XXX", transfer.bic)
+        assertEquals("F-2027-001", transfer.reference)
+
+        assertNull(service(BillingProperties()).invoice(userId, invoice.id).transfer)
+    }
+
+    @Test
+    fun `detail - an invoice of another association or not visible is 404`() {
+        val id = UUID.randomUUID()
+        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES) } returns null
+        assertThrows(NotFoundException::class.java) { service().invoice(userId, id) }
+        verify(exactly = 0) { lineRepository.findByInvoiceIdOrderBySourceMonthAsc(any()) }
+    }
+
+    // ── PDF ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `pdf - ownership checked before the document is read`() {
+        val id = UUID.randomUUID()
+        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(id, associationId, any()) } returns null
+        assertThrows(NotFoundException::class.java) { service().invoicePdf(userId, id) }
+        verify(exactly = 0) { documentRepository.findById(any()) }
+    }
+
+    @Test
+    fun `pdf - stored file returned, none stored is 404`() {
+        val invoice = invoice()
+        every { invoiceRepository.findByIdAndAssociationIdAndStatusIn(invoice.id, associationId, any()) } returns invoice
+        val bytes = byteArrayOf(37, 80, 68, 70)
+        every { documentRepository.findById(invoice.id) } returns
+            Optional.of(BillingInvoiceDocument(invoice.id, "facture-F-2027-001.pdf", bytes, now))
+
+        val pdf = service().invoicePdf(userId, invoice.id)
+        assertEquals("facture-F-2027-001.pdf", pdf.fileName)
+        assertArrayEquals(bytes, pdf.pdfBytes)
+
+        every { documentRepository.findById(invoice.id) } returns Optional.empty()
+        assertThrows(NotFoundException::class.java) { service().invoicePdf(userId, invoice.id) }
+    }
+
+    // ── summary ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private fun summaryFixture(mandate: DirectDebitMandate?, candidates: List<BillingInvoice> = emptyList()) {
+        every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)) } returns mandate
+        every {
+            invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNull(associationId, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES)
+        } returns candidates
+        every { monthlyInvoiceService.estimateWithDonations(associationId, now) } returns null
+    }
+
+    @Test
+    fun `summary - estimate with its donations, current Paris month, next invoice and debit dates`() {
+        summaryFixture(mandate(), listOf(invoice()))
+        val donations = listOf(donation("10.00", "2026-12-31T23:30:00Z"))
+        every { monthlyInvoiceService.estimateWithDonations(associationId, now) } returns BillingEstimateDetails(
+            BillingEstimate(BigDecimal("10.00"), BigDecimal("0.80"), BigDecimal("0.16"), BigDecimal("0.96"), 1), donations,
+        )
+
+        val summary = service().summary(userId)
+
+        assertEquals("2027-01", summary.period)
+        assertEquals(LocalDate.of(2027, 2, 1), summary.nextInvoiceDate)
+        assertEquals(LocalDate.of(2027, 2, 15), summary.nextDebitDate)
+        assertFalse(summary.hasInvoiceToPayByTransfer)
+        val estimate = summary.estimate!!
+        assertEquals(BigDecimal("0.96"), estimate.total)
+        assertEquals(1, estimate.donationCount)
+        assertEquals(LocalDate.of(2027, 1, 1), estimate.donations.single().date)
+        assertEquals("Hiver solidaire", estimate.donations.single().campaignTitle)
+    }
+
+    @Test
+    fun `summary - no debit date without a mandate in force for it (none, incomplete, lapsed by then)`() {
+        summaryFixture(null)
+        assertNull(service().summary(userId).nextDebitDate)
+        summaryFixture(mandate(complete = false))
+        assertNull(service().summary(userId).nextDebitDate)
+        // Last debit on 15/02/2024: lapses on 15/02/2027, the day of the next debit.
+        summaryFixture(mandate(lastDebit = Instant.parse("2024-02-15T09:00:00Z")))
+        assertNull(service().summary(userId).nextDebitDate)
+        assertNull(service().summary(userId).estimate)
+    }
+
+    @Test
+    fun `summary - an invoice to pay by transfer among the candidates raises the flag`() {
+        summaryFixture(null, listOf(invoice(), invoice(BillingInvoiceStatus.SENT, BillingInvoiceSettlement.TRANSFER)))
+        assertTrue(service().summary(userId).hasInvoiceToPayByTransfer)
+        summaryFixture(null, listOf(invoice(BillingInvoiceStatus.SETTLEMENT_FAILED)))
+        assertTrue(service().summary(userId).hasInvoiceToPayByTransfer)
+    }
+
+    // ── no provider ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `reads the database only - no provider gateway nor client among its dependencies`() {
+        val types = AssociationBillingService::class.java.declaredConstructors.flatMap { it.parameterTypes.toList() }
+        val forbidden = Regex("Gateway|Client|Qonto|HelloAsso|Bridge|Mollie|Monerium")
+        assertTrue(types.isNotEmpty())
+        types.forEach { assertFalse(forbidden.containsMatchIn(it.simpleName), it.name) }
+        // Its estimate comes from MonthlyInvoiceService, whose dependencies hold no gateway either.
+        MonthlyInvoiceService::class.java.declaredConstructors.flatMap { it.parameterTypes.toList() }
+            .forEach { assertFalse(forbidden.containsMatchIn(it.simpleName), it.name) }
+    }
+}

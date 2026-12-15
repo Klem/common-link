@@ -142,5 +142,13 @@ object BillingPeriod {
      * current-month estimate (billing sprint F3 bis), so that both make the same lines.
      */
     fun bySourceMonth(rows: Collection<BillableDonationRow>): Map<YearMonth, List<BigDecimal>> =
-        rows.groupBy({ monthOf(it.getConfirmedAt()) }, { it.getAmount() }).toSortedMap()
+        rowsBySourceMonth(rows).mapValues { (_, monthRows) -> monthRows.map { it.getAmount() } }
+
+    /**
+     * [rows] grouped by source month (the Paris month of their `confirmedAt`, [monthOf]), oldest month first, each group
+     * in the order of [rows]. The grouping of [bySourceMonth], also used to put the donations of an invoice under its
+     * lines on the association's Billing screen (billing sprint F8): a line's donations are exactly those it billed.
+     */
+    fun <T : BillableDonationRow> rowsBySourceMonth(rows: Collection<T>): Map<YearMonth, List<T>> =
+        rows.groupBy { monthOf(it.getConfirmedAt()) }.toSortedMap()
 }

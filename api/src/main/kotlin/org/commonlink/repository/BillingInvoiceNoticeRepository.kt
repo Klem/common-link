@@ -39,6 +39,15 @@ interface BillingInvoiceNoticeRepository : JpaRepository<BillingInvoiceNotice, U
     fun findByInvoiceIdOrderByCreatedAtAsc(invoiceId: UUID): List<BillingInvoiceNotice>
 
     /**
+     * The notices sent and not canceled of invoices [invoiceIds], oldest first: one read for a page of the association's
+     * Billing screen (billing sprint F8, [org.commonlink.service.BillingInvoiceDisplay]). Backed by
+     * `idx_billing_invoice_notices_invoice`.
+     */
+    fun findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(
+        invoiceIds: Collection<UUID>,
+    ): List<BillingInvoiceNotice>
+
+    /**
      * Takes notice [id], neither sent nor canceled, whose lease ended before [cutoff] (or that has none): the lease
      * becomes [now]. Returns 0 while another instance holds a lease, or once it is sent or canceled.
      */

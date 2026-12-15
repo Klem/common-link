@@ -3,6 +3,8 @@ package org.commonlink.repository
 import jakarta.persistence.LockModeType
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceStatus
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
@@ -22,6 +24,15 @@ interface BillableDonationRow {
     fun getId(): UUID
     fun getAmount(): BigDecimal
     fun getConfirmedAt(): Instant
+}
+
+/**
+ * A [BillableDonationRow] with the name of its campaign: the donations listed on the association's Billing screen
+ * (billing sprint F8), for the current-month estimate ([BillingInvoiceRepository.findBillableDonationDetails]) and for an
+ * invoice ([BillingInvoiceDonationRepository.findInvoiceDonations]). No donor data.
+ */
+interface BillableDonationDetailRow : BillableDonationRow {
+    fun getCampaignTitle(): String
 }
 
 /** Donations collected, not billed, older than the billing floor, of one association. */
@@ -89,6 +100,39 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
 
+    // ── Association's Billing screen (billing sprint F8) ──────────────────────────────────────────────────────────
+
+    /**
+     * One page of the invoices of [associationId] in [statuses] (the visible ones), sorted and paged in the query by
+     * [pageable] (billed month or amount, then id). Served by `uq_billing_invoices_association_period` (leading column):
+     * one invoice per association and month, so a sort on the amount orders a dozen rows a year.
+     */
+    fun findByAssociationIdAndStatusIn(
+        associationId: UUID,
+        statuses: Collection<BillingInvoiceStatus>,
+        pageable: Pageable,
+    ): Page<BillingInvoice>
+
+    /**
+     * Invoice [id] if it belongs to [associationId] and is in [statuses] (the visible ones): the ownership and visibility
+     * check of the detail and of the PDF in one read (primary key).
+     */
+    fun findByIdAndAssociationIdAndStatusIn(
+        id: UUID,
+        associationId: UUID,
+        statuses: Collection<BillingInvoiceStatus>,
+    ): BillingInvoice?
+
+    /**
+     * The invoices of [associationId] in [statuses], not contested: the candidates of « À régler par virement » of the
+     * summary, decided by [org.commonlink.service.BillingInvoiceDisplay.isToPayByTransfer]. Served by
+     * `uq_billing_invoices_association_period` (leading column).
+     */
+    fun findByAssociationIdAndStatusInAndContestedAtIsNull(
+        associationId: UUID,
+        statuses: Collection<BillingInvoiceStatus>,
+    ): List<BillingInvoice>
+
     /**
      * The invoice of [associationId] for [periodMonth], if any; also the invoice a late line cites (F3 bis). Served by
      * `uq_billing_invoices_association_period`.
@@ -151,6 +195,29 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         @Param("from") from: Instant,
         @Param("to") to: Instant,
     ): List<BillableDonationRow>
+
+    /**
+     * [findBillableDonations] with the name of each donation's campaign: the same WHERE and order, read by the
+     * current-month estimate of the Billing screen (billing sprint F8,
+     * [org.commonlink.service.MonthlyInvoiceService.estimateWithDonations]) so that its totals and its list come from
+     * one row set. Both queries return the same ids on the same data (proven by `BillingInvoiceRepositoryTest`).
+     */
+    @Query("""
+        SELECT d.id AS id, d.amount AS amount, d.confirmedAt AS confirmedAt, c.name AS campaignTitle
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND d.confirmedAt >= :from
+          AND d.confirmedAt < :to
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+        ORDER BY d.confirmedAt ASC, d.id ASC
+    """)
+    fun findBillableDonationDetails(
+        @Param("associationId") associationId: UUID,
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<BillableDonationDetailRow>
 
     /**
      * Donations collected, linked to no invoice, with `confirmedAt` before [floor], per association: never billed

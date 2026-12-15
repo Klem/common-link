@@ -1,6 +1,7 @@
 package org.commonlink.service
 
 import org.commonlink.config.BillingProperties
+import org.commonlink.repository.BillableDonationDetailRow
 import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.BillingRunRepository
 import org.slf4j.LoggerFactory
@@ -30,6 +31,18 @@ data class BillingEstimate(
     val vat: BigDecimal,
     val total: BigDecimal,
     val donationCount: Int,
+)
+
+/**
+ * [estimate] with the donations it counts, as read once ([MonthlyInvoiceService.estimateWithDonations]): the totals and
+ * the list of the « Ce mois-ci » block of the Billing screen (billing sprint F8) can never disagree.
+ *
+ * @property estimate  The totals.
+ * @property donations The donations taken, oldest first, with their campaign name.
+ */
+data class BillingEstimateDetails(
+    val estimate: BillingEstimate,
+    val donations: List<BillableDonationDetailRow>,
 )
 
 /**
@@ -170,14 +183,27 @@ class MonthlyInvoiceService(
      *
      * @return the estimate, or null when no donation would be billed.
      */
-    fun estimate(associationId: UUID, now: Instant = clock.instant()): BillingEstimate? {
+    fun estimate(associationId: UUID, now: Instant = clock.instant()): BillingEstimate? =
+        estimateWithDonations(associationId, now)?.estimate
+
+    /**
+     * [estimate] with the donations it takes and their campaign name (Billing screen, billing sprint F8): one read
+     * ([BillingInvoiceRepository.findBillableDonationDetails], the same selection as the pass's
+     * [BillingInvoiceRepository.findBillableDonations]) gives both the totals and the list.
+     *
+     * @return the estimate and its donations, or null when no donation would be billed.
+     */
+    fun estimateWithDonations(associationId: UUID, now: Instant = clock.instant()): BillingEstimateDetails? {
         val current = BillingPeriod.monthOf(now)
         val previousClosed = runRepository.findByIdOrNull(current.minusMonths(1).atDay(1))?.completedAt != null
         val from = if (previousClosed) BillingPeriod.floorOf(current) else BillingPeriod.startOf(current)
-        val donations = invoiceRepository.findBillableDonations(associationId, from, BillingPeriod.endOf(current))
+        val donations = invoiceRepository.findBillableDonationDetails(associationId, from, BillingPeriod.endOf(current))
         if (donations.isEmpty()) return null
         val totals = BillingCalculator.computeInvoice(BillingPeriod.bySourceMonth(donations)).totals
-        return BillingEstimate(totals.base, totals.net, totals.vat, totals.total, donations.size)
+        return BillingEstimateDetails(
+            BillingEstimate(totals.base, totals.net, totals.vat, totals.total, donations.size),
+            donations,
+        )
     }
 
     /**

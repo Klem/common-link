@@ -14,6 +14,21 @@ interface BillingInvoiceDonationRepository : JpaRepository<BillingInvoiceDonatio
     fun findByInvoiceId(invoiceId: UUID): List<BillingInvoiceDonation>
 
     /**
+     * The donations taken by [invoiceId] with their amount, `confirmedAt` and campaign name, oldest first: the detail of
+     * an invoice on the association's Billing screen (billing sprint F8), grouped into its lines by
+     * [org.commonlink.service.BillingPeriod.rowsBySourceMonth]. One read (served by
+     * `idx_billing_invoice_donations_invoice`, then the primary keys). No donor data.
+     */
+    @Query("""
+        SELECT d.id AS id, d.amount AS amount, d.confirmedAt AS confirmedAt, c.name AS campaignTitle
+        FROM BillingInvoiceDonation b, Donation d
+        JOIN d.campaign c
+        WHERE b.invoiceId = :invoiceId AND d.id = b.donationId
+        ORDER BY d.confirmedAt ASC, d.id ASC
+    """)
+    fun findInvoiceDonations(@Param("invoiceId") invoiceId: UUID): List<BillableDonationDetailRow>
+
+    /**
      * Links the existing donations among [donationIds] to [invoiceId] and returns how many rows were inserted. A plain
      * native insert, never `save`: a donation already linked to an invoice violates the key and the caller's
      * transaction rolls back (a merge would have moved it to this invoice silently). At most
