@@ -140,6 +140,7 @@ const state = (tab: DirectDebitMandateTabState): DirectDebitMandateStateDto => (
   revocable: true,
   revocationBlockedBy: null,
   dueOnSignature: null,
+  signedAfterRevocation: false,
 });
 
 function renderPage(canCollect: boolean) {

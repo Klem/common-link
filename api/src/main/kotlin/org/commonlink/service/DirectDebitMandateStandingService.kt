@@ -35,6 +35,9 @@ import java.util.UUID
  * @param lapsed Whether [active] is lapsed today.
  * @param collectSuspended Whether donation collection is suspended by a revocation.
  * @param revoked The revoked mandate that suspends the collection; null unless [collectSuspended].
+ * @param signedAfterRevocation Whether [active] was signed after a revocation: the signed mandate before it ended
+ *   `CANCELED` by a revocation or for an unknown reason (the rule of [collectSuspended]), so its signature lifted a
+ *   suspension; false after an account change, an automatic end, or a first signature (F6 bis).
  */
 class DirectDebitMandateStanding(
     val active: DirectDebitMandate?,
@@ -43,6 +46,7 @@ class DirectDebitMandateStanding(
     val lapsed: Boolean,
     val collectSuspended: Boolean,
     val revoked: DirectDebitMandate? = null,
+    val signedAfterRevocation: Boolean = false,
 ) {
     /** A campaign may be published: a signed mandate, not lapsed (decisions 12 and 25). */
     val canPublish: Boolean get() = active != null && !lapsed
@@ -128,8 +132,10 @@ class DirectDebitMandateStandingService(
             val inFlight = mandates.firstOrNull { it.status in IN_FLIGHT }
             val lapsesOn = active?.let { lapsesOn(it) }
             val lastSigned = mandates.firstOrNull { it.signedAt != null }
-            val collectSuspended = active == null && lastSigned?.status == DirectDebitMandateStatus.CANCELED &&
-                lastSigned.endReason?.isRevocation != false
+            val collectSuspended = active == null && suspends(lastSigned)
+            val previousSigned = active?.let { signed ->
+                mandates.drop(mandates.indexOf(signed) + 1).firstOrNull { it.signedAt != null }
+            }
             return DirectDebitMandateStanding(
                 active = active,
                 inFlight = inFlight,
@@ -137,8 +143,16 @@ class DirectDebitMandateStandingService(
                 lapsed = lapsesOn != null && !today.isBefore(lapsesOn),
                 collectSuspended = collectSuspended,
                 revoked = if (collectSuspended) lastSigned else null,
+                signedAfterRevocation = suspends(previousSigned),
             )
         }
+
+        /**
+         * Whether signed mandate [mandate], once ended, suspends the collection: `CANCELED` by a revocation, or for an
+         * unknown reason (mandates ended before F6 bis). An automatic end or a replacement never does.
+         */
+        private fun suspends(mandate: DirectDebitMandate?): Boolean =
+            mandate?.status == DirectDebitMandateStatus.CANCELED && mandate.endReason?.isRevocation != false
     }
 
     /**
@@ -201,6 +215,7 @@ class DirectDebitMandateStandingService(
             revocable = (active != null || inFlight != null) && blocker == null,
             revocationBlockedBy = blocker,
             dueOnSignature = active?.let { dueOnSignature(it) },
+            signedAfterRevocation = standing.signedAfterRevocation,
         )
     }
 

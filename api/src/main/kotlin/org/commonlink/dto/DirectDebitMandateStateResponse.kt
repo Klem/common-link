@@ -33,7 +33,7 @@ enum class DirectDebitMandateTabState {
 
 /**
  * What keeps the association from revoking its signed mandate (billing sprint F6 bis): the tab hides the « Révoquer »
- * button and shows « Pour arrêter… ». A contract with the front: never rename a value.
+ * button. A contract with the front: never rename a value.
  */
 enum class DirectDebitMandateRevocationBlocker {
     /** A campaign is published, paused, or waiting for a revert to draft. */
@@ -89,6 +89,9 @@ data class DirectDebitMandatePendingRequest(
  * @param dueOnSignature The invoices due taken up on the signed mandate and announced by e-mail (F6 bis plan H), for the
  *   message « Vos factures dues ({montant_total}) seront prélevées le {date_prelevement} »; null when there are none
  *   or before that e-mail left (its date is fixed then).
+ * @param signedAfterRevocation Whether the signed mandate was signed after a revocation (its signature lifted the
+ *   suspension of the collection): the tab then shows « Mandat de prélèvement signé. La collecte de vos campagnes
+ *   reprend. »; false after an account change, an automatic end or a first signature.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -112,6 +115,7 @@ data class DirectDebitMandateStateResponse(
     val revocable: Boolean,
     val revocationBlockedBy: DirectDebitMandateRevocationBlocker?,
     val dueOnSignature: DirectDebitMandateDueOnSignature? = null,
+    val signedAfterRevocation: Boolean = false,
 )
 
 /**

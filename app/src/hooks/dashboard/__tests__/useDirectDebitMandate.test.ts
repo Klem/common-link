@@ -55,6 +55,7 @@ const dto = (state: DirectDebitMandateTabState, extra: Partial<DirectDebitMandat
   revocable: true,
   revocationBlockedBy: null,
   dueOnSignature: null,
+  signedAfterRevocation: false,
   ...extra,
 });
 

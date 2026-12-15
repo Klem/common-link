@@ -160,6 +160,30 @@ class DirectDebitMandateStandingServiceTest {
     }
 
     @Test
+    fun `signature - after a revocation or an end of unknown reason only, never after an account change, an automatic end or a first one`() {
+        val today = on("2027-01-01")
+        fun afterRevocation(previousStatus: DirectDebitMandateStatus?, reason: DirectDebitMandateEndReason?): Boolean {
+            val active = mandate(APPROVED, createdAt = Instant.parse("2026-12-10T10:00:00Z"))
+            val unsignedRequest = mandate(CANCELED, signed = null, createdAt = Instant.parse("2026-12-05T10:00:00Z"))
+            val previous = previousStatus?.let { mandate(it, createdAt = Instant.parse("2026-01-01T10:00:00Z"), endReason = reason) }
+            return DirectDebitMandateStandingService.standingOf(listOfNotNull(active, unsignedRequest, previous), today).signedAfterRevocation
+        }
+
+        assertTrue(afterRevocation(CANCELED, DirectDebitMandateEndReason.REVOKED_BY_BANK))
+        assertTrue(afterRevocation(CANCELED, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION))
+        assertTrue(afterRevocation(CANCELED, DirectDebitMandateEndReason.CANCELED_OUTSIDE))
+        assertTrue(afterRevocation(CANCELED, null))
+        assertFalse(afterRevocation(CANCELED, DirectDebitMandateEndReason.AUTOMATIC_END))
+        assertFalse(afterRevocation(CANCELED, DirectDebitMandateEndReason.REPLACED))
+        assertFalse(afterRevocation(REPLACED, DirectDebitMandateEndReason.REPLACED))
+        assertFalse(afterRevocation(null, null))
+        assertFalse(
+            DirectDebitMandateStandingService.standingOf(listOf(mandate(CANCELED, endReason = DirectDebitMandateEndReason.REVOKED_BY_BANK)), today)
+                .signedAfterRevocation,
+        )
+    }
+
+    @Test
     fun `collection - a new signed mandate lifts the suspension, a later revocation brings it back`() {
         val old = mandate(REPLACED, createdAt = Instant.parse("2026-01-01T10:00:00Z"))
         val newActive = mandate(APPROVED, createdAt = Instant.parse("2026-06-01T10:00:00Z"))
@@ -218,6 +242,21 @@ class DirectDebitMandateStandingServiceTest {
         assertEquals("Trésorière", state.lastSignerRole)
         assertEquals("CommonLink SAS", state.creditorName)
         assertEquals("FR77ZZZ8B4614", state.creditorIdentifier)
+        assertFalse(state.signedAfterRevocation)
+    }
+
+    @Test
+    fun `state - a signed mandate after a revocation says so, for the message of the tab`() {
+        givenMandates(
+            mandate(APPROVED, createdAt = Instant.parse("2026-12-10T10:00:00Z")),
+            mandate(CANCELED, createdAt = Instant.parse("2026-01-01T10:00:00Z"), endReason = DirectDebitMandateEndReason.REVOKED_BY_BANK),
+        )
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.ACTIVE, state.state)
+        assertTrue(state.signedAfterRevocation)
+        assertFalse(state.collectSuspended)
     }
 
     @Test
