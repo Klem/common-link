@@ -1507,10 +1507,7 @@
             "generic": "Something went wrong. Please try again in a moment.",
             "blockedByCampaign": "The direct debit mandate cannot be revoked while a campaign is published or paused.",
             "blockedByInvoice": "The direct debit mandate cannot be revoked while an invoice remains to be paid."
-          },
-          "signedDue": "Direct debit mandate signed. Collection for your campaigns resumes. Your outstanding invoices ({amount}) will be debited on {date}.",
-          "signedResumed": "Direct debit mandate signed. Collection for your campaigns resumes.",
-          "dueOnNewMandate": "Your outstanding invoices ({amount}) will be debited on {date}."
+          }
         },
         "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },

@@ -290,11 +290,8 @@ Après une révocation, et tant qu'aucun nouveau mandat n'est signé :
 - la publication d'une campagne est refusée (point 8.1).
 
 La signature d'un nouveau mandat lève la suspension sans autre intervention. Non encore déployé (15 décembre
-2026) : les factures encore dues sont alors reprises sur lui (point 8.4), et l'onglet affiche « Mandat de
-prélèvement signé. La collecte de vos campagnes reprend. », suivi, s'il y a des factures reprises, de « Vos
-factures dues ({montant total}) seront prélevées le {date}. » tant qu'elles attendent leur prélèvement (sans
-facture reprise, la première phrase seule, pendant 7 jours après la signature). Après un simple changement de
-compte, sans révocation, seule la phrase sur les factures dues s'affiche.
+2026) : les factures encore dues sont alors reprises sur lui et annoncées par e-mail (point 8.4) ; l'onglet n'affiche
+pas de message après la signature (un bandeau persistant n'y est affiché que pour un problème).
 
 ### 8.4 Changement de compte
 

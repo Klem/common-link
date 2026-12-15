@@ -1,6 +1,5 @@
 package org.commonlink.dto
 
-import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 
@@ -86,12 +85,6 @@ data class DirectDebitMandatePendingRequest(
  * @param revocable Whether `POST .../revocation` would be accepted (F6 bis): a mandate to revoke or cancel, and nothing
  *   keeping a signed one in force.
  * @param revocationBlockedBy What keeps the signed mandate in force; null without a signed mandate or when nothing does.
- * @param dueOnSignature The invoices due taken up on the signed mandate and announced by e-mail (F6 bis plan H), for the
- *   message « Vos factures dues ({montant_total}) seront prélevées le {date_prelevement} »; null when there are none
- *   or before that e-mail left (its date is fixed then).
- * @param signedAfterRevocation Whether the signed mandate was signed after a revocation (its signature lifted the
- *   suspension of the collection): the tab then shows « Mandat de prélèvement signé. La collecte de vos campagnes
- *   reprend. »; false after an account change, an automatic end or a first signature.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -114,18 +107,4 @@ data class DirectDebitMandateStateResponse(
     val creditorIdentifier: String,
     val revocable: Boolean,
     val revocationBlockedBy: DirectDebitMandateRevocationBlocker?,
-    val dueOnSignature: DirectDebitMandateDueOnSignature? = null,
-    val signedAfterRevocation: Boolean = false,
-)
-
-/**
- * The invoices due taken up on a newly signed mandate and still to be debited on the date its e-mail announced (F6 bis
- * plan H).
- *
- * @param totalAmount Sum of their amounts including VAT.
- * @param collectionDate Their debit date.
- */
-data class DirectDebitMandateDueOnSignature(
-    val totalAmount: BigDecimal,
-    val collectionDate: LocalDate,
 )

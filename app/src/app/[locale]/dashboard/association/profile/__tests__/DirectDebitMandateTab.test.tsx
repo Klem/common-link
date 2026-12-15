@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DirectDebitMandateTab } from '@/components/settings/DirectDebitMandateTab';
 import {
@@ -36,8 +36,6 @@ const base: DirectDebitMandateStateDto = {
   creditorIdentifier: 'FR77ZZZ8B4614',
   revocable: true,
   revocationBlockedBy: null,
-  dueOnSignature: null,
-  signedAfterRevocation: false,
 };
 
 const signed: Partial<DirectDebitMandateStateDto> = {
@@ -403,49 +401,11 @@ describe('DirectDebitMandateTab — revocation window', () => {
   });
 });
 
-describe('DirectDebitMandateTab — message after a new signature', () => {
-  afterEach(() => { vi.useRealTimers(); });
+describe('DirectDebitMandateTab — after a signature', () => {
+  it('shows no banner above the active mandate: a persistent banner is kept for problems only', () => {
+    const { container } = renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
 
-  it('after a revocation, with invoices due: the collection resumes, their total and their debit date', () => {
-    renderTab({
-      state: DirectDebitMandateTabState.ACTIVE, ...signed, signedAfterRevocation: true,
-      dueOnSignature: { totalAmount: 48.6, collectionDate: '2027-03-15' },
-    });
-
-    const message = screen.getByRole('status');
-    expect(message.textContent).toContain('signedDue');
-    expect(message.textContent).toContain('"date":"15/03/2027"');
-    expect(message.textContent).toMatch(/"amount":"48,60\s€"/);
-  });
-
-  it('after a revocation, without invoices due: the collection resumes, for seven days after the signature', () => {
-    vi.useFakeTimers({ now: new Date(2027, 2, 8, 12), toFake: ['Date'] });
-    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed, signedOn: '2027-03-01', signedAfterRevocation: true });
-    expect(screen.getByRole('status').textContent).toContain('signedResumed');
-  });
-
-  it('after a revocation, without invoices due: nothing more than seven days after the signature', () => {
-    vi.useFakeTimers({ now: new Date(2027, 2, 9, 12), toFake: ['Date'] });
-    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed, signedOn: '2027-03-01', signedAfterRevocation: true });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('after an account change, with invoices due: only their total and debit date, the collection never stopped', () => {
-    renderTab({
-      state: DirectDebitMandateTabState.ACTIVE, ...signed,
-      dueOnSignature: { totalAmount: 48.6, collectionDate: '2027-03-15' },
-    });
-
-    const message = screen.getByRole('status');
-    expect(message.textContent).toContain('dueOnNewMandate');
-    expect(message.textContent).not.toContain('signedDue');
-    expect(message.textContent).toContain('"date":"15/03/2027"');
-  });
-
-  it('after an account change, without invoices due: nothing', () => {
-    vi.useFakeTimers({ now: new Date(2026, 11, 5, 12), toFake: ['Date'] });
-    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
-
+    expect(container.querySelector('.alert-success')).toBeNull();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

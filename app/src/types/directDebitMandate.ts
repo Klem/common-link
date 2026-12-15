@@ -97,22 +97,6 @@ export interface DirectDebitMandateStateDto {
   revocable: boolean;
   /** What keeps the signed mandate in force; null without a signed mandate or when nothing does. */
   revocationBlockedBy: DirectDebitMandateRevocationBlocker | null;
-  /**
-   * Invoices due taken up on the signed mandate and announced by e-mail (F6 bis): total and debit date for the message
-   * shown after a new signature; null when there are none, or before that e-mail left.
-   */
-  dueOnSignature: DirectDebitMandateDueOnSignature | null;
-  /**
-   * The signed mandate was signed after a revocation (its signature lifted the suspension of the collection), not after
-   * an account change, an automatic end or as a first signature.
-   */
-  signedAfterRevocation: boolean;
-}
-
-/** `dueOnSignature` of the tab state: amount including VAT as a number, date `yyyy-MM-dd`. */
-export interface DirectDebitMandateDueOnSignature {
-  totalAmount: number;
-  collectionDate: string;
 }
 
 /** Body of `POST …/signature` and `POST …/replacement`. */

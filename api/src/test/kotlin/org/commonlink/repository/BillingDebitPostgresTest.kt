@@ -958,7 +958,6 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         clocks(parisMorning(LocalDate.of(2027, 1, 20)))
         val signed = newMandate(mandate, Instant.parse("2027-01-20T00:00:00Z"))
         assertFalse(standing(invoice.associationId).collectSuspended)
-        assertTrue(standing(invoice.associationId).signedAfterRevocation)
         assertEquals(2, newMandateStore.takeUp(signed.id!!, now))
         assertEquals(1, mandateNotices(emails).sendDue(pass))
         val date = LocalDate.of(2027, 2, 15)

@@ -1507,10 +1507,7 @@
             "generic": "Une erreur est survenue. Réessayez dans quelques instants.",
             "blockedByCampaign": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une campagne est publiée ou en pause.",
             "blockedByInvoice": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une facture reste à régler."
-          },
-          "signedDue": "Mandat de prélèvement signé. La collecte de vos campagnes reprend. Vos factures dues ({amount}) seront prélevées le {date}.",
-          "signedResumed": "Mandat de prélèvement signé. La collecte de vos campagnes reprend.",
-          "dueOnNewMandate": "Vos factures dues ({amount}) seront prélevées le {date}."
+          }
         },
         "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },

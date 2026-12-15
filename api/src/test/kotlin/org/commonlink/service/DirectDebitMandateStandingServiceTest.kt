@@ -7,11 +7,7 @@ import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.dto.DirectDebitMandateRevocationBlocker
 import org.commonlink.entity.AssociationProfile
-import org.commonlink.entity.BillingInvoice
-import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
-import org.commonlink.entity.DirectDebitMandateNotice
-import org.commonlink.entity.DirectDebitMandateNoticeKind
 import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.DirectDebitMandateStatus.APPROVED
@@ -21,9 +17,7 @@ import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
 import org.commonlink.entity.DirectDebitMandateStatus.REPLACED
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
-import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.DirectDebitMandateDocumentRepository
-import org.commonlink.repository.DirectDebitMandateNoticeRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -31,11 +25,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Optional
 import java.util.UUID
@@ -52,12 +44,8 @@ class DirectDebitMandateStandingServiceTest {
     private val documentRepository = mockk<DirectDebitMandateDocumentRepository>()
     private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
     private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
-    private val mandateNoticeRepository = mockk<DirectDebitMandateNoticeRepository> {
-        every { findByMandateIdAndKind(any(), DirectDebitMandateNoticeKind.SIGNED_WITH_DUE) } returns null
-    }
-    private val invoiceRepository = mockk<BillingInvoiceRepository>()
     private val service = DirectDebitMandateStandingService(
-        mandateRepository, profileRepository, documentRepository, creditor, revocationGuard, mandateNoticeRepository, invoiceRepository,
+        mandateRepository, profileRepository, documentRepository, creditor, revocationGuard,
     )
 
     private val associationId = UUID.randomUUID()
@@ -160,30 +148,6 @@ class DirectDebitMandateStandingServiceTest {
     }
 
     @Test
-    fun `signature - after a revocation or an end of unknown reason only, never after an account change, an automatic end or a first one`() {
-        val today = on("2027-01-01")
-        fun afterRevocation(previousStatus: DirectDebitMandateStatus?, reason: DirectDebitMandateEndReason?): Boolean {
-            val active = mandate(APPROVED, createdAt = Instant.parse("2026-12-10T10:00:00Z"))
-            val unsignedRequest = mandate(CANCELED, signed = null, createdAt = Instant.parse("2026-12-05T10:00:00Z"))
-            val previous = previousStatus?.let { mandate(it, createdAt = Instant.parse("2026-01-01T10:00:00Z"), endReason = reason) }
-            return DirectDebitMandateStandingService.standingOf(listOfNotNull(active, unsignedRequest, previous), today).signedAfterRevocation
-        }
-
-        assertTrue(afterRevocation(CANCELED, DirectDebitMandateEndReason.REVOKED_BY_BANK))
-        assertTrue(afterRevocation(CANCELED, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION))
-        assertTrue(afterRevocation(CANCELED, DirectDebitMandateEndReason.CANCELED_OUTSIDE))
-        assertTrue(afterRevocation(CANCELED, null))
-        assertFalse(afterRevocation(CANCELED, DirectDebitMandateEndReason.AUTOMATIC_END))
-        assertFalse(afterRevocation(CANCELED, DirectDebitMandateEndReason.REPLACED))
-        assertFalse(afterRevocation(REPLACED, DirectDebitMandateEndReason.REPLACED))
-        assertFalse(afterRevocation(null, null))
-        assertFalse(
-            DirectDebitMandateStandingService.standingOf(listOf(mandate(CANCELED, endReason = DirectDebitMandateEndReason.REVOKED_BY_BANK)), today)
-                .signedAfterRevocation,
-        )
-    }
-
-    @Test
     fun `collection - a new signed mandate lifts the suspension, a later revocation brings it back`() {
         val old = mandate(REPLACED, createdAt = Instant.parse("2026-01-01T10:00:00Z"))
         val newActive = mandate(APPROVED, createdAt = Instant.parse("2026-06-01T10:00:00Z"))
@@ -242,56 +206,6 @@ class DirectDebitMandateStandingServiceTest {
         assertEquals("Trésorière", state.lastSignerRole)
         assertEquals("CommonLink SAS", state.creditorName)
         assertEquals("FR77ZZZ8B4614", state.creditorIdentifier)
-        assertFalse(state.signedAfterRevocation)
-    }
-
-    @Test
-    fun `state - a signed mandate after a revocation says so, for the message of the tab`() {
-        givenMandates(
-            mandate(APPROVED, createdAt = Instant.parse("2026-12-10T10:00:00Z")),
-            mandate(CANCELED, createdAt = Instant.parse("2026-01-01T10:00:00Z"), endReason = DirectDebitMandateEndReason.REVOKED_BY_BANK),
-        )
-
-        val state = service.stateFor(userId)
-
-        assertEquals(DirectDebitMandateTabState.ACTIVE, state.state)
-        assertTrue(state.signedAfterRevocation)
-        assertFalse(state.collectSuspended)
-    }
-
-    @Test
-    fun `state - invoices due taken up on the signed mandate give their total and date once their e-mail left, none before`() {
-        val active = mandate(APPROVED)
-        givenMandates(active)
-        val date = on("2027-01-15")
-        fun invoice(status: BillingInvoiceStatus, amount: String, announced: LocalDate = date, contested: Boolean = false) = BillingInvoice(
-            id = UUID.randomUUID(), associationId = associationId, periodMonth = YearMonth.of(2026, 11),
-            baseAmount = BigDecimal("1000.00"), feeRate = BigDecimal("0.0800"), netAmount = BigDecimal("80.00"),
-            vatRate = BigDecimal("0.2000"), vatAmount = BigDecimal("16.00"), totalAmount = BigDecimal(amount), status = status,
-            announcedSettlementDate = announced, announcedMandateId = active.id, contestedAt = if (contested) signedAt else null,
-            contestedBy = if (contested) userId else null, createdAt = signedAt, updatedAt = signedAt,
-        )
-        val notice = DirectDebitMandateNotice(
-            id = UUID.randomUUID(), mandateId = active.id!!, kind = DirectDebitMandateNoticeKind.SIGNED_WITH_DUE,
-            createdAt = signedAt, updatedAt = signedAt,
-        )
-        every { mandateNoticeRepository.findByMandateIdAndKind(active.id!!, DirectDebitMandateNoticeKind.SIGNED_WITH_DUE) } returns notice
-        every { invoiceRepository.findByAssociationIdAndAnnouncedMandateIdOrderByPeriodMonthAsc(associationId, active.id!!) } returns listOf(
-            invoice(BillingInvoiceStatus.SENT, "96.00"),
-            invoice(BillingInvoiceStatus.DEBITING, "24.00"),
-            invoice(BillingInvoiceStatus.PAID, "1000.00"),
-            invoice(BillingInvoiceStatus.SENT, "500.00", contested = true),
-            invoice(BillingInvoiceStatus.SENT, "300.00", announced = on("2027-02-15")),
-        )
-
-        assertNull(service.stateFor(userId).dueOnSignature)
-
-        notice.sentAt = signedAt
-        notice.collectionDate = date
-        val due = service.stateFor(userId).dueOnSignature!!
-
-        assertEquals(BigDecimal("120.00"), due.totalAmount)
-        assertEquals(date, due.collectionDate)
     }
 
     @Test

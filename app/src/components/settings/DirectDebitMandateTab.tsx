@@ -117,24 +117,6 @@ export function directDebitTabBadge(state: DirectDebitMandateStateDto | null): D
   return state ? TAB_BADGES[state.state] : null;
 }
 
-/** An amount including VAT as the tab shows it ("12,40 €" in French). */
-function formatAmount(amount: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(amount);
-}
-
-/** Days the message « Mandat de prélèvement signé. La collecte de vos campagnes reprend. » stays without invoices due. */
-const RESUMED_MESSAGE_DAYS = 7;
-
-/** Whether `yyyy-MM-dd` day [day] is at most [days] days before today (local date). */
-function withinDays(day: string | null, days: number): boolean {
-  if (!day) return false;
-  const [y, m, d] = day.split('-').map(Number);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const elapsed = Math.round((today.getTime() - new Date(y, m - 1, d).getTime()) / 86_400_000);
-  return elapsed >= 0 && elapsed <= days;
-}
-
 /** A `yyyy-MM-dd` date as the tab shows it ("04/12/2026" in French), or an em dash. */
 function formatDay(day: string | null, locale: string): string {
   if (!day) return '—';
@@ -151,12 +133,10 @@ function formatDay(day: string | null, locale: string): string {
  * sandbox" marks (the place is settled, V110), the creditor read from the API.
  *
  * Billing sprint F6 bis: the "Révoquer" button only when the API accepts the revocation (`revocable`: nothing due, no
- * campaign published or paused), so its window no longer warns of a suspension or of invoices to pay. After a signature:
- * Julian's text when it follows a revocation (`signedAfterRevocation`: « … La collecte de vos campagnes reprend. »,
- * with the invoices due announced on it while they wait for their debit, else for [RESUMED_MESSAGE_DAYS] days after the
- * signature); after an account change, only the sentence on the invoices due, the collection never having been
- * suspended. The "Pour arrêter" text and the closure message are not shown: the association cannot close a campaign on
- * screen yet (Klem, 15/12).
+ * campaign published or paused), so its window no longer warns of a suspension or of invoices to pay. No banner after a
+ * signature: a persistent banner is kept for problems only (Klem, 15/12; the invoices due are announced by e-mail). The
+ * "Pour arrêter" text and the closure message are not shown: the association cannot close a campaign on screen yet
+ * (Klem, 15/12).
  */
 export function DirectDebitMandateTab({
   state,
@@ -422,25 +402,8 @@ export function DirectDebitMandateTab({
     <button type="button" className="btn btn-secondary btn-sm" onClick={onDownloadPdf}>📥 {t('pdf')}</button>
   );
 
-  // Julian's text after a new signature: the collection resumes only after a revocation; the invoices due once the
-  // e-mail announcing them on the signed mandate has left.
-  const due = state.dueOnSignature && {
-    amount: formatAmount(state.dueOnSignature.totalAmount, locale),
-    date: formatDay(state.dueOnSignature.collectionDate, locale),
-  };
-  const signatureText = state.signedAfterRevocation
-    ? (due ? t('signedDue', due) : withinDays(state.signedOn, RESUMED_MESSAGE_DAYS) ? t('signedResumed') : null)
-    : (due ? t('dueOnNewMandate', due) : null);
-  const dueOnSignature = signatureText && (
-    <div className="alert alert-success" role="status">
-      <span className="alert-icon" aria-hidden="true">✓</span>
-      <div>{signatureText}</div>
-    </div>
-  );
-
   const activeView = (
     <>
-      {dueOnSignature}
       <div className="acc-card ok">
         <div className="acc-card-head"><div>
           <div className="acc-card-title">✓ {t('active.title')}</div>
