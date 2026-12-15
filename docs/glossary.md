@@ -321,7 +321,7 @@ The 3rd [[Debit presentation]] of an invoice, on the first 15th at least 10 days
 `functional`
 
 ### Transfer due (à régler par virement)
-The status `TRANSFER_DUE` of a [[CommonLink monthly invoice]] that will not be debited any more (billing sprint F6), with the reason in `transfer_reason`: `POSTPONEMENT_FAILED` (the [[Postponement]] failed: e-mail 6 A, article 31 alert), `REFUND_WITHOUT_MANDATE` (refunded once the mandate ended: e-mail 6 B), `MANDATE_REVOKED` (rejected for MD01 or AC06: alert, no e-mail until F6 bis), `NO_MANDATE_IN_FORCE` (no mandate for the next presentation: alert, no e-mail). Settled by the [[Transfer re-read]].
+The status `TRANSFER_DUE` of a [[CommonLink monthly invoice]] that will not be debited any more (billing sprint F6), with the reason in `transfer_reason`: `POSTPONEMENT_FAILED` (the [[Postponement]] failed: e-mail 6 A, article 31 alert), `REFUND_WITHOUT_MANDATE` (refunded once the mandate ended: e-mail 6 B), `MANDATE_REVOKED` (rejected for MD01 or AC06, or moved by the [[Revocation effects]]: alert, then e-mail 7 — F6 bis), `NO_MANDATE_IN_FORCE` (no mandate for the next presentation: alert, no e-mail). Settled by the [[Transfer re-read]], or taken up on the next signed mandate ([[Due invoices on a new mandate]]).
 `functional` `business`
 
 ### Transfer re-read (relecture d'un virement)
@@ -331,6 +331,30 @@ The debit-pass step that looks for the transfers paying an invoice still due (`B
 ### Invoice contestation (contestation d'une facture)
 A curator's flag on an invoice still due (`contested_at`, `contested_by`, billing sprint F6), set and lifted through `/api/admin/associations/{id}/billing/invoices/{invoiceId}/contest` and `/resume` (no button until F8 part 2). While set: no debit created, no reminder nor [[Presentation notice]] sent, a scheduled debit canceled at Qonto by the next pass (`SENT` again); a debit already sent to the bank goes on (alert). Lifted after the reminder day of the announced debit → [[Settlement failed]] `CONTEST_LIFTED_TOO_LATE`.
 `functional` `business`
+
+### Direct debit mandate end reason (raison de fin du mandat de prélèvement)
+Why a signed SEPA direct debit mandate ended (`direct_debit_mandates.end_reason`, enum `DirectDebitMandateEndReason`, billing sprint F6 bis, V121): `REVOKED_BY_ASSOCIATION` (the "Révoquer" button), `CANCELED_OUTSIDE` (canceled at Qonto or at the bank, seen by a re-read), `REVOKED_BY_BANK` ([[Bank revocation]]), `AUTOMATIC_END` ([[Automatic mandate end]]), `REPLACED` ([[Direct debit mandate replacement]]). The intended reason is written in `end_reason_requested` **before** the cancellation call to Qonto, so that a webhook or the daily re-read applying `CANCELED` first keeps it; cleared when Qonto refuses. Only the first three are a revocation (`isRevocation`): collection suspended, revocation box in the tab, [[Revocation effects]]. `NULL` (mandates ended before F6 bis) suspends the collection as before but triggers no billing effect nor e-mail.
+`functional` `technical`
+
+### Revocation effects (effets d'une révocation)
+What the debit pass does once per revoked mandate (`BillingRevocationService`, `revocation_applied_at`, billing sprint F6 bis), only for an explicit revocation reason and only while no new mandate is signed: invoices not paid, not contested and not debited yet → [[Transfer due]] `MANDATE_REVOKED` (pending [[Presentation notice]] abandoned); a debit scheduled on that mandate is canceled at Qonto and its collection decides (canceled or none → transfer due); a debit already sent follows its outcome; then Julian's e-mail 7 is queued ([[Mandate notice]]) when a campaign is published or paused or an invoice remains due. A revocation by the button never has anything to move ([[Direct debit mandate revocation]] guard).
+`functional` `business`
+
+### Bank revocation (révocation par la banque)
+A debit rejected for MD01 or AC06 (or Qonto group `no_mandate` without code), read as the bank's notice that the mandate is revoked (billing sprint F6 bis): the invoice is [[Transfer due]]; at the next debit pass, before any debit creation, the mandate debited — if still the one in force — is canceled at Qonto as `REVOKED_BY_BANK`, then the [[Revocation effects]] apply and e-mail 7 names the rejected invoice. Qonto refusing → alert (finances@ too), retried every pass while the mandate stays signed.
+`functional` `business`
+
+### Automatic mandate end (fin automatique du mandat de prélèvement)
+The end of a signed mandate by the platform (`DirectDebitMandateEndService`, last step of the debit pass, billing sprint F6 bis): the association closed at least one campaign, has none published, paused or waiting for a revert to draft, no invoice not paid, no donation the next monthly pass would bill, and no signature request in progress → canceled at Qonto as `AUTOMATIC_END`. No e-mail, collection not suspended, the tab shows the signature form again. In practice dormant: no screen lets an association (or a curator) close a campaign yet — closure only through the API, separate sprint.
+`functional` `business`
+
+### Due invoices on a new mandate (reprise des factures dues sur un nouveau mandat)
+At the debit pass after a mandate is signed (`BillingNewMandateStore.takeUp`, `due_announced_at`, billing sprint F6 bis), the association's invoices still due and not contested are taken up on it: [[Transfer due]] (any reason), [[Settlement failed]] for a missing or replaced mandate, `SENT` for a transfer for lack of a mandate, `SENT` or `NOTICE_DUE` announced on another mandate (account change, e-mail 3 asking for another account). Each becomes `NOTICE_DUE` at presentation 1 with `announced_mandate_id`; one [[Mandate notice]] (`SIGNED_WITH_DUE`) announces them all and fixes their date when it leaves (first 15th at least 10 days later, never before an invoice's due date); the debit is then created only on the announced mandate (`BillingDebitService.announcedFor`, also used by the reminder). An invoice waiting for an F6 [[Presentation notice]] keeps it.
+`functional` `business`
+
+### Mandate notice (e-mail du mandat de prélèvement)
+An e-mail about a SEPA direct debit mandate, queued by the debit pass (`direct_debit_mandate_notices`, one per mandate and kind, billing sprint F6 bis) and sent by `DirectDebitMandateNoticeService` under a lease, its content computed when it leaves: `REVOKED` = Julian's e-mail 7 (collection suspended, invoices to pay by transfer with our IBAN, rejected invoice for a [[Bank revocation]]; canceled when nothing is left to announce or a new mandate is signed); `SIGNED_WITH_DUE` = the signature e-mail of [[Due invoices on a new mandate]] (date, masked IBAN, RUM, invoices, total, ICS; text = a draft pending Julian's).
+`functional` `technical`
 
 ### Invoice PDF (stored) (PDF de la facture conservé)
 The PDF Qonto generated for a [[CommonLink monthly invoice]], read once its `attachment_id` exists (a few seconds after creation; until then the invoice waits for the next pass) and kept in `billing_invoice_documents` (one per invoice, never changed nor deleted), so that the [[Invoice e-mail]] and the Billing tab never call Qonto again (its download link expires after 30 minutes). Named `facture-<Qonto number>.pdf`.
@@ -800,7 +824,7 @@ A new SEPA direct debit mandate signed while the association already has one (ac
 `functional` `technical`
 
 ### Direct debit mandate revocation
-The association's withdrawal of its SEPA direct debit mandate (`POST /api/association/direct-debit-mandate/revocation`): the mandate awaiting its signature, then the signed one, are canceled at Qonto (refused while a debit is being processed: 422 `MANDATE_NOT_CANCELABLE`). Donation collection is then suspended until a new mandate is signed, and the next publication requires one. Invoices already issued stay due and are paid by transfer (sprint decision 17; [[CommonLink monthly invoice]]s are calculated and issued at Qonto, not yet debited): an invoice whose [[Invoice e-mail]] leaves after the revocation asks for a transfer; one whose e-mail already announced a debit gets neither transfer instructions nor a new e-mail (not handled before billing sprint F6). Not the [[Direct debit mandate lapse]], which never suspends a collection.
+The association's withdrawal of its SEPA direct debit mandate (`POST /api/association/direct-debit-mandate/revocation`): the mandate awaiting its signature, then the signed one, are canceled at Qonto (refused while a debit is being processed: 422 `MANDATE_NOT_CANCELABLE`). Donation collection is then suspended until a new mandate is signed, and the next publication requires one. Invoices already issued stay due and are paid by transfer (sprint decision 17): an invoice whose [[Invoice e-mail]] leaves after the revocation asks for a transfer. Billing sprint F6 bis: while a signed mandate is in force, the revocation is refused (409 `REVOCATION_BLOCKED_BY_CAMPAIGN` / `REVOCATION_BLOCKED_BY_INVOICE`, button hidden through `revocable`) as long as a campaign is published, paused or waiting for a revert to draft, an invoice is not paid or a donation is still to bill; the end is recorded as `REVOKED_BY_ASSOCIATION` ([[Direct debit mandate end reason]]); a revocation from elsewhere (bank, Qonto) triggers the [[Revocation effects]] and e-mail 7. Not the [[Direct debit mandate lapse]], which never suspends a collection, nor the [[Automatic mandate end]].
 `functional` `compliance`
 
 ### Direct debit mandate signature resume
