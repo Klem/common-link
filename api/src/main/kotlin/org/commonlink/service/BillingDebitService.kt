@@ -59,6 +59,7 @@ data class BillingDebitPassReport(
     val creations: Map<BillingDebitOutcome, Int>,
     val changes: Map<BillingDebitChange, Int>,
     val markedPaid: Int,
+    val ended: Int,
     val failed: Int,
 )
 
@@ -79,7 +80,8 @@ data class BillingDebitPassReport(
  * 4. reminders 5 days before ([BillingDebitReminderService.sendDue]), then the notices queued after a failed debit
  *    ([BillingNoticeService.sendDue], F6: next presentation, postponement, transfer);
  * 5. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
- * 6. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto;
+ * 6. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto, then the
+ *    automatic end of the mandates once everything is paid after the last campaign ([DirectDebitMandateEndService], F6 bis);
  * 7. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
  *    connection ends the pass.
  *
@@ -125,6 +127,7 @@ class BillingDebitService(
     private val contestService: BillingContestService,
     private val revocationService: BillingRevocationService,
     private val mandateNoticeService: DirectDebitMandateNoticeService,
+    private val endService: DirectDebitMandateEndService,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val alerts: TechnicalAlertService,
@@ -214,6 +217,7 @@ class BillingDebitService(
         var reminders = 0
         var notices = 0
         var markedPaid = 0
+        var ended = 0
         var failed = 0
         try {
             invoiceRepository.findToUnmarkPaid().forEach { invoice ->
@@ -247,6 +251,9 @@ class BillingDebitService(
             invoiceRepository.findToMarkPaid().forEach { invoice ->
                 if (!runOne(invoice.id) { if (follower.markPaid(invoice, pass.accessToken)) markedPaid++ }) failed++
             }
+            endService.findToEnd().forEach { mandate ->
+                if (!runOne(mandate.id!!) { if (endService.end(mandate)) ended++ }) failed++
+            }
         } catch (ex: QontoNotConfiguredException) {
             qontoContext.notReady("la connexion Qonto de CommonLink n'est plus utilisable (${ex.javaClass.simpleName})")
         } catch (ex: QontoUnauthorizedException) {
@@ -254,13 +261,13 @@ class BillingDebitService(
         }
         val report = BillingDebitPassReport(
             markedUnpaid, bankRevocations, revocations, mandateNotices, transfers, contestCancels, reminders, notices, creations, changes,
-            markedPaid, failed,
+            markedPaid, ended, failed,
         )
         log.info(
             "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} mandate e-mails, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
-                "{} marked paid, {} failed",
+                "{} marked paid, {} mandates ended automatically, {} failed",
             markedUnpaid, bankRevocations, revocations, mandateNotices, transfers, contestCancels, reminders, notices, creations, changes,
-            markedPaid, failed,
+            markedPaid, ended, failed,
         )
         return report
     }

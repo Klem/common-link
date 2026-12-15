@@ -54,6 +54,7 @@ class BillingDebitServiceTest {
     private val contests = mockk<BillingContestService>(relaxed = true)
     private val revocations = mockk<BillingRevocationService>(relaxed = true)
     private val mandateNotices = mockk<DirectDebitMandateNoticeService>(relaxed = true)
+    private val mandateEnds = mockk<DirectDebitMandateEndService>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
@@ -68,7 +69,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, transfers, contests, revocations, mandateNotices, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, contests, revocations, mandateNotices, mandateEnds, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */
@@ -124,7 +125,7 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, e-mails 7 sent, transfers looked for, contested debits canceled, then reminders and notices`() {
+    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, e-mails 7 sent, transfers looked for, contested debits canceled, then reminders and notices, automatic ends last`() {
         val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
         val due = invoice()
         val revoked = mandate(status = DirectDebitMandateStatus.CANCELED)
@@ -147,9 +148,13 @@ class BillingDebitServiceTest {
         every { debitRepository.findRequestedToResume(any()) } returns emptyList()
         every { debitRepository.findToFollow(any(), any(), any()) } returns emptyList()
         every { invoiceRepository.findToMarkPaid() } returns emptyList()
+        val ending = mandate()
+        every { mandateEnds.findToEnd() } returns listOf(ending)
+        every { mandateEnds.end(ending) } returns true
 
         val report = service().runPending()!!
 
+        assertEquals(1, report.ended)
         assertEquals(1, report.markedUnpaid)
         assertEquals(1, report.bankRevocations)
         assertEquals(1, report.revocations)
@@ -167,6 +172,8 @@ class BillingDebitServiceTest {
             reminders.sendDue()
             notices.sendDue(pass)
             invoiceRepository.findToDebit(any())
+            invoiceRepository.findToMarkPaid()
+            mandateEnds.end(ending)
         }
     }
 

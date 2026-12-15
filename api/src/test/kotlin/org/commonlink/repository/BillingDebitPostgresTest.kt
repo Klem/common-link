@@ -16,6 +16,7 @@ import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateEndReason
+import org.commonlink.entity.CampaignStatus
 import org.commonlink.entity.DirectDebitMandateNotice
 import org.commonlink.entity.DirectDebitMandateNoticeKind
 import org.commonlink.entity.DirectDebitMandateStatus
@@ -42,7 +43,9 @@ import org.commonlink.service.BillingPeriod
 import org.commonlink.service.BillingQontoContext
 import org.commonlink.service.BillingTransferOutcome
 import org.commonlink.service.BillingTransferWatcher
+import org.commonlink.service.DirectDebitMandateEndService
 import org.commonlink.service.DirectDebitMandateNoticeService
+import org.commonlink.service.DirectDebitMandateRevocationGuard
 import org.commonlink.service.DirectDebitMandateNoticeStore
 import org.commonlink.service.DirectDebitMandateService
 import org.commonlink.service.MandateRevokedEmail
@@ -109,6 +112,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var mandateNoticeRepository: DirectDebitMandateNoticeRepository
     @Autowired private lateinit var mandateNoticeStore: DirectDebitMandateNoticeStore
     @Autowired private lateinit var campaignRepository: CampaignRepository
+    @Autowired private lateinit var revocationGuard: DirectDebitMandateRevocationGuard
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -163,7 +167,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
         mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
-        mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -175,6 +179,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         jdbc.update("DELETE FROM billing_debits")
         jdbc.update("DELETE FROM billing_invoices")
         jdbc.update("DELETE FROM direct_debit_mandates WHERE association_id IN (SELECT id FROM association_profiles WHERE identifier = 'F5PG-TEST')")
+        jdbc.update("DELETE FROM campaigns WHERE association_id IN (SELECT id FROM association_profiles WHERE identifier = 'F5PG-TEST')")
         jdbc.update("DELETE FROM association_profiles WHERE identifier = 'F5PG-TEST'")
         jdbc.update("DELETE FROM users WHERE email LIKE 'f5pg-%@example.com'")
     }
@@ -647,6 +652,43 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertNotNull(mandateNoticeRepository.findById(notice.id).get().canceledAt)
         assertFalse(mandateNoticeStore.markSent(notice.id, now))
     }
+
+    @Test
+    fun `automatic end - once the last campaign is closed and every invoice paid, canceled at Qonto as AUTOMATIC_END, never a revocation`() {
+        val (invoice, mandate) = sentInvoice()
+        val profile = associationProfileRepository.findById(invoice.associationId).get()
+        campaignRepository.save(TestFixtures.campaign(profile, name = "Close", status = CampaignStatus.COMPLETED))
+        every { mandateService.cancel(mandate.id!!, DirectDebitMandateEndReason.AUTOMATIC_END) } answers {
+            end(mandate, DirectDebitMandateEndReason.AUTOMATIC_END)
+            DirectDebitMandateTransition(mandate.id!!, DirectDebitMandateStatus.APPROVED, DirectDebitMandateStatus.CANCELED)
+        }
+
+        // The invoice is still to pay: the mandate stays.
+        assertEquals(emptyList<UUID>(), mandateEnds().findToEnd().map { it.id })
+        invoiceRepository.findById(invoice.id).get().let {
+            it.status = BillingInvoiceStatus.PAID
+            it.paidAt = now
+            invoiceRepository.save(it)
+        }
+        assertEquals(listOf(mandate.id), mandateEnds().findToEnd().map { it.id })
+
+        // A campaign published again keeps it in force until it is closed too.
+        val live = campaignRepository.save(TestFixtures.campaign(profile, name = "Live", status = CampaignStatus.LIVE))
+        assertEquals(emptyList<UUID>(), mandateEnds().findToEnd().map { it.id })
+        live.status = CampaignStatus.ENDED
+        campaignRepository.save(live)
+        assertEquals(listOf(mandate.id), mandateEnds().findToEnd().map { it.id })
+
+        assertTrue(mandateEnds().end(mandateRepository.findById(mandate.id!!).get()))
+
+        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, mandateRepository.findById(mandate.id!!).get().endReason)
+        assertEquals(emptyList<UUID>(), mandateEnds().findToEnd().map { it.id })
+        assertEquals(emptyList<UUID>(), mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).map { it.id })
+    }
+
+    private fun mandateEnds() = DirectDebitMandateEndService(
+        mandateRepository, campaignRepository, associationProfileRepository, revocationGuard, mandateService, alerts,
+    )
 
     private fun mandateNotices(emails: EmailService) = DirectDebitMandateNoticeService(
         mandateNoticeRepository, mandateRepository, invoiceRepository, campaignRepository, associationProfileRepository,
