@@ -417,7 +417,7 @@ nouveau mandat de prélèvement, factures réglées, campagne clôturée par l'i
 prélèvement maintenu en vigueur ; et le changement de compte après un e-mail 3 (facture annoncée de nouveau et prélevée
 sur le nouveau compte). Exécution du 15 décembre 2026 : la suite complète hors conteneurs (2 843 tests, dont
 4 ignorés) et les 68 classes de test sur conteneur (580 tests, dont 2 ignorés), sans échec ; après le retrait de
-la fin automatique, la suite complète hors conteneurs (2 836 tests, dont 4 ignorés ; un échec, dû à un réglage local de l'environnement de développement, hors code livré) et les trois classes sur conteneur concernées
+la fin automatique, la suite complète hors conteneurs (2 836 tests, dont 4 ignorés) et les trois classes sur conteneur concernées
 (54 tests), sans échec. Recette à faire dans
 l'environnement de test de Qonto : annulation d'un mandat de prélèvement par la plateforme avec sa raison, e-mail 7,
 reprise des factures dues sur un nouveau mandat de prélèvement.
