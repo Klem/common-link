@@ -54,7 +54,7 @@ class DirectDebitMandateServiceTest {
     private val applier = mockk<DirectDebitMandateStateApplier>(relaxed = true)
     private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
     private val service = DirectDebitMandateService(repository, profileRepository, tokenManager, sync, alertProvider, applier, revocationGuard)
-    private val reason = DirectDebitMandateEndReason.AUTOMATIC_END
+    private val reason = DirectDebitMandateEndReason.REVOKED_BY_BANK
 
     private val userId = UUID.randomUUID()
     private val associationId = UUID.randomUUID()

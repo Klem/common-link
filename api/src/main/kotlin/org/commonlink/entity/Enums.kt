@@ -787,10 +787,11 @@ enum class DirectDebitMandateStatus {
 }
 
 /**
- * Why a signed [DirectDebitMandate] ended (billing sprint F6 bis, V121, decision 12): written when it leaves
+ * Why a signed [DirectDebitMandate] ended (billing sprint F6 bis, V121, V122, decision 12): written when it leaves
  * [DirectDebitMandateStatus.APPROVED]. Only [REVOKED_BY_ASSOCIATION], [CANCELED_OUTSIDE] and [REVOKED_BY_BANK] are a
- * revocation (collection suspended, invoices due to be paid by transfer, e-mail 7). Stored as a string column with a
- * CHECK constraint whose values must stay identical to these entries.
+ * revocation (collection suspended, invoices due to be paid by transfer, e-mail 7). No automatic end (Julian, 15/12,
+ * option 2): a mandate stays in force after the last campaign closure until the association revokes it. Stored as a
+ * string column with a CHECK constraint whose values must stay identical to these entries.
  */
 enum class DirectDebitMandateEndReason {
     /** Revoked by the association with the « Révoquer » button. */
@@ -801,9 +802,6 @@ enum class DirectDebitMandateEndReason {
 
     /** Canceled by CommonLink after a debit rejected for a revocation reason (MD01, AC06). */
     REVOKED_BY_BANK,
-
-    /** Ended by CommonLink once the last campaign is closed and every invoice is paid. Not a revocation. */
-    AUTOMATIC_END,
 
     /** Replaced by a new signed mandate (account change, lapsed mandate). Not a revocation. */
     REPLACED;

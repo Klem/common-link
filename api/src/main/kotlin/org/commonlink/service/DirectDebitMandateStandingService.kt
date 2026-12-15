@@ -67,8 +67,7 @@ class DirectDebitMandateStanding(
  * - **Collection suspended** (decision 17): no signed mandate, and the newest of the association's signed mandates
  *   (signature date known, by creation) is `CANCELED` for a revocation: its end reason is a revocation
  *   ([DirectDebitMandateEndReason.isRevocation]) or unknown (ended before billing sprint F6 bis). A request canceled
- *   before its signature, a mandate expired at Qonto, a lapsed mandate or an automatic end
- *   ([DirectDebitMandateEndReason.AUTOMATIC_END]: tab state `NONE`) never suspend it. A new signed mandate lifts it.
+ *   before its signature, a mandate expired at Qonto, a lapsed mandate or a replacement never suspend it. A new signed mandate lifts it.
  */
 @Service
 class DirectDebitMandateStandingService(
@@ -133,7 +132,7 @@ class DirectDebitMandateStandingService(
 
         /**
          * Whether signed mandate [mandate], once ended, suspends the collection: `CANCELED` by a revocation, or for an
-         * unknown reason (mandates ended before F6 bis). An automatic end or a replacement never does.
+         * unknown reason (mandates ended before F6 bis). A replacement never does.
          */
         private fun suspends(mandate: DirectDebitMandate?): Boolean =
             mandate?.status == DirectDebitMandateStatus.CANCELED && mandate.endReason?.isRevocation != false

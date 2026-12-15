@@ -172,13 +172,13 @@ class DirectDebitMandateStateApplierTest {
     @Test
     fun `end reason - the reason requested before the call is recorded, whichever re-read applies the cancellation`() {
         // A webhook re-read applies the cancellation before the one that follows our own call: the request still wins.
-        val row = mandate(APPROVED, qontoMandateId = "q-1").apply { endReasonRequested = DirectDebitMandateEndReason.AUTOMATIC_END }
+        val row = mandate(APPROVED, qontoMandateId = "q-1").apply { endReasonRequested = DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION }
         every { repository.lockById(mandateId) } returns row
 
         applier.apply(mandateId, qonto("canceled"))
         applier.apply(mandateId, qonto("canceled"))
 
-        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, row.endReason)
+        assertEquals(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION, row.endReason)
     }
 
     @Test
@@ -200,13 +200,13 @@ class DirectDebitMandateStateApplierTest {
         val row = mandate(APPROVED, qontoMandateId = "q-1")
         every { repository.lockById(mandateId) } returns row
 
-        applier.requestEnd(mandateId, DirectDebitMandateEndReason.AUTOMATIC_END)
-        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, row.endReasonRequested)
+        applier.requestEnd(mandateId, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION)
+        assertEquals(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION, row.endReasonRequested)
 
         applier.withdrawEndRequest(mandateId, DirectDebitMandateEndReason.REVOKED_BY_BANK)
-        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, row.endReasonRequested)
+        assertEquals(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION, row.endReasonRequested)
 
-        applier.withdrawEndRequest(mandateId, DirectDebitMandateEndReason.AUTOMATIC_END)
+        applier.withdrawEndRequest(mandateId, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION)
         assertNull(row.endReasonRequested)
         verify { entityManager.refresh(row) }
     }

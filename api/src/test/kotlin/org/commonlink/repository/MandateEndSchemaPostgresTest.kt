@@ -26,8 +26,9 @@ import java.time.YearMonth
 import java.util.UUID
 
 /**
- * The schema of billing sprint F6 bis (V121) on a real PostgreSQL: the new mandate and invoice columns round-trip, the
- * end reason CHECKs and the mandate notices' CHECKs and UNIQUE refuse what they must. Rows deleted after each test
+ * The schema of billing sprint F6 bis (V121, V122) on a real PostgreSQL: the new mandate and invoice columns round-trip,
+ * the end reason CHECKs (AUTOMATIC_END withdrawn by V122) and the mandate notices' CHECKs and UNIQUE refuse what they
+ * must. Rows deleted after each test
  * (container shared with the other [RealPostgresTest] classes).
  */
 class MandateEndSchemaPostgresTest : RealPostgresTest() {
@@ -139,7 +140,7 @@ class MandateEndSchemaPostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `V121 - end reason CHECKs refuse an unknown value, accept every enum entry`() {
+    fun `V121, V122 - end reason CHECKs refuse an unknown value and AUTOMATIC_END, accept every enum entry`() {
         association()
         val id = mandate().id!!
         assertThrows<DataIntegrityViolationException> {
@@ -147,6 +148,13 @@ class MandateEndSchemaPostgresTest : RealPostgresTest() {
         }
         assertThrows<DataIntegrityViolationException> {
             jdbc.update("UPDATE direct_debit_mandates SET end_reason_requested = 'BOGUS' WHERE id = ?", id)
+        }
+        // No automatic end (Julian, 15/12/2026, option 2): withdrawn from both CHECKs by V122.
+        assertThrows<DataIntegrityViolationException> {
+            jdbc.update("UPDATE direct_debit_mandates SET end_reason = 'AUTOMATIC_END' WHERE id = ?", id)
+        }
+        assertThrows<DataIntegrityViolationException> {
+            jdbc.update("UPDATE direct_debit_mandates SET end_reason_requested = 'AUTOMATIC_END' WHERE id = ?", id)
         }
         DirectDebitMandateEndReason.entries.forEach {
             jdbc.update("UPDATE direct_debit_mandates SET end_reason = ?, end_reason_requested = ? WHERE id = ?", it.name, it.name, id)

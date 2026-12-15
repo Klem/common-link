@@ -134,7 +134,7 @@ class DirectDebitMandateStandingServiceTest {
     }
 
     @Test
-    fun `collection - suspended by a revocation or an end of unknown reason, never by an automatic end or a replacement`() {
+    fun `collection - suspended by a revocation or an end of unknown reason, never by a replacement`() {
         val today = on("2027-01-01")
         fun suspended(reason: DirectDebitMandateEndReason?) =
             DirectDebitMandateStandingService.standingOf(listOf(mandate(CANCELED, endReason = reason)), today).collectSuspended
@@ -143,7 +143,6 @@ class DirectDebitMandateStandingServiceTest {
         assertTrue(suspended(DirectDebitMandateEndReason.CANCELED_OUTSIDE))
         assertTrue(suspended(DirectDebitMandateEndReason.REVOKED_BY_BANK))
         assertTrue(suspended(null))
-        assertFalse(suspended(DirectDebitMandateEndReason.AUTOMATIC_END))
         assertFalse(suspended(DirectDebitMandateEndReason.REPLACED))
     }
 
@@ -263,7 +262,7 @@ class DirectDebitMandateStandingServiceTest {
         givenMandates()
         assertEquals(DirectDebitMandateTabState.NONE, service.stateFor(userId).state)
 
-        givenMandates(mandate(CANCELED, endReason = DirectDebitMandateEndReason.AUTOMATIC_END))
+        givenMandates(mandate(CANCELED, endReason = DirectDebitMandateEndReason.REPLACED))
         val ended = service.stateFor(userId)
         assertEquals(DirectDebitMandateTabState.NONE, ended.state)
         assertFalse(ended.collectSuspended)
