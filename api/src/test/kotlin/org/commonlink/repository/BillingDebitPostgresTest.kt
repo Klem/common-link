@@ -49,6 +49,7 @@ import org.commonlink.service.DirectDebitMandateNoticeService
 import org.commonlink.service.DirectDebitMandateRevocationGuard
 import org.commonlink.service.DirectDebitMandateNoticeStore
 import org.commonlink.service.DirectDebitMandateService
+import org.commonlink.service.DirectDebitMandateStandingService
 import org.commonlink.service.MandateRevokedEmail
 import org.commonlink.service.MandateSignedEmail
 import org.commonlink.service.BillingNewMandateStore
@@ -896,6 +897,105 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
         assertNotNull(mandateRepository.findById(signed.id!!).get().dueAnnouncedAt)
         assertNull(mandateNoticeRepository.findByMandateIdAndKind(signed.id!!, DirectDebitMandateNoticeKind.SIGNED_WITH_DUE))
+    }
+
+    /** Where the association of [associationId] stands with its mandates on [now] (Paris date). */
+    private fun standing(associationId: UUID) = DirectDebitMandateStandingService.standingOf(
+        mandateRepository.findByAssociationIdOrderByCreatedAtDesc(associationId),
+        now.atZone(AccountingOperationService.ZONE).toLocalDate(),
+    )
+
+    /** [invoice]'s last debit collected then settled at the demo Qonto, re-read by the follow-up. */
+    private fun collectAndSettle(invoice: BillingInvoice) {
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last()
+        val collectionId = fake.listDirectDebitCollections("at", debit.qontoSubscriptionId!!, 1).collections.single().id
+        fake.settleCollection(collectionId, "on_hold")
+        assertEquals(BillingDebitChange.COLLECTED, follower().follow(debitRepository.findById(debit.id).get(), "at"))
+        fake.settleCollection(collectionId, "completed")
+        assertEquals(BillingDebitChange.SETTLED, follower().follow(debitRepository.findById(debit.id).get(), "at"))
+    }
+
+    @Test
+    fun `full path F6 bis - rejected MD01, revoked by the bank, e-mail 7, new mandate, invoices due debited on it, paid, campaign closed, automatic end`() {
+        val (invoice, mandate) = sentInvoice()
+        val other = anotherInvoice(invoice.associationId, YearMonth.of(2026, 11))
+        val profile = associationProfileRepository.findById(invoice.associationId).get()
+        profile.contactEmail = "contact@asso.example"
+        associationProfileRepository.save(profile)
+        val live = campaignRepository.save(TestFixtures.campaign(profile, name = "Live", status = CampaignStatus.LIVE))
+        val emails = mockk<EmailService>(relaxed = true)
+        val revokedEmails = mutableListOf<MandateRevokedEmail>()
+        val signedEmails = mutableListOf<MandateSignedEmail>()
+        every { emails.sendMandateRevoked(capture(revokedEmails)) } returns Unit
+        every { emails.sendMandateSigned(capture(signedEmails)) } returns Unit
+        every { mandateService.cancel(mandate.id!!, DirectDebitMandateEndReason.REVOKED_BY_BANK) } answers {
+            end(mandate, DirectDebitMandateEndReason.REVOKED_BY_BANK)
+            DirectDebitMandateTransition(mandate.id!!, DirectDebitMandateStatus.APPROVED, DirectDebitMandateStatus.CANCELED)
+        }
+
+        // 1. The debit of 15/01/2027 is rejected MD01: a revocation by the bank, never presented again.
+        assertEquals(BillingDebitChange.FAILED, debitEndingWith(invoice, "rejected", "no_mandate", "MD01"))
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoiceRepository.findById(invoice.id).get().status)
+        assertEquals(BillingInvoiceTransferReason.MANDATE_REVOKED, invoiceRepository.findById(invoice.id).get().transferReason)
+
+        // 2. The pass cancels the mandate at Qonto as REVOKED_BY_BANK, then applies the revocation: the other invoice to
+        //    transfer, the collection suspended, e-mail 7 queued with the rejected invoice.
+        val rejected = revocations().findRevokedByBank().single()
+        assertTrue(revocations().cancelRevokedByBank(rejected))
+        assertTrue(revocations().apply(mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).single(), pass))
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoiceRepository.findById(other.id).get().status)
+        assertEquals(DirectDebitMandateEndReason.REVOKED_BY_BANK, mandateRepository.findById(mandate.id!!).get().endReason)
+        assertTrue(standing(invoice.associationId).collectSuspended)
+
+        // 3. E-mail 7, rejection variant: collection suspended (a campaign is published), both invoices by transfer.
+        assertEquals(1, mandateNotices(emails).sendDue(pass))
+        val email7 = revokedEmails.single()
+        assertEquals(invoice.qontoInvoiceNumber, email7.rejectedInvoiceNumber)
+        assertTrue(email7.collectionSuspended)
+        assertEquals(setOf(invoice.qontoInvoiceNumber, other.qontoInvoiceNumber), email7.invoices.map { it.number }.toSet())
+
+        // 4. Wednesday 20/01/2027: a new mandate is signed. Both invoices are taken up and announced for 15/02/2027.
+        clocks(parisMorning(LocalDate.of(2027, 1, 20)))
+        val signed = newMandate(mandate, Instant.parse("2027-01-20T00:00:00Z"))
+        assertFalse(standing(invoice.associationId).collectSuspended)
+        assertTrue(standing(invoice.associationId).signedAfterRevocation)
+        assertEquals(2, newMandateStore.takeUp(signed.id!!, now))
+        assertEquals(1, mandateNotices(emails).sendDue(pass))
+        val date = LocalDate.of(2027, 2, 15)
+        val signedEmail = signedEmails.single()
+        assertEquals(date, signedEmail.collectionDate)
+        assertEquals(signed.uniqueMandateReference, signedEmail.uniqueMandateReference)
+        assertEquals(setOf(invoice.qontoInvoiceNumber, other.qontoInvoiceNumber), signedEmail.invoices.map { it.number }.toSet())
+        assertEquals(1, revokedEmails.size)
+
+        // 5. Their window opens: both debited on the new mandate, collected and settled, PAID and marked paid at Qonto.
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
+        listOf(invoice, other).forEach { due ->
+            assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(due.id).get(), pass))
+            val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(due.id).last()
+            assertEquals(signed.id, debit.mandateId)
+            assertEquals(date, debit.collectionDate)
+            collectAndSettle(due)
+            assertEquals(BillingInvoiceStatus.PAID, invoiceRepository.findById(due.id).get().status)
+        }
+        assertEquals(setOf(invoice.qontoInvoiceId, other.qontoInvoiceId), markedPaid.toSet())
+
+        // 6. While its campaign stays published, the mandate stays in force; once closed (no screen yet: by the
+        //    repository), it ends on its own at the next pass, as AUTOMATIC_END: never a revocation.
+        assertEquals(emptyList<UUID>(), mandateEnds().findToEnd().map { it.id })
+        live.status = CampaignStatus.ENDED
+        campaignRepository.save(live)
+        every { mandateService.cancel(signed.id!!, DirectDebitMandateEndReason.AUTOMATIC_END) } answers {
+            end(signed, DirectDebitMandateEndReason.AUTOMATIC_END)
+            DirectDebitMandateTransition(signed.id!!, DirectDebitMandateStatus.APPROVED, DirectDebitMandateStatus.CANCELED)
+        }
+        assertEquals(listOf(signed.id), mandateEnds().findToEnd().map { it.id })
+        assertTrue(mandateEnds().end(mandateRepository.findById(signed.id!!).get()))
+
+        assertEquals(DirectDebitMandateEndReason.AUTOMATIC_END, mandateRepository.findById(signed.id!!).get().endReason)
+        assertFalse(standing(invoice.associationId).collectSuspended)
+        assertEquals(emptyList<UUID>(), mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).map { it.id })
+        assertEquals(0, mandateNotices(emails).sendDue(pass))
     }
 
     private fun watcher() = BillingTransferWatcher(debitRepository, associationProfileRepository, store, gateway, alerts)
