@@ -49,6 +49,7 @@ enum class BillingDebitOutcome {
 /** Summary of one debit pass. */
 data class BillingDebitPassReport(
     val markedUnpaid: Int,
+    val bankRevocations: Int,
     val revocations: Int,
     val transfers: Int,
     val contestCancels: Int,
@@ -66,8 +67,10 @@ data class BillingDebitPassReport(
  * 1. `app.billing.debit.enabled` false → nothing (C90);
  * 2. one token and settlement account per pass ([BillingQontoContext.open]);
  * 3. the invoices whose debit was reversed marked unpaid again at Qonto ([BillingDebitFollower.unmarkPaid], F6: our
- *    own « paid » must not be read as a transfer), then the revoked mandates' effects applied
- *    ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7 queued),
+ *    own « paid » must not be read as a transfer), then the mandates the bank revoked (a debit rejected MD01 or AC06)
+ *    canceled at Qonto ([BillingRevocationService.cancelRevokedByBank], F6 bis), then the revoked mandates' effects
+ *    applied ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7
+ *    queued),
  *    then the invoices still due re-read at Qonto, at most once an hour,
  *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
  *    debited for them; then the scheduled debits of the contested invoices canceled
@@ -201,6 +204,7 @@ class BillingDebitService(
         val creations = mutableMapOf<BillingDebitOutcome, Int>()
         val changes = mutableMapOf<BillingDebitChange, Int>()
         var markedUnpaid = 0
+        var bankRevocations = 0
         var revocations = 0
         var transfers = 0
         var contestCancels = 0
@@ -211,6 +215,9 @@ class BillingDebitService(
         try {
             invoiceRepository.findToUnmarkPaid().forEach { invoice ->
                 if (!runOne(invoice.id) { if (follower.unmarkPaid(invoice, pass.accessToken)) markedUnpaid++ }) failed++
+            }
+            revocationService.findRevokedByBank().forEach { debit ->
+                if (!runOne(debit.id) { if (revocationService.cancelRevokedByBank(debit)) bankRevocations++ }) failed++
             }
             mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).forEach { mandate ->
                 if (!runOne(mandate.id!!) { if (revocationService.apply(mandate, pass)) revocations++ }) failed++
@@ -242,12 +249,12 @@ class BillingDebitService(
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
         val report = BillingDebitPassReport(
-            markedUnpaid, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
+            markedUnpaid, bankRevocations, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
         )
         log.info(
-            "Debit pass: {} marked unpaid, {} revocations applied, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
+            "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
                 "{} marked paid, {} failed",
-            markedUnpaid, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
+            markedUnpaid, bankRevocations, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
         )
         return report
     }

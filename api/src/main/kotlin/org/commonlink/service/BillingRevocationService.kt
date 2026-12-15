@@ -3,9 +3,16 @@ package org.commonlink.service
 import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
+import org.commonlink.entity.DirectDebitMandateStatus
+import org.commonlink.exception.DirectDebitMandateNotCancelableException
+import org.commonlink.exception.DirectDebitMandateUpstreamException
+import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.BillingDebitRepository
+import org.commonlink.repository.BillingInvoiceRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -31,13 +38,25 @@ import java.util.UUID
  *    and the revocation recorded as applied ([BillingRevocationStore.finish]). Its sending comes with plan F.
  *
  * Replayable: every step re-reads its rows under lock; a revocation is applied once (`revocation_applied_at`).
+ *
+ * **Revocation by the bank** (plan E): a debit rejected for a revocation reason (MD01, AC06: [BillingDebitFailure.REVOCATION])
+ * under a mandate still `APPROVED` → the mandate is canceled at Qonto as `REVOKED_BY_BANK`
+ * ([DirectDebitMandateService.cancel]), by the step before the revocations, so in the pass that follows the rejection
+ * (≤ 15 minutes, always before any new debit is created); its revocation is then applied in the same pass, e-mail 7
+ * citing the rejected invoice. Qonto refusing or silent → alerted ([TechnicalAlertKind.BILLING_DEBIT_FAILED], copied to
+ * finances@), retried at each pass while the mandate stays `APPROVED`. A rejection under a mandate already replaced
+ * cancels nothing (the follow-up's alert says so).
  */
 @Service
 class BillingRevocationService(
     private val debitRepository: BillingDebitRepository,
+    private val invoiceRepository: BillingInvoiceRepository,
+    private val profileRepository: AssociationProfileRepository,
     private val store: BillingRevocationStore,
     private val debitStore: BillingDebitStore,
+    private val mandateService: DirectDebitMandateService,
     private val gateway: QontoGateway,
+    private val alerts: TechnicalAlertService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -57,7 +76,70 @@ class BillingRevocationService(
             log.info("Revocation of mandate {}: {} debits still to resolve at Qonto, next pass", mandateId, unresolved)
             return false
         }
-        return store.finish(mandateId, null, now())
+        return store.finish(mandateId, rejectedInvoiceOf(mandate), now())
+    }
+
+    /**
+     * The last debit rejected for a revocation reason under each mandate still `APPROVED`: the mandates the bank revoked,
+     * to cancel at Qonto ([cancelRevokedByBank]).
+     */
+    fun findRevokedByBank(): List<BillingDebit> =
+        debitRepository.findRejectedUnderApprovedMandates()
+            .filter { revealsRevocation(it) }
+            .associateBy { it.mandateId }
+            .values.toList()
+
+    /**
+     * Cancels at Qonto, as `REVOKED_BY_BANK`, the mandate of [debit], rejected for a revocation reason. Refused or not
+     * answered → alerted, retried at the next pass.
+     *
+     * @return true when Qonto took the cancellation (the mandate is `CANCELED`).
+     */
+    fun cancelRevokedByBank(debit: BillingDebit): Boolean {
+        val failure = try {
+            val transition = mandateService.cancel(debit.mandateId, DirectDebitMandateEndReason.REVOKED_BY_BANK)
+            if (transition.to == DirectDebitMandateStatus.CANCELED) {
+                log.info("Mandate {} canceled at Qonto after debit {} was rejected for a revocation", debit.mandateId, debit.id)
+                return true
+            }
+            "Qonto montre encore le mandat de prélèvement « ${transition.to} »"
+        } catch (ex: DirectDebitMandateNotCancelableException) {
+            "Qonto refuse l'annulation du mandat de prélèvement (${ex.javaClass.simpleName})"
+        } catch (ex: DirectDebitMandateVanishedException) {
+            "Qonto ne trouve plus le mandat de prélèvement (${ex.javaClass.simpleName})"
+        } catch (ex: DirectDebitMandateUpstreamException) {
+            "Qonto a refusé ou n'a pas répondu (${ex.javaClass.simpleName})"
+        }
+        log.warn("Mandate {} not canceled after a rejection for a revocation: {}", debit.mandateId, failure)
+        val invoice = invoiceRepository.findById(debit.invoiceId).orElseThrow()
+        val name = profileRepository.findById(invoice.associationId).map { it.name }.orElse("?")
+        alerts.reportForSubject(
+            TechnicalAlertKind.BILLING_DEBIT_FAILED,
+            BillingDebitService.alertSubject(name, invoice, "mandat de prélèvement révoqué par la banque, non annulé chez Qonto"),
+            MonthlyInvoiceIssueService.alertDetail(
+                invoice,
+                "prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)} rejeté pour révocation du mandat de prélèvement ; $failure",
+                "nouvel essai d'annulation à chaque passage ; si cela dure, annuler le mandat de prélèvement dans Qonto à la main",
+            ),
+        )
+        return false
+    }
+
+    /**
+     * The invoice whose rejection revealed the revocation of [mandate] (`REVOKED_BY_BANK`): the last debit under it
+     * rejected for a revocation reason; null for any other end (e-mail 7 then cites no invoice).
+     */
+    private fun rejectedInvoiceOf(mandate: DirectDebitMandate): UUID? {
+        if (mandate.endReason != DirectDebitMandateEndReason.REVOKED_BY_BANK) return null
+        return debitRepository.findByMandateIdOrderByCreatedAtAsc(mandate.id!!).lastOrNull { revealsRevocation(it) }?.invoiceId
+    }
+
+    /** Whether failed [debit] was rejected for a revocation reason (MD01, AC06), as the follow-up classified it. */
+    private fun revealsRevocation(debit: BillingDebit): Boolean {
+        val status = debit.qontoStatus ?: return false
+        if (debit.status != BillingDebitStatus.FAILED && debit.status != BillingDebitStatus.REVERSED) return false
+        return runCatching { BillingDebitFailureClassifier.classify(status, debit.statusReasonCode, debit.statusReasonGroup) }
+            .getOrNull() == BillingDebitFailure.REVOCATION
     }
 
     /**

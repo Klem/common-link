@@ -164,7 +164,7 @@ class BillingDebitFollowerTest {
         follower().follow(debit, "token")
 
         verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), capture(detail)) }
-        assertTrue(detail.captured.contains("jamais présenté de nouveau") && detail.captured.contains("annuler le mandat dans Qonto"))
+        assertTrue(detail.captured.contains("jamais présenté de nouveau") && detail.captured.contains("CommonLink l'annule chez Qonto au passage suivant"))
     }
 
     @Test

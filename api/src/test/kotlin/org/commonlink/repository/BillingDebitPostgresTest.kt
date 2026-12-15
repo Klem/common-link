@@ -503,7 +503,9 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertNotNull(noticeRepository.findById(notice.id).get().canceledAt)
     }
 
-    private fun revocations() = BillingRevocationService(debitRepository, revocationStore, store, gateway)
+    private fun revocations() = BillingRevocationService(
+        debitRepository, invoiceRepository, associationProfileRepository, revocationStore, store, mandateService, gateway, alerts,
+    )
         .also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** Another invoice of [associationId] for [month], `SENT` as a direct debit on [collectionDate]; contested by [contestedBy]. */
@@ -570,6 +572,30 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(now, mandateRepository.findById(mandate.id!!).get().revocationAppliedAt)
         assertEquals(emptyList<UUID>(), mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).map { it.id })
         assertFalse(revocations().apply(revoked, pass))
+    }
+
+    @Test
+    fun `revoked by the bank - rejected MD01, mandate canceled as REVOKED_BY_BANK, other invoice to transfer, e-mail 7 cites the rejected invoice`() {
+        val (invoice, mandate) = sentInvoice()
+        val other = anotherInvoice(invoice.associationId, YearMonth.of(2026, 11))
+        val refused = anotherInvoice(invoice.associationId, YearMonth.of(2026, 10))
+        debitEndingWith(refused, "rejected", "insufficient_funds", "AM04")
+        debitEndingWith(invoice, "rejected", "no_mandate", "MD01")
+        val rejected = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        every { mandateService.cancel(mandate.id!!, DirectDebitMandateEndReason.REVOKED_BY_BANK) } answers {
+            end(mandate, DirectDebitMandateEndReason.REVOKED_BY_BANK)
+            DirectDebitMandateTransition(mandate.id!!, DirectDebitMandateStatus.APPROVED, DirectDebitMandateStatus.CANCELED)
+        }
+
+        assertEquals(listOf(rejected.id), revocations().findRevokedByBank().map { it.id })
+        assertTrue(revocations().cancelRevokedByBank(rejected))
+        assertEquals(emptyList<UUID>(), revocations().findRevokedByBank().map { it.id })
+        val revoked = mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).single()
+        assertTrue(revocations().apply(revoked, pass))
+
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoiceRepository.findById(other.id).get().status)
+        assertEquals(BillingInvoiceTransferReason.MANDATE_REVOKED, invoiceRepository.findById(other.id).get().transferReason)
+        assertEquals(invoice.id, mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED)!!.invoiceId)
     }
 
     @Test

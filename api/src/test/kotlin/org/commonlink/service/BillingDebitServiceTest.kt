@@ -123,13 +123,16 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, revocations applied, transfers looked for, contested debits canceled, then reminders and notices`() {
+    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, transfers looked for, contested debits canceled, then reminders and notices`() {
         val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
         val due = invoice()
         val revoked = mandate(status = DirectDebitMandateStatus.CANCELED)
         every { qontoContext.open() } returns pass
         every { invoiceRepository.findToUnmarkPaid() } returns listOf(reversed)
         every { follower.unmarkPaid(reversed, "token") } returns true
+        val rejected = debit(invoice(), mandate())
+        every { revocations.findRevokedByBank() } returns listOf(rejected)
+        every { revocations.cancelRevokedByBank(rejected) } returns true
         every { mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS) } returns listOf(revoked)
         every { revocations.apply(revoked, pass) } returns true
         every { invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)) } returns listOf(due)
@@ -146,12 +149,14 @@ class BillingDebitServiceTest {
         val report = service().runPending()!!
 
         assertEquals(1, report.markedUnpaid)
+        assertEquals(1, report.bankRevocations)
         assertEquals(1, report.revocations)
         assertEquals(1, report.transfers)
         assertEquals(1, report.contestCancels)
         assertEquals(0, report.failed)
         verify(ordering = io.mockk.Ordering.ORDERED) {
             follower.unmarkPaid(reversed, "token")
+            revocations.cancelRevokedByBank(rejected)
             revocations.apply(revoked, pass)
             transfers.check(due, pass)
             contests.cancelContested(contested, pass)

@@ -198,7 +198,9 @@ class BillingDebitFollower(
                 "plus de mandat de prélèvement en vigueur : facture « à régler par virement », e-mail envoyé à l'association"
             else ->
                 "mandat de prélèvement révoqué ou bloqué : jamais présenté de nouveau, facture « à régler par virement » ; " +
-                    "annuler le mandat dans Qonto (la collecte sera suspendue) et prévenir l'association (aucun e-mail automatique)"
+                    "s'il est encore en vigueur, CommonLink l'annule chez Qonto au passage suivant (collecte suspendue si une " +
+                    "campagne est publiée, autres factures dues « à régler par virement », e-mail 7 à l'association) ; " +
+                    "mandat déjà remplacé : rien à annuler, prévenir l'association"
         }
         else -> when (applied.failure) {
             BillingDebitFailure.OUR_SIDE ->
