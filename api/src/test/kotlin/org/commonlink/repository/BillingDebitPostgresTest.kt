@@ -5,6 +5,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.commonlink.config.BillingProperties
 import org.commonlink.config.QontoProperties
+import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceNotice
@@ -49,6 +50,8 @@ import org.commonlink.service.DirectDebitMandateRevocationGuard
 import org.commonlink.service.DirectDebitMandateNoticeStore
 import org.commonlink.service.DirectDebitMandateService
 import org.commonlink.service.MandateRevokedEmail
+import org.commonlink.service.MandateSignedEmail
+import org.commonlink.service.BillingNewMandateStore
 import org.commonlink.service.DirectDebitMandateTransition
 import org.commonlink.service.FakeQontoGateway
 import org.commonlink.service.QontoClientDraft
@@ -113,6 +116,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var mandateNoticeStore: DirectDebitMandateNoticeStore
     @Autowired private lateinit var campaignRepository: CampaignRepository
     @Autowired private lateinit var revocationGuard: DirectDebitMandateRevocationGuard
+    @Autowired private lateinit var newMandateStore: BillingNewMandateStore
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -167,7 +171,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
         mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
-        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -692,8 +696,10 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun mandateNotices(emails: EmailService) = DirectDebitMandateNoticeService(
         mandateNoticeRepository, mandateRepository, invoiceRepository, campaignRepository, associationProfileRepository,
-        mandateNoticeStore, emails, alerts,
+        mandateNoticeStore, emails, alerts, creditor,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
 
     @Test
     fun `revocation - a debit already sent to the bank is left to its outcome, the revocation is applied`() {
@@ -741,6 +747,144 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(invoice.id).get().status)
         assertNull(mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED))
         assertNotNull(mandateRepository.findById(mandate.id!!).get().revocationAppliedAt)
+    }
+
+    /**
+     * A new mandate of the association of [previous], signed on [signedAt] at the demo Qonto (same client) and in force;
+     * re-read as is.
+     */
+    private fun newMandate(previous: DirectDebitMandate, signedAt: Instant): DirectDebitMandate {
+        val qontoMandate = fake.createMandate("at", previous.qontoClientId!!).mandate
+        fake.sign(qontoMandate.id)
+        val mandate = mandateRepository.save(
+            DirectDebitMandate(
+                associationId = previous.associationId, status = DirectDebitMandateStatus.APPROVED, qontoMandateId = qontoMandate.id,
+                qontoClientId = previous.qontoClientId, uniqueMandateReference = qontoMandate.uniqueMandateReference,
+                signedAt = signedAt, iban = "FR7630004000031234567890143", requestedBy = previous.requestedBy,
+                requestedByEmail = previous.requestedByEmail, signerName = "A B", signerRole = "Président", authorised = true,
+                requestedAt = signedAt, requestedIp = "127.0.0.1", createdAt = signedAt, updatedAt = signedAt,
+            ),
+        )
+        every { mandateService.reRead(mandate.id!!) } returns
+            DirectDebitMandateTransition(mandate.id!!, DirectDebitMandateStatus.APPROVED, DirectDebitMandateStatus.APPROVED)
+        return mandate
+    }
+
+    /** The association of [associationId] reachable at its contact address; the e-mails about its mandate captured. */
+    private fun signedEmails(associationId: UUID): Pair<EmailService, MutableList<MandateSignedEmail>> {
+        associationProfileRepository.findById(associationId).get().let {
+            it.contactEmail = "contact@asso.example"
+            associationProfileRepository.save(it)
+        }
+        val emails = mockk<EmailService>(relaxed = true)
+        val sent = mutableListOf<MandateSignedEmail>()
+        every { emails.sendMandateSigned(capture(sent)) } returns Unit
+        return emails to sent
+    }
+
+    @Test
+    fun `new mandate after a revocation - invoice due taken up, announced by e-mail with its date, then debited on the new mandate`() {
+        val (invoice, mandate) = sentInvoice()
+        assertTrue(revocations().apply(end(mandate, DirectDebitMandateEndReason.CANCELED_OUTSIDE), pass))
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoiceRepository.findById(invoice.id).get().status)
+        // Wednesday 20/01/2027: a new mandate signed at midnight UTC, this morning.
+        clocks(parisMorning(LocalDate.of(2027, 1, 20)))
+        val signed = newMandate(mandate, Instant.parse("2027-01-20T00:00:00Z"))
+        assertEquals(listOf(signed.id), mandateRepository.findApprovedDueToAnnounce().map { it.id })
+
+        assertEquals(1, newMandateStore.takeUp(signed.id!!, now))
+
+        val waiting = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, waiting.status)
+        assertEquals(BillingInvoiceSettlement.DIRECT_DEBIT, waiting.announcedSettlement)
+        assertEquals(1, waiting.presentation.toInt())
+        assertNull(waiting.transferReason)
+        assertEquals(signed.id, waiting.announcedMandateId)
+        assertEquals(now, mandateRepository.findById(signed.id!!).get().dueAnnouncedAt)
+        assertEquals(emptyList<UUID>(), mandateRepository.findApprovedDueToAnnounce().map { it.id })
+        assertNull(newMandateStore.takeUp(signed.id!!, now))
+
+        // The pass sends the e-mails: e-mail 7 canceled (a mandate is signed), the new mandate e-mail fixes 15/02/2027.
+        val (emails, sent) = signedEmails(invoice.associationId)
+        assertEquals(1, mandateNotices(emails).sendDue(pass))
+        assertEquals(0, mandateNotices(emails).sendDue(pass))
+        io.mockk.verify(exactly = 0) { emails.sendMandateRevoked(any()) }
+        assertNotNull(mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED)!!.canceledAt)
+        val date = LocalDate.of(2027, 2, 15)
+        val email = sent.single()
+        assertEquals(date, email.collectionDate)
+        assertEquals(signed.uniqueMandateReference, email.uniqueMandateReference)
+        assertEquals(listOf(invoice.qontoInvoiceNumber), email.invoices.map { it.number })
+        val notice = mandateNoticeRepository.findByMandateIdAndKind(signed.id!!, DirectDebitMandateNoticeKind.SIGNED_WITH_DUE)!!
+        assertEquals(now, notice.sentAt)
+        assertEquals(date, notice.collectionDate)
+        val announced = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.SENT, announced.status)
+        assertEquals(date, announced.announcedSettlementDate)
+        assertEquals(now, announced.noticeSentAt)
+
+        // Its window opens: debited on the new mandate, although it was signed the day the e-mail left.
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last()
+        assertEquals(signed.id, debit.mandateId)
+        assertEquals(date, debit.collectionDate)
+    }
+
+    @Test
+    fun `account change after e-mail 3 - the new presentation announced on the old account is taken up, announced again and debited on the new one`() {
+        val (invoice, mandate) = sentInvoice()
+        // E-mail 3 left on Monday 18/01/2027 for a new presentation on Thursday 28/01, on the old account.
+        invoiceRepository.findById(invoice.id).get().let {
+            it.presentation = 2
+            it.noticeSentAt = Instant.parse("2027-01-18T09:00:00Z")
+            it.announcedSettlementDate = LocalDate.of(2027, 1, 28)
+            invoiceRepository.save(it)
+        }
+        // Tuesday 19/01: the association gives another account; the old mandate is replaced.
+        clocks(parisMorning(LocalDate.of(2027, 1, 19)))
+        mandateRepository.findById(mandate.id!!).get().let {
+            it.status = DirectDebitMandateStatus.REPLACED
+            it.endReason = DirectDebitMandateEndReason.REPLACED
+            it.revokedAt = now
+            mandateRepository.save(it)
+        }
+        val signed = newMandate(mandate, Instant.parse("2027-01-19T00:00:00Z"))
+        val paid = anotherInvoice(invoice.associationId, YearMonth.of(2026, 11)).also {
+            it.status = BillingInvoiceStatus.PAID
+            it.paidAt = now
+            invoiceRepository.save(it)
+        }
+
+        assertEquals(1, newMandateStore.takeUp(signed.id!!, now))
+        assertEquals(1, invoiceRepository.findById(invoice.id).get().presentation.toInt())
+        assertEquals(BillingInvoiceStatus.PAID, invoiceRepository.findById(paid.id).get().status)
+
+        val (emails, sent) = signedEmails(invoice.associationId)
+        assertEquals(1, mandateNotices(emails).sendDue(pass))
+        val date = LocalDate.of(2027, 2, 15)
+        assertEquals(date, sent.single().collectionDate)
+
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+        assertEquals(signed.id, debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last().mandateId)
+    }
+
+    @Test
+    fun `new mandate with nothing due - recorded as taken up, no e-mail queued`() {
+        val (invoice, mandate) = sentInvoice()
+        invoiceRepository.findById(invoice.id).get().let {
+            it.status = BillingInvoiceStatus.PAID
+            it.paidAt = now
+            invoiceRepository.save(it)
+        }
+        end(mandate, DirectDebitMandateEndReason.AUTOMATIC_END)
+        val signed = newMandate(mandate, Instant.parse("2027-01-10T00:00:00Z"))
+
+        assertEquals(0, newMandateStore.takeUp(signed.id!!, now))
+
+        assertNotNull(mandateRepository.findById(signed.id!!).get().dueAnnouncedAt)
+        assertNull(mandateNoticeRepository.findByMandateIdAndKind(signed.id!!, DirectDebitMandateNoticeKind.SIGNED_WITH_DUE))
     }
 
     private fun watcher() = BillingTransferWatcher(debitRepository, associationProfileRepository, store, gateway, alerts)

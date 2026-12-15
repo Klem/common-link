@@ -139,6 +139,7 @@ const state = (tab: DirectDebitMandateTabState): DirectDebitMandateStateDto => (
   creditorIdentifier: 'FR77ZZZ8B4614',
   revocable: true,
   revocationBlockedBy: null,
+  dueOnSignature: null,
 });
 
 function renderPage(canCollect: boolean) {

@@ -150,6 +150,7 @@ class SmtpEmailServiceTest {
             "sendDebitNotice" to { smtp.sendDebitNotice(notice(BillingInvoiceNoticeKind.REFUSED)) },
             "sendTransferDue" to { smtp.sendTransferDue(transferDue(afterRefund = false)) },
             "sendMandateRevoked" to { smtp.sendMandateRevoked(mandateRevoked(suspended = true, rejected = false, invoices = 1)) },
+            "sendMandateSigned" to { smtp.sendMandateSigned(mandateSigned(invoices = 1)) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -158,7 +159,9 @@ class SmtpEmailServiceTest {
         )
 
         // The billing e-mails close on « L'équipe CommonLink » alone (Julian's rules of 10/12/2026: never « Merci de… »).
-        val billing = setOf("sendMonthlyInvoice", "sendDirectDebitReminder", "sendDebitNotice", "sendTransferDue", "sendMandateRevoked")
+        val billing = setOf(
+            "sendMonthlyInvoice", "sendDirectDebitReminder", "sendDebitNotice", "sendTransferDue", "sendMandateRevoked", "sendMandateSigned",
+        )
         sends.forEach { (name, send) ->
             send()
             val html = htmlOf(sent.last().apply { saveChanges() })
@@ -738,6 +741,59 @@ class SmtpEmailServiceTest {
         assertFalse(html.contains(newMandateSentence), html)
         assertVocabulary(html, "e-mail 7 rejection body")
         assertFalse(email.toString().contains("contact@"))
+    }
+
+    private fun mandateSigned(invoices: Int) = MandateSignedEmail(
+        recipient = "contact@asso.example",
+        signedOn = LocalDate.of(2027, 3, 4),
+        collectionDate = LocalDate.of(2027, 4, 15),
+        maskedIban = "FR76 •••• •••• •••• •••• 0143",
+        uniqueMandateReference = "RUM-2",
+        creditorIdentifier = "FR77ZZZ8B4614",
+        invoices = listOf(
+            MandateSignedEmail.Invoice("F-2027-001", YearMonth.of(2026, 12), BigDecimal("96.00")),
+            MandateSignedEmail.Invoice("F-2027-002", YearMonth.of(2027, 1), BigDecimal("1200.00")),
+        ).take(invoices),
+    )
+
+    @Test
+    fun `new mandate with two invoices due - draft K1 word for word, date in bold, RUM, masked account, ICS, never our IBAN`() {
+        val email = mandateSigned(invoices = 2)
+        val message = sentWith { it.sendMandateSigned(email) }
+        val html = htmlOf(message)
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Mandat de prélèvement signé : vos factures dues seront prélevées le jeudi 15 avril 2027", message.subject)
+        listOf(
+            "<p>Bonjour,</p>",
+            "<p>Votre mandat de prélèvement a été signé le jeudi 4 mars 2027. Vos factures dues seront prélevées le " +
+                "<strong>jeudi 15 avril 2027</strong> sur le compte FR76 •••• •••• •••• •••• 0143 " +
+                "(référence du mandat de prélèvement : RUM-2) :</p>",
+            "<tr><th>Facture</th><th>Mois</th><th>Montant</th></tr>",
+            "<tr><td>F-2027-001</td><td>décembre 2026</td><td>96,00\u00A0€</td></tr>",
+            "<tr><td>F-2027-002</td><td>janvier 2027</td><td>1\u00A0200,00\u00A0€</td></tr>",
+            "<p>Total : 1\u00A0296,00\u00A0€. Chaque prélèvement apparaîtra sur votre relevé sous le numéro de sa facture, " +
+                "créancier CommonLink, ICS FR77ZZZ8B4614.</p>",
+            "<p>Pour toute question, contactez-nous à finances@common-link.org.</p>",
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        assertFalse(html.contains(ourIban), html)
+        assertVocabulary(message.subject, "new mandate subject")
+        assertVocabulary(html, "new mandate body")
+        assertFalse(email.toString().contains("contact@") || email.toString().contains("0143"))
+    }
+
+    @Test
+    fun `new mandate with one invoice due - its number as the debit reference, an empty e-mail refused`() {
+        val html = htmlOf(sentWith { it.sendMandateSigned(mandateSigned(invoices = 1)) })
+
+        assertTrue(
+            html.contains(
+                "<p>Total : 96,00\u00A0€. Le prélèvement apparaîtra sur votre relevé sous la référence F-2027-001, " +
+                    "créancier CommonLink, ICS FR77ZZZ8B4614.</p>",
+            ),
+            html,
+        )
+        assertThrows(IllegalArgumentException::class.java) { mandateSigned(invoices = 0) }
     }
 
     @Test

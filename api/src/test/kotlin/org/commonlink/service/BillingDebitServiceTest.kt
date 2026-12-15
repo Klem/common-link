@@ -54,6 +54,7 @@ class BillingDebitServiceTest {
     private val contests = mockk<BillingContestService>(relaxed = true)
     private val revocations = mockk<BillingRevocationService>(relaxed = true)
     private val mandateNotices = mockk<DirectDebitMandateNoticeService>(relaxed = true)
+    private val newMandates = mockk<BillingNewMandateStore>()
     private val mandateEnds = mockk<DirectDebitMandateEndService>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
@@ -69,7 +70,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, transfers, contests, revocations, mandateNotices, mandateEnds, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, contests, revocations, mandateNotices, newMandates, mandateEnds, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */
@@ -125,7 +126,7 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, e-mails 7 sent, transfers looked for, contested debits canceled, then reminders and notices, automatic ends last`() {
+    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, bank revocations canceled, revocations applied, invoices due taken up on a new mandate, mandate e-mails sent, transfers looked for, contested debits canceled, then reminders and notices, automatic ends last`() {
         val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
         val due = invoice()
         val revoked = mandate(status = DirectDebitMandateStatus.CANCELED)
@@ -137,6 +138,9 @@ class BillingDebitServiceTest {
         every { revocations.cancelRevokedByBank(rejected) } returns true
         every { mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS) } returns listOf(revoked)
         every { revocations.apply(revoked, pass) } returns true
+        val signed = mandate()
+        every { mandateRepository.findApprovedDueToAnnounce() } returns listOf(signed)
+        every { newMandates.takeUp(signed.id!!, any()) } returns 2
         every { mandateNotices.sendDue(pass) } returns 1
         every { invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)) } returns listOf(due)
         every { transfers.check(due, pass) } returns BillingTransferOutcome.SETTLED
@@ -158,6 +162,7 @@ class BillingDebitServiceTest {
         assertEquals(1, report.markedUnpaid)
         assertEquals(1, report.bankRevocations)
         assertEquals(1, report.revocations)
+        assertEquals(2, report.takenUp)
         assertEquals(1, report.mandateNotices)
         assertEquals(1, report.transfers)
         assertEquals(1, report.contestCancels)
@@ -166,6 +171,7 @@ class BillingDebitServiceTest {
             follower.unmarkPaid(reversed, "token")
             revocations.cancelRevokedByBank(rejected)
             revocations.apply(revoked, pass)
+            newMandates.takeUp(signed.id!!, any())
             mandateNotices.sendDue(pass)
             transfers.check(due, pass)
             contests.cancelContested(contested, pass)
@@ -249,6 +255,22 @@ class BillingDebitServiceTest {
         val dayBefore = mandate(signedAt = Instant.parse("2026-12-31T00:00:00Z"))
         assertEquals(true, BillingDebitService.announcedByEmail(dayBefore, invoice.sentAt!!))
         assertEquals(false, BillingDebitService.announcedByEmail(sameDay, invoice.sentAt!!))
+    }
+
+    @Test
+    fun `invoice taken up on a new mandate (F6 bis) - debited on that mandate even signed the day its e-mail left, MANDATE_REPLACED on another`() {
+        val sameDay = mandate(signedAt = Instant.parse("2027-01-01T00:00:00Z"))
+        val takenUp = invoice().also { it.announcedMandateId = sameDay.id }
+        assertEquals(true, BillingDebitService.announcedFor(sameDay, takenUp))
+        assertEquals(false, BillingDebitService.announcedByEmail(sameDay, takenUp.announcedAt()!!))
+
+        val other = mandate(signedAt = Instant.parse("2026-12-01T00:00:00Z"))
+        assertEquals(false, BillingDebitService.announcedFor(other, takenUp))
+        assertEquals(true, BillingDebitService.announcedFor(other, invoice()))
+        ready(takenUp, other)
+
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service().create(takenUp, pass))
+        verify(exactly = 1) { store.failBeforeDebit(takenUp.id, BillingInvoiceSettlementProblem.MANDATE_REPLACED, any()) }
     }
 
     @Test

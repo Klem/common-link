@@ -669,6 +669,40 @@ class SmtpEmailService(
     }
 
     /**
+     * The e-mail announcing the invoices due on a newly signed mandate (billing sprint F6 bis, plan H). **Draft text
+     * (K1 of the F6 bis plan), pending Julian's own**: Klem's answer of 14/12/2026 « remplace » — this draft is used until
+     * Julian writes the text, which then replaces it word for word, here only (subject in [MandateSignedEmail.subject]).
+     */
+    override fun sendMandateSigned(email: MandateSignedEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val rows = email.invoices.joinToString("\n") {
+            "<tr><td>${escapeHtml(it.number)}</td><td>${MonthlyInvoiceTexts.month(it.billedMonth)}</td>" +
+                "<td>${MonthlyInvoiceTexts.euros(it.totalAmount)}</td></tr>"
+        }
+        val reference = if (email.invoices.size == 1) {
+            "Le prélèvement apparaîtra sur votre relevé sous la référence ${escapeHtml(email.invoices.single().number)}"
+        } else {
+            "Chaque prélèvement apparaîtra sur votre relevé sous le numéro de sa facture"
+        }
+        val body = listOf(
+            "<p>Bonjour,</p>",
+            "<p>Votre mandat de prélèvement a été signé le ${MonthlyInvoiceTexts.longDate(email.signedOn)}. Vos factures dues seront " +
+                "prélevées le <strong>${MonthlyInvoiceTexts.longDate(email.collectionDate)}</strong> sur le compte " +
+                "${escapeHtml(email.maskedIban)} (référence du mandat de prélèvement : ${escapeHtml(email.uniqueMandateReference)}) :</p>",
+            "<table>\n<tr><th>Facture</th><th>Mois</th><th>Montant</th></tr>\n$rows\n</table>",
+            "<p>Total : ${MonthlyInvoiceTexts.euros(email.total())}. $reference, créancier $CREDITOR_NAME, " +
+                "ICS ${escapeHtml(email.creditorIdentifier)}.</p>",
+            "<p>Pour toute question, contactez-nous à $FINANCE_CONTACT.</p>",
+        )
+        setSignedHtml(helper, body.joinToString("\n"), BILLING_SIGNATURE_HTML)
+        mailSender.send(message)
+    }
+
+    /**
      * Sets [body] as the HTML content of the mail, followed by [signature]. Every mail sent by this service goes
      * through here, so the signature (company identity and ORIAS registration) is present exactly once in each of them,
      * association, donor, curator, compliance and technical alerts alike.

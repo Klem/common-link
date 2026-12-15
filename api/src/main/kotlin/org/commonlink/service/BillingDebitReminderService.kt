@@ -25,7 +25,8 @@ import java.util.UUID
  * before; it may leave before the debit is created (for the 15/01/2027: Sunday 10/01, creation on Monday 11/01).
  *
  * Only the invoices the mandate in force can debit are listed: an approved mandate with its RUM, signed before the day
- * their invoice e-mail left ([BillingDebitService.announcedByEmail], C76). None → no reminder (the debit step alerts).
+ * their invoice e-mail left, or the one they were taken up on after a new signature ([BillingDebitService.announcedFor],
+ * C76, F6 bis). None → no reminder (the debit step alerts).
  * No contact e-mail → no reminder, an alert.
  *
  * « One e-mail per association and date » is held by the primary key of `billing_debit_reminders`: the row is written
@@ -81,7 +82,7 @@ class BillingDebitReminderService(
     private fun remind(associationId: UUID, collectionDate: LocalDate, invoices: List<BillingInvoice>): Boolean {
         val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED))
             ?.takeIf { !it.uniqueMandateReference.isNullOrBlank() } ?: return false
-        val listed = invoices.filter { BillingDebitService.announcedByEmail(mandate, it.announcedAt()!!) }
+        val listed = invoices.filter { BillingDebitService.announcedFor(mandate, it) }
         if (listed.isEmpty()) return false
         val profile = profileRepository.findById(associationId).orElseThrow()
         val recipient = profile.contactEmail?.trim()?.ifEmpty { null }

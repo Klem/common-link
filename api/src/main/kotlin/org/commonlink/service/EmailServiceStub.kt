@@ -163,6 +163,13 @@ class EmailServiceStub : EmailService {
         )
     }
 
+    override fun sendMandateSigned(email: MandateSignedEmail) {
+        logger.info(
+            "Mandate signed e-mail — would send ({} invoices due on {}) to 1 recipient",
+            email.invoices.size, email.collectionDate,
+        )
+    }
+
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         logger.info(
             "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",

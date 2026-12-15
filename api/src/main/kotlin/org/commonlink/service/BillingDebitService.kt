@@ -51,6 +51,7 @@ data class BillingDebitPassReport(
     val markedUnpaid: Int,
     val bankRevocations: Int,
     val revocations: Int,
+    val takenUp: Int,
     val mandateNotices: Int,
     val transfers: Int,
     val contestCancels: Int,
@@ -72,7 +73,8 @@ data class BillingDebitPassReport(
  *    own « paid » must not be read as a transfer), then the mandates the bank revoked (a debit rejected MD01 or AC06)
  *    canceled at Qonto ([BillingRevocationService.cancelRevokedByBank], F6 bis), then the revoked mandates' effects
  *    applied ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7
- *    queued) and the e-mails 7 sent ([DirectDebitMandateNoticeService.sendDue]),
+ *    queued), the invoices due taken up on the mandates newly signed ([BillingNewMandateStore.takeUp], F6 bis plan H)
+ *    and the e-mails about the mandates sent ([DirectDebitMandateNoticeService.sendDue]: e-mail 7, new mandate),
  *    then the invoices still due re-read at Qonto, at most once an hour,
  *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
  *    debited for them; then the scheduled debits of the contested invoices canceled
@@ -90,9 +92,10 @@ data class BillingDebitPassReport(
  * [BillingPeriod.LAST_DEBIT_CREATION_BUSINESS_DAYS]th (C74):
  * - after the window → `SETTLEMENT_FAILED` (`TOO_LATE_TO_PRESENT`);
  * - the association's approved mandate is re-read at Qonto, then in the database (C76): approved, with its RUM and ids,
- *   not lapsed at the debit date, and signed (UTC day) strictly before the Paris day our invoice e-mail left
- *   ([announcedByEmail]). Otherwise `NO_MANDATE_IN_FORCE`, or `MANDATE_REPLACED` when signed on or after that day (its
- *   RUM and account were never notified). Qonto unreachable → retried at the next pass; alerted on the last day.
+ *   not lapsed at the debit date, and the one the invoice was announced on ([announcedFor]): the mandate it was taken
+ *   up on after a new signature (F6 bis), otherwise one signed (UTC day) strictly before the Paris day our invoice
+ *   e-mail left ([announcedByEmail]). Otherwise `NO_MANDATE_IN_FORCE`, or `MANDATE_REPLACED` (its RUM and account were
+ *   never notified). Qonto unreachable → retried at the next pass; alerted on the last day.
  *   **Limit**: a mandate signed before the e-mail but applied here more than a day later (webhook lost) would pass; the
  *   hourly re-read of pending mandates makes it very unlikely;
  * - the Qonto invoice is re-read (C77): `paid` → `PAID` without debit; other than `unpaid` → `QONTO_INVOICE_NOT_PAYABLE`;
@@ -127,6 +130,7 @@ class BillingDebitService(
     private val contestService: BillingContestService,
     private val revocationService: BillingRevocationService,
     private val mandateNoticeService: DirectDebitMandateNoticeService,
+    private val newMandateStore: BillingNewMandateStore,
     private val endService: DirectDebitMandateEndService,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
@@ -170,6 +174,15 @@ class BillingDebitService(
         }
 
         /**
+         * Whether [mandate] is the one [invoice] (announced, `SENT` or `DEBITING`) was announced on: the mandate it was
+         * taken up on after a new signature (F6 bis plan H, `announced_mandate_id`: its e-mail left after that signature,
+         * possibly the same day), otherwise the date rule of [announcedByEmail] on [BillingInvoice.announcedAt]. Shared
+         * with the reminder ([BillingDebitReminderService]) and the take-up of a new mandate ([BillingNewMandateStore]).
+         */
+        fun announcedFor(mandate: DirectDebitMandate, invoice: BillingInvoice): Boolean =
+            invoice.announcedMandateId?.let { it == mandate.id } ?: announcedByEmail(mandate, invoice.announcedAt()!!)
+
+        /**
          * Subject of a settlement alert: the association, the invoice number and the [motif]; part of the throttling key
          * of [TechnicalAlertService.reportForSubject], so that a new event on the same invoice is still alerted.
          */
@@ -211,6 +224,7 @@ class BillingDebitService(
         var markedUnpaid = 0
         var bankRevocations = 0
         var revocations = 0
+        var takenUp = 0
         var mandateNotices = 0
         var transfers = 0
         var contestCancels = 0
@@ -228,6 +242,9 @@ class BillingDebitService(
             }
             mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).forEach { mandate ->
                 if (!runOne(mandate.id!!) { if (revocationService.apply(mandate, pass)) revocations++ }) failed++
+            }
+            mandateRepository.findApprovedDueToAnnounce().forEach { mandate ->
+                if (!runOne(mandate.id!!) { takenUp += newMandateStore.takeUp(mandate.id!!, now()) ?: 0 }) failed++
             }
             mandateNotices = mandateNoticeService.sendDue(pass)
             invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->
@@ -260,14 +277,15 @@ class BillingDebitService(
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
         val report = BillingDebitPassReport(
-            markedUnpaid, bankRevocations, revocations, mandateNotices, transfers, contestCancels, reminders, notices, creations, changes,
-            markedPaid, ended, failed,
+            markedUnpaid, bankRevocations, revocations, takenUp, mandateNotices, transfers, contestCancels, reminders, notices, creations,
+            changes, markedPaid, ended, failed,
         )
         log.info(
-            "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} mandate e-mails, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
+            "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} invoices taken up on a new mandate, " +
+                "{} mandate e-mails, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
                 "{} marked paid, {} mandates ended automatically, {} failed",
-            markedUnpaid, bankRevocations, revocations, mandateNotices, transfers, contestCancels, reminders, notices, creations, changes,
-            markedPaid, ended, failed,
+            markedUnpaid, bankRevocations, revocations, takenUp, mandateNotices, transfers, contestCancels, reminders, notices, creations,
+            changes, markedPaid, ended, failed,
         )
         return report
     }
@@ -320,7 +338,7 @@ class BillingDebitService(
             ?.takeIf { usable(it, date) }
             ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE,
                 "aucun mandat de prélèvement en vigueur au ${MonthlyInvoiceTexts.date(date)} (révoqué, annulé, caduc ou incomplet)")
-        if (!announcedByEmail(mandate, invoice.announcedAt()!!)) {
+        if (!announcedFor(mandate, invoice)) {
             return notPresented(invoice, BillingInvoiceSettlementProblem.MANDATE_REPLACED,
                 "mandat signé après l'e-mail qui a annoncé ce prélèvement : son compte et sa référence (RUM) n'ont pas été notifiés 10 jours avant")
         }

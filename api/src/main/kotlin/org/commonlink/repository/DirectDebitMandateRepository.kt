@@ -76,6 +76,20 @@ interface DirectDebitMandateRepository : Repository<DirectDebitMandate, UUID> {
     fun findApproved(): List<DirectDebitMandate>
 
     /**
+     * Every `APPROVED` mandate, signed and with its RUM, whose association's due invoices the billing pass has not taken
+     * up yet (`due_announced_at` null, F6 bis plan H: [org.commonlink.service.BillingNewMandateStore.takeUp]), oldest
+     * signature first. Served by the partial unique index `uq_direct_debit_mandates_approved` (V108): one row per
+     * association at most.
+     */
+    @Query(
+        "SELECT m FROM DirectDebitMandate m WHERE m.status = " +
+            "org.commonlink.entity.DirectDebitMandateStatus.APPROVED " +
+            "AND m.signedAt IS NOT NULL AND m.uniqueMandateReference IS NOT NULL AND m.dueAnnouncedAt IS NULL " +
+            "ORDER BY m.signedAt ASC",
+    )
+    fun findApprovedDueToAnnounce(): List<DirectDebitMandate>
+
+    /**
      * Every `CANCELED` mandate ended for one of [reasons] (the revocations, F6 bis) whose revocation the billing pass has
      * not applied yet ([org.commonlink.service.BillingRevocationService.apply]), oldest first. A mandate ended before
      * F6 bis (`end_reason` null) is never returned. No index, deliberately (exception to the backing-index rule, as

@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceStatus
@@ -80,8 +81,11 @@ class DirectDebitMandateNoticeServiceTest {
         every { name } returns "Asso"
     }
 
+    private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
+
     private fun service() = DirectDebitMandateNoticeService(
         noticeRepository, mandateRepository, invoiceRepository, campaignRepository, profileRepository, store, emailService, alerts,
+        creditor,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** [notice] claimed, the mandate revoked with no newer one, [published] campaigns and [invoices] to pay by transfer. */
@@ -219,6 +223,7 @@ class DirectDebitMandateNoticeServiceTest {
         val fine = notice()
         every { noticeRepository.findToSend(DirectDebitMandateNoticeKind.REVOKED, now.minus(DirectDebitMandateNoticeService.LEASE)) } returns
             listOf(broken, fine)
+        every { noticeRepository.findToSend(DirectDebitMandateNoticeKind.SIGNED_WITH_DUE, any()) } returns emptyList()
         every { store.claim(broken.id, any(), any()) } throws IllegalStateException("boom")
         ready(fine, published = true, invoices = emptyList())
 
@@ -227,5 +232,139 @@ class DirectDebitMandateNoticeServiceTest {
         verify { store.release(broken.id, now) }
         verify { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_STEP_FAILED, any(), any()) }
         verify { store.markSent(fine.id, now) }
+    }
+
+    // ── New mandate (F6 bis plan H) ─────────────────────────────────────────────
+
+    /** Signed on Thursday 04/03/2027 (midnight UTC, as Qonto gives it), in force. */
+    private val signed = DirectDebitMandate(
+        id = UUID.randomUUID(), associationId = associationId, status = DirectDebitMandateStatus.APPROVED, qontoMandateId = "qm-2",
+        qontoClientId = "qc-1", uniqueMandateReference = "RUM-2", signedAt = Instant.parse("2027-03-04T00:00:00Z"),
+        iban = "FR7630004000031234567890143", requestedBy = UUID.randomUUID(), requestedByEmail = "x@example.org",
+        signerName = "A B", signerRole = "Président", authorised = true, requestedAt = now, requestedIp = "127.0.0.1",
+        createdAt = now, updatedAt = now,
+    )
+
+    private fun signedNotice(collectionDate: LocalDate? = null) = DirectDebitMandateNotice(
+        id = UUID.randomUUID(), mandateId = signed.id!!, kind = DirectDebitMandateNoticeKind.SIGNED_WITH_DUE,
+        collectionDate = collectionDate, createdAt = now, updatedAt = now,
+    )
+
+    /** An invoice taken up on [signed], waiting for its notice; due on [due]. */
+    private fun takenUp(number: String, month: YearMonth, due: LocalDate = LocalDate.of(2027, 2, 15), contested: Boolean = false) =
+        invoice(number, month).also {
+            it.status = BillingInvoiceStatus.NOTICE_DUE
+            it.announcedMandateId = signed.id
+            it.dueDate = due
+            if (contested) {
+                it.contestedAt = now
+                it.contestedBy = UUID.randomUUID()
+            }
+        }
+
+    /** [notice] claimed, the mandate [mandate], [invoices] taken up on it. */
+    private fun readySigned(notice: DirectDebitMandateNotice, invoices: List<BillingInvoice>, contact: String? = "contact@asso.example", mandate: DirectDebitMandate = signed) {
+        every { store.claim(notice.id, now, now.minus(DirectDebitMandateNoticeService.LEASE)) } returns true
+        every { mandateRepository.findById(signed.id!!) } returns Optional.of(mandate)
+        every { invoiceRepository.findByAssociationIdAndAnnouncedMandateIdOrderByPeriodMonthAsc(associationId, signed.id!!) } returns invoices
+        every { profileRepository.findById(associationId) } returns Optional.of(profile(contact))
+    }
+
+    @Test
+    fun `new mandate - date fixed first (first 15th at least 10 days after today), e-mail with RUM, masked account and ICS, invoices made SENT`() {
+        val notice = signedNotice()
+        val invoices = listOf(takenUp("F-2027-001", YearMonth.of(2026, 12)), takenUp("F-2027-002", YearMonth.of(2027, 1)))
+        readySigned(notice, invoices + invoice("F-2027-009", YearMonth.of(2027, 2)))
+        val email = slot<MandateSignedEmail>()
+        every { emailService.sendMandateSigned(capture(email)) } returns Unit
+
+        assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(notice))
+
+        val date = BillingPeriod.postponementDateOf(LocalDate.of(2027, 3, 8))
+        assertEquals(LocalDate.of(2027, 4, 15), date)
+        assertEquals(date, email.captured.collectionDate)
+        assertEquals(LocalDate.of(2027, 3, 4), email.captured.signedOn)
+        assertEquals("RUM-2", email.captured.uniqueMandateReference)
+        assertEquals("FR76 •••• •••• •••• •••• 0143", email.captured.maskedIban)
+        assertEquals("FR77ZZZ8B4614", email.captured.creditorIdentifier)
+        assertEquals(listOf("F-2027-001", "F-2027-002"), email.captured.invoices.map { it.number })
+        assertEquals(BigDecimal("192.00"), email.captured.total())
+        io.mockk.verifyOrder {
+            store.fixDate(notice.id, date, now)
+            emailService.sendMandateSigned(any())
+            store.markSignedSent(notice.id, signed.id!!, invoices.map { it.id }, date, now)
+        }
+    }
+
+    @Test
+    fun `new mandate - a date already fixed is reused while 10 days ahead, replaced once too close, never before a due date`() {
+        val kept = signedNotice(collectionDate = LocalDate.of(2027, 5, 15))
+        readySigned(kept, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))))
+        assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(kept))
+        verify(exactly = 0) { store.fixDate(kept.id, any(), any()) }
+        verify { store.markSignedSent(kept.id, signed.id!!, any(), LocalDate.of(2027, 5, 15), now) }
+
+        val stale = signedNotice(collectionDate = LocalDate.of(2027, 3, 15))
+        readySigned(stale, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12), due = LocalDate.of(2027, 6, 15))))
+        assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(stale))
+        verify { store.fixDate(stale.id, LocalDate.of(2027, 6, 15), now) }
+    }
+
+    @Test
+    fun `new mandate - no longer in force, or nothing left waiting - canceled, no e-mail`() {
+        val revoked = signedNotice()
+        readySigned(revoked, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))), mandate = mandate)
+        assertEquals(DirectDebitMandateNoticeOutcome.CANCELED, service().sendSigned(revoked))
+        verify { store.cancel(revoked.id, now) }
+
+        val empty = signedNotice()
+        readySigned(empty, listOf(invoice("F-2027-001", YearMonth.of(2026, 12))))
+        assertEquals(DirectDebitMandateNoticeOutcome.CANCELED, service().sendSigned(empty))
+        verify { store.cancel(empty.id, now) }
+        verify(exactly = 0) { emailService.sendMandateSigned(any()) }
+    }
+
+    @Test
+    fun `new mandate - a contested invoice is left out and alerted, the others announced`() {
+        val notice = signedNotice()
+        val contested = takenUp("F-2027-001", YearMonth.of(2026, 12), contested = true)
+        val fine = takenUp("F-2027-002", YearMonth.of(2027, 1))
+        readySigned(notice, listOf(contested, fine))
+        val email = slot<MandateSignedEmail>()
+        every { emailService.sendMandateSigned(capture(email)) } returns Unit
+
+        assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(notice))
+
+        assertEquals(listOf("F-2027-002"), email.captured.invoices.map { it.number })
+        verify { store.markSignedSent(notice.id, signed.id!!, listOf(fine.id), any(), now) }
+        verify { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_WAITING, match { it.contains("F-2027-001") }, any()) }
+    }
+
+    @Test
+    fun `new mandate - no contact address alerted, an SMTP failure released - waiting, never marked sent`() {
+        val noAddress = signedNotice()
+        readySigned(noAddress, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))), contact = " ")
+        assertEquals(DirectDebitMandateNoticeOutcome.WAITING, service().sendSigned(noAddress))
+        verify { store.release(noAddress.id, now) }
+        verify { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_WAITING, any(), any()) }
+
+        val failing = signedNotice()
+        readySigned(failing, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))))
+        every { emailService.sendMandateSigned(any()) } throws IllegalStateException("smtp")
+        assertEquals(DirectDebitMandateNoticeOutcome.WAITING, service().sendSigned(failing))
+        verify { store.release(failing.id, now) }
+        verify(exactly = 0) { store.markSignedSent(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `new mandate - the pass sends the e-mails 7 first, then the new mandate e-mails`() {
+        val signedOne = signedNotice()
+        every { noticeRepository.findToSend(DirectDebitMandateNoticeKind.REVOKED, any()) } returns emptyList()
+        every { noticeRepository.findToSend(DirectDebitMandateNoticeKind.SIGNED_WITH_DUE, any()) } returns listOf(signedOne)
+        readySigned(signedOne, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))))
+
+        assertEquals(1, service().sendDue(pass))
+
+        verify { store.markSignedSent(signedOne.id, signed.id!!, any(), any(), now) }
     }
 }

@@ -80,6 +80,12 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
     """)
     fun findPayableByTransfer(@Param("associationId") associationId: UUID): List<BillingInvoice>
 
+    /**
+     * Invoices of [associationId] taken up on mandate [mandateId] after its signature (F6 bis plan H), oldest month first.
+     * Served by `uq_billing_invoices_association_period` (leading column): no index on `announced_mandate_id`.
+     */
+    fun findByAssociationIdAndAnnouncedMandateIdOrderByPeriodMonthAsc(associationId: UUID, mandateId: UUID): List<BillingInvoice>
+
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
 

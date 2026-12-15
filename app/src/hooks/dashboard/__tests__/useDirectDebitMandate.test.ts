@@ -54,6 +54,7 @@ const dto = (state: DirectDebitMandateTabState, extra: Partial<DirectDebitMandat
   creditorIdentifier: 'FR77ZZZ8B4614',
   revocable: true,
   revocationBlockedBy: null,
+  dueOnSignature: null,
   ...extra,
 });
 

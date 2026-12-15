@@ -272,4 +272,13 @@ interface EmailService {
      * @param email The recipient, the revocation, the suspension, the invoices to pay and our transfer details.
      */
     fun sendMandateRevoked(email: MandateRevokedEmail)
+
+    /**
+     * Sends the e-mail announcing the invoices due taken up on a newly signed direct debit mandate (billing sprint F6 bis,
+     * plan H; prior notification of their debits). Throws when the send fails: the caller releases its lease and
+     * retries at the next pass.
+     *
+     * @param email The recipient, the new mandate, the debit date and the invoices.
+     */
+    fun sendMandateSigned(email: MandateSignedEmail)
 }

@@ -36,6 +36,7 @@ const base: DirectDebitMandateStateDto = {
   creditorIdentifier: 'FR77ZZZ8B4614',
   revocable: true,
   revocationBlockedBy: null,
+  dueOnSignature: null,
 };
 
 const signed: Partial<DirectDebitMandateStateDto> = {

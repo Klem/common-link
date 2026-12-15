@@ -1,18 +1,24 @@
 package org.commonlink.service
 
 import org.commonlink.config.SepaCreditorProperties
+import org.commonlink.dto.DirectDebitMandateDueOnSignature
 import org.commonlink.dto.DirectDebitMandatePendingRequest
 import org.commonlink.dto.DirectDebitMandateStateResponse
 import org.commonlink.dto.DirectDebitMandateTabState
+import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateNoticeKind
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.DirectDebitMandateDocumentRepository
+import org.commonlink.repository.DirectDebitMandateNoticeRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.util.IbanMask
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -77,6 +83,8 @@ class DirectDebitMandateStandingService(
     private val documentRepository: DirectDebitMandateDocumentRepository,
     private val creditor: SepaCreditorProperties,
     private val revocationGuard: DirectDebitMandateRevocationGuard,
+    private val mandateNoticeRepository: DirectDebitMandateNoticeRepository,
+    private val invoiceRepository: BillingInvoiceRepository,
 ) {
     /** Clock of the lapse; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -192,6 +200,24 @@ class DirectDebitMandateStandingService(
             creditorIdentifier = creditor.ics,
             revocable = (active != null || inFlight != null) && blocker == null,
             revocationBlockedBy = blocker,
+            dueOnSignature = active?.let { dueOnSignature(it) },
         )
+    }
+
+    /**
+     * The invoices due taken up on [mandate] (F6 bis plan H) once their e-mail left: those still `SENT` or `DEBITING` on
+     * the date it announced, not contested. Database reads only.
+     */
+    private fun dueOnSignature(mandate: DirectDebitMandate): DirectDebitMandateDueOnSignature? {
+        val notice = mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.SIGNED_WITH_DUE)
+            ?.takeIf { it.sentAt != null } ?: return null
+        val date = notice.collectionDate ?: return null
+        val invoices = invoiceRepository.findByAssociationIdAndAnnouncedMandateIdOrderByPeriodMonthAsc(mandate.associationId, mandate.id!!)
+            .filter {
+                (it.status == BillingInvoiceStatus.SENT || it.status == BillingInvoiceStatus.DEBITING) &&
+                    it.contestedAt == null && it.announcedSettlementDate == date
+            }
+        if (invoices.isEmpty()) return null
+        return DirectDebitMandateDueOnSignature(invoices.fold(BigDecimal.ZERO) { sum, it -> sum + it.totalAmount }, date)
     }
 }
