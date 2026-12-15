@@ -17,6 +17,7 @@ import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.util.IbanMask
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
@@ -92,6 +93,7 @@ class MonthlyInvoiceDeliverer(
     private val alerts: TechnicalAlertService,
     private val properties: BillingProperties,
     private val creditor: SepaCreditorProperties,
+    @Value("\${app.frontend-url}") private val frontendUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -244,6 +246,7 @@ class MonthlyInvoiceDeliverer(
             creditorBic = if (mandate == null) account.bic else null,
             pdfFileName = pdf?.fileName,
             pdfBytes = pdf?.pdfBytes,
+            invoicesPageUrl = frontendUrl.trimEnd('/') + properties.invoiceIssue.invoicesPagePath,
         )
     }
 

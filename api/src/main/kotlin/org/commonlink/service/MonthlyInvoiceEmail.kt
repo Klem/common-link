@@ -11,8 +11,8 @@ import java.time.YearMonth
  * handed to [EmailService.sendMonthlyInvoice]: the prior notification of the debit. Built by [MonthlyInvoiceDeliverer];
  * two versions ([channel]) and two settlement blocks ([settlement]).
  *
- * No link to the association's space: Julian's text of 10/12/2026 adds « Vous la retrouvez aussi dans votre espace,
- * rubrique Facturation : {lien} » only once the Billing screen is online (billing part 2, F8).
+ * Both versions end their first paragraph with « Vous la retrouvez aussi dans votre espace, rubrique Facturation :
+ * {lien} » (Julian's text of 10/12/2026, once the Billing screen is online: billing sprint F8).
  *
  * Not a `data class`: [toString] prints neither the address, nor an IBAN, nor the PDF.
  *
@@ -37,6 +37,7 @@ import java.time.YearMonth
  * @param creditorBic Our BIC, for a transfer, when Qonto gives it.
  * @param pdfFileName Name of the attached PDF; required for the [BillingInvoiceSendChannel.EMAIL] version only.
  * @param pdfBytes The stored PDF; required for the [BillingInvoiceSendChannel.EMAIL] version only.
+ * @param invoicesPageUrl Full URL of the association's Billing screen (`app.frontend-url` + `BILLING_INVOICES_PAGE_PATH`).
  */
 class MonthlyInvoiceEmail(
     val recipient: String,
@@ -56,9 +57,11 @@ class MonthlyInvoiceEmail(
     val creditorBic: String?,
     val pdfFileName: String?,
     val pdfBytes: ByteArray?,
+    val invoicesPageUrl: String,
 ) {
     init {
         require(recipient.isNotBlank()) { "a recipient is required" }
+        require(invoicesPageUrl.isNotBlank()) { "the link to the Billing screen is required" }
         require(!settlementDate.isBefore(dueDate)) { "the announced date is never before the printed due date" }
         when (settlement) {
             BillingInvoiceSettlement.DIRECT_DEBIT -> require(!uniqueMandateReference.isNullOrBlank() && !maskedIban.isNullOrBlank() && creditorIban == null) {

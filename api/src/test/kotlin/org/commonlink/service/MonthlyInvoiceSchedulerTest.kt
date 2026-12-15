@@ -52,15 +52,15 @@ class MonthlyInvoiceSchedulerTest {
     }
 
     /**
-     * C14: off locally and on staging, on in production; e-invoicing off on staging only; the dashboard home as the
-     * e-mail's link everywhere, the Billing tab not existing yet (C21, conventions review R6).
+     * C14: off locally and on staging, on in production; e-invoicing off on staging only; the Billing screen as the
+     * e-mail's link everywhere (billing sprint F8).
      */
     @Test
     fun `issue switches per environment - Kotlin defaults off, local off, staging off, prod on`() {
         val defaults = BillingProperties().invoiceIssue
         assertFalse(defaults.enabled)
         assertFalse(defaults.eInvoicingEnabled)
-        assertEquals("/fr/dashboard/association", defaults.invoicesPagePath)
+        assertEquals("/fr/dashboard/association/billing", defaults.invoicesPagePath)
 
         val expected = mapOf(
             "application.yml" to ("false" to "true"),
@@ -71,8 +71,7 @@ class MonthlyInvoiceSchedulerTest {
             val yml = yml(file)
             assertTrue(yml.contains("enabled: \${BILLING_INVOICE_ISSUE_ENABLED:${switches.first}}"), file)
             assertTrue(yml.contains("e-invoicing-enabled: \${BILLING_E_INVOICING_ENABLED:${switches.second}}"), file)
-            assertTrue(yml.contains("invoices-page-path: \${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}"), file)
-            assertFalse(yml.contains("dashboard/association/billing"), "$file: the Billing tab does not exist yet")
+            assertTrue(yml.contains("invoices-page-path: \${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}"), file)
         }
     }
 

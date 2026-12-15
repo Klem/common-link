@@ -456,8 +456,8 @@ class SmtpEmailService(
      * beneficiary, our IBAN and BIC, and the invoice number as reference in bold; our IBAN appears in this block only.
      * When the announced date is not the printed due date (the e-mail left too late for it, or after it), one sentence
      * says the due date is moved to it to leave the 10 days of notice, without penalty (not in Julian's file). Every
-     * value is HTML-escaped. No link to the association's space until the Billing screen is online (Julian's e-mail 1:
-     * « n'apparaît que si l'écran Facturation est en ligne »).
+     * value is HTML-escaped. The first paragraph ends, in both versions, with « Vous la retrouvez aussi dans votre
+     * espace, rubrique Facturation : {lien} » (Julian's e-mail 1, the Billing screen being online since F8).
      */
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         val withPdf = email.channel == BillingInvoiceSendChannel.EMAIL
@@ -468,10 +468,12 @@ class SmtpEmailService(
         helper.setSubject(email.subject())
         val month = MonthlyInvoiceTexts.month(email.billedMonth)
         val heading = "Votre facture CommonLink de $month (n° ${escapeHtml(email.invoiceNumber)})"
+        val url = escapeHtml(email.invoicesPageUrl)
+        val inSpace = "Vous la retrouvez aussi dans votre espace, rubrique Facturation : <a href=\"$url\">$url</a>"
         val intro = if (withPdf) {
-            "<p>$heading est jointe à cet e-mail.</p>"
+            "<p>$heading est jointe à cet e-mail. $inSpace</p>"
         } else {
-            "<p>$heading vous a été envoyée sur votre plateforme de facturation électronique.</p>"
+            "<p>$heading vous a été envoyée sur votre plateforme de facturation électronique. $inSpace</p>"
         }
         val amountLine = "<li>Montant : <strong>${MonthlyInvoiceTexts.euros(email.totalAmount)} TTC</strong> " +
             "(${MonthlyInvoiceTexts.percent(email.feeRate)} HT des dons encaissés en $month, " +

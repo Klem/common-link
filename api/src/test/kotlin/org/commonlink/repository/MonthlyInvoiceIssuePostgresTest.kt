@@ -128,7 +128,7 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         val clientService = QontoBillingClientService(associationProfileRepository, registryCheckRepository, tokenManager, gateway, mockk(relaxed = true))
         val deliverer = MonthlyInvoiceDeliverer(
             invoiceRepository, documentRepository, associationProfileRepository, mandateRepository, store, gateway, emailService,
-            alerts, properties, creditor,
+            alerts, properties, creditor, "https://app.example",
         ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
         val service = MonthlyInvoiceIssueService(
             invoiceRepository, lineRepository, associationProfileRepository, store, clientService,

@@ -207,7 +207,11 @@ app:
     invoice-issue:
       enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:false}
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+    # Our bank details on the Billing screen (F8). See application.yml. Required: no default.
+    transfer:
+      iban: ${BILLING_TRANSFER_IBAN}
+      bic: ${BILLING_TRANSFER_BIC}
     # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
     # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
     # reminded; stops the debits without stopping the invoices.

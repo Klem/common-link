@@ -177,6 +177,19 @@ class ProdConfigSecurityTest {
     }
 
     @Test
+    fun `billing transfer details are required with no default in prod and staging, the Billing screen is the e-mail link`() {
+        assertEquals("\${BILLING_TRANSFER_IBAN}", prop("app.billing.transfer.iban"))
+        assertEquals("\${BILLING_TRANSFER_BIC}", prop("app.billing.transfer.bic"))
+        assertEquals("\${BILLING_TRANSFER_IBAN}", effectiveStagingProps["app.billing.transfer.iban"])
+        assertEquals("\${BILLING_TRANSFER_BIC}", effectiveStagingProps["app.billing.transfer.bic"])
+        assertEquals("\${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}", prop("app.billing.invoice-issue.invoices-page-path"))
+        assertEquals(
+            "\${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}",
+            effectiveStagingProps["app.billing.invoice-issue.invoices-page-path"],
+        )
+    }
+
+    @Test
     fun `new associations default to HELLOASSO in prod`() {
         assertEquals("\${PAYMENTS_DEFAULT_PROVIDER:HELLOASSO}", prop("app.payments.default-provider"))
     }

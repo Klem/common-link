@@ -360,9 +360,13 @@ app:
       # true = an invoice whose client is reachable goes by the e-invoicing network (send_by_einvoice), then our e-mail
       # without PDF; false = always the PDF by our e-mail. On locally for the demo mode.
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
-      # Path, on app.frontend-url, of the link of the invoice e-mail: the association's dashboard home, since the Billing
-      # tab does not exist yet; F8 part 1 switches this default to its tab.
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+      # Path, on app.frontend-url, of the Billing screen: link of the invoice e-mail and of the postponement e-mail.
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+    # CommonLink's bank details in the « Régler par virement » block of the Billing screen (F8): those of the Qonto
+    # account the invoices are paid on, IBAN without spaces. Required in staging and prod; a sample IBAN locally.
+    transfer:
+      iban: ${BILLING_TRANSFER_IBAN:FR7630001007941234567890185}
+      bic: ${BILLING_TRANSFER_BIC:QNTOFRP1XXX}
     # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
     # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
     # reminded; stops the debits without stopping the invoices.

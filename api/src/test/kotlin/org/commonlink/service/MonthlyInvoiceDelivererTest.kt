@@ -71,8 +71,9 @@ class MonthlyInvoiceDelivererTest {
 
     private fun deliverer(eInvoicing: Boolean = true, at: Instant = now) = MonthlyInvoiceDeliverer(
         invoiceRepository, documentRepository, profileRepository, mandateRepository, store, gateway, emailService, alerts,
-        BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = true, eInvoicingEnabled = eInvoicing, invoicesPagePath = "/fr/dashboard/association")),
+        BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = true, eInvoicingEnabled = eInvoicing, invoicesPagePath = "/fr/dashboard/association/billing")),
         SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS Antibes"),
+        "https://app.example/",
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     private fun approvedMandate() = DirectDebitMandate(
@@ -156,6 +157,8 @@ class MonthlyInvoiceDelivererTest {
         }
         assertEquals(BillingInvoiceSendChannel.E_INVOICE, email.captured.channel)
         assertNull(email.captured.pdfBytes)
+        // Billing sprint F8: the link to the Billing screen, on the front URL without a doubled slash.
+        assertEquals("https://app.example/fr/dashboard/association/billing", email.captured.invoicesPageUrl)
     }
 
     @Test

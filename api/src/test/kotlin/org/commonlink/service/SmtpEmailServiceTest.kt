@@ -281,6 +281,7 @@ class SmtpEmailServiceTest {
         creditorBic = if (settlement == BillingInvoiceSettlement.TRANSFER) "QNTOFRP1XXX" else null,
         pdfFileName = if (channel == BillingInvoiceSendChannel.EMAIL) "facture-F-2027-001.pdf" else null,
         pdfBytes = if (channel == BillingInvoiceSendChannel.EMAIL) byteArrayOf(1, 2, 3) else null,
+        invoicesPageUrl = "https://app.example/fr/dashboard/association/billing",
     )
 
     /** Sends [email] on a real [MimeMessage] and returns it, saved. */
@@ -324,15 +325,16 @@ class SmtpEmailServiceTest {
         )
         listOf(
             "<p>Bonjour,</p>",
-            "Votre facture CommonLink de décembre 2026 (n° F-2027-001) est jointe à cet e-mail.",
+            "Votre facture CommonLink de décembre 2026 (n° F-2027-001) est jointe à cet e-mail. Vous la retrouvez aussi " +
+                "dans votre espace, rubrique Facturation : <a href=\"https://app.example/fr/dashboard/association/billing\">" +
+                "https://app.example/fr/dashboard/association/billing</a></p>",
             "Montant : <strong>1\u00A0096,00\u00A0€ TTC</strong> (8 % HT des dons encaissés en décembre 2026, soit 11\u00A0416,67\u00A0€, plus la TVA).",
             "Prélèvement : <strong>le vendredi 15 janvier 2027</strong>, sur le compte $associationMaskedIban.",
             "Mandat de prélèvement : RUM 01M908RXWQY8Z6F7X5V9H5W0SC, créancier CommonLink, ICS FR77ZZZ8B4614.",
             "Vous n'avez rien à faire : le montant sera prélevé à cette date. Nous vous enverrons un rappel 5 jours avant.",
         ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
-        // No link to the association's space until the Billing screen is online (Julian's text of 10/12/2026).
-        assertFalse(html.contains("Votre espace"), html)
-        assertFalse(html.contains("dashboard"), html)
+        // One link, to the Billing screen (Julian's text of 10/12/2026, the screen being online since F8).
+        assertEquals(1, html.split("rubrique Facturation").size - 1, html)
         assertFalse(html.contains(ourIban), "our IBAN only in the transfer block")
         assertFalse(html.contains("virement"), html)
         val attachment = attachments(message).single()
@@ -350,7 +352,7 @@ class SmtpEmailServiceTest {
         assertTrue(
             html.contains(
                 "Votre facture CommonLink de décembre 2026 (n° F-2027-001) vous a été envoyée sur votre plateforme de " +
-                    "facturation électronique.",
+                    "facturation électronique. Vous la retrouvez aussi dans votre espace, rubrique Facturation : ",
             ),
             html,
         )
@@ -432,7 +434,7 @@ class SmtpEmailServiceTest {
                 "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("10.42"), BigDecimal("0.0800"), BigDecimal("1.00"),
                 LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15),
                 BillingInvoiceSendChannel.E_INVOICE, BillingInvoiceSettlement.DIRECT_DEBIT, "RUM", "FR76 •••• 4521",
-                "FR77ZZZ8B4614", ourIban, null, null, null,
+                "FR77ZZZ8B4614", ourIban, null, null, null, "https://app.example/fr/dashboard/association/billing",
             )
         }
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
@@ -440,7 +442,7 @@ class SmtpEmailServiceTest {
                 "c@asso.example", "F-1", YearMonth.of(2026, 12), BigDecimal("10.42"), BigDecimal("0.0800"), BigDecimal("1.00"),
                 LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15),
                 BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.TRANSFER, null, null,
-                "FR77ZZZ8B4614", ourIban, null, null, null,
+                "FR77ZZZ8B4614", ourIban, null, null, null, "https://app.example/fr/dashboard/association/billing",
             )
         }
     }
