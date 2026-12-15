@@ -785,7 +785,11 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Test
     fun `new mandate after a revocation - invoice due taken up, announced by e-mail with its date, then debited on the new mandate`() {
         val (invoice, mandate) = sentInvoice()
+        // Its debit was already scheduled on the old mandate: the revocation cancels it.
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoice, pass))
+        val old = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
         assertTrue(revocations().apply(end(mandate, DirectDebitMandateEndReason.CANCELED_OUTSIDE), pass))
+        assertEquals(BillingDebitStatus.CANCELED, debitRepository.findById(old.id).get().status)
         assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoiceRepository.findById(invoice.id).get().status)
         // Wednesday 20/01/2027: a new mandate signed at midnight UTC, this morning.
         clocks(parisMorning(LocalDate.of(2027, 1, 20)))
@@ -826,9 +830,16 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         // Its window opens: debited on the new mandate, although it was signed the day the e-mail left.
         clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
         assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
-        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last()
+        // Presentation 1 again, on another date: the canceled debit of the old mandate stays, no (invoice, date) clash.
+        val debits = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id)
+        assertEquals(listOf(old.id), debits.dropLast(1).map { it.id })
+        assertEquals(mandate.id, debits.first().mandateId)
+        assertEquals(BillingDebitStatus.CANCELED, debits.first().status)
+        val debit = debits.last()
         assertEquals(signed.id, debit.mandateId)
         assertEquals(date, debit.collectionDate)
+        assertEquals(BillingDebitStatus.SCHEDULED, debit.status)
+        assertEquals(1, invoiceRepository.findById(invoice.id).get().presentation.toInt())
     }
 
     @Test

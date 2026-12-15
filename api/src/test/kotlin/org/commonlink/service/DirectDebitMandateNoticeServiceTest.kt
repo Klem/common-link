@@ -365,6 +365,10 @@ class DirectDebitMandateNoticeServiceTest {
 
         assertEquals(1, service().sendDue(pass))
 
+        io.mockk.verifyOrder {
+            noticeRepository.findToSend(DirectDebitMandateNoticeKind.REVOKED, any())
+            noticeRepository.findToSend(DirectDebitMandateNoticeKind.SIGNED_WITH_DUE, any())
+        }
         verify { store.markSignedSent(signedOne.id, signed.id!!, any(), any(), now) }
     }
 }
