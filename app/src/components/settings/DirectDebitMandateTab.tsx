@@ -117,6 +117,11 @@ export function directDebitTabBadge(state: DirectDebitMandateStateDto | null): D
   return state ? TAB_BADGES[state.state] : null;
 }
 
+/** An amount including VAT as the tab shows it ("12,40 €" in French). */
+function formatAmount(amount: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(amount);
+}
+
 /** A `yyyy-MM-dd` date as the tab shows it ("04/12/2026" in French), or an em dash. */
 function formatDay(day: string | null, locale: string): string {
   if (!day) return '—';
@@ -131,6 +136,11 @@ function formatDay(day: string | null, locale: string): string {
  *
  * Deviations from the mockup, documented: the signature date only (Qonto returns midnight UTC), no "à confirmer en
  * sandbox" marks (the place is settled, V110), the creditor read from the API.
+ *
+ * Billing sprint F6 bis: the "Révoquer" button only when the API accepts the revocation (`revocable`: nothing due, no
+ * campaign published or paused), so its window no longer warns of a suspension or of invoices to pay; the message of
+ * Julian's text after a new signature when invoices due were announced on it (`dueOnSignature`). The "Pour arrêter"
+ * text and the closure message are not shown: the association cannot close a campaign on screen yet (Klem, 15/12).
  */
 export function DirectDebitMandateTab({
   state,
@@ -179,6 +189,8 @@ export function DirectDebitMandateTab({
     if (failure.code === DirectDebitMandateErrorCode.QONTO_UNAVAILABLE) return t('errors.qontoDown');
     if (failure.code === DirectDebitMandateErrorCode.QONTO_NOT_CONFIGURED) return t('errors.notAvailable');
     if (failure.code === DirectDebitMandateErrorCode.MANDATE_NOT_CANCELABLE) return t('errors.notCancelable');
+    if (failure.code === DirectDebitMandateErrorCode.REVOCATION_BLOCKED_BY_CAMPAIGN) return t('errors.blockedByCampaign');
+    if (failure.code === DirectDebitMandateErrorCode.REVOCATION_BLOCKED_BY_INVOICE) return t('errors.blockedByInvoice');
     if (failure.code !== null && STATE_CHANGED_CODES.has(failure.code)) return t('errors.stateChanged');
     if (failure.status === 409 && failure.code === null) return t('errors.bankFirst');
     return t('errors.generic');
@@ -394,8 +406,20 @@ export function DirectDebitMandateTab({
     <button type="button" className="btn btn-secondary btn-sm" onClick={onDownloadPdf}>📥 {t('pdf')}</button>
   );
 
+  // Julian's text after a new signature, once the e-mail announcing the invoices due on it has left.
+  const dueOnSignature = state.dueOnSignature && (
+    <div className="alert alert-success" role="status">
+      <span className="alert-icon" aria-hidden="true">✓</span>
+      <div>{t('signedDue', {
+        amount: formatAmount(state.dueOnSignature.totalAmount, locale),
+        date: formatDay(state.dueOnSignature.collectionDate, locale),
+      })}</div>
+    </div>
+  );
+
   const activeView = (
     <>
+      {dueOnSignature}
       <div className="acc-card ok">
         <div className="acc-card-head"><div>
           <div className="acc-card-title">✓ {t('active.title')}</div>
@@ -420,13 +444,15 @@ export function DirectDebitMandateTab({
         {!state.replacementInProgress && (
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => openForm()}>{t('change')}</button>
         )}
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm btn-danger-ghost push"
-          onClick={() => { setRevokeError(null); setRevokeOpen(true); }}
-        >
-          {t('revoke')}
-        </button>
+        {state.revocable && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm btn-danger-ghost push"
+            onClick={() => { setRevokeError(null); setRevokeOpen(true); }}
+          >
+            {t('revoke')}
+          </button>
+        )}
       </div>
     </>
   );
@@ -526,8 +552,6 @@ export function DirectDebitMandateTab({
               <button type="button" className="mod-x" aria-label={t('revokeModal.close')} onClick={() => setRevokeOpen(false)}>✕</button>
             </div>
             <div className="mod-b">
-              <p className="sdd-mod-p">{t('revokeModal.suspend')}</p>
-              <p className="sdd-mod-p last">{t('revoked.invoices')}</p>
               {revokeError && (
                 <div className="alert alert-warning" role="alert"><span className="alert-icon" aria-hidden="true">⚠️</span><div>{revokeError}</div></div>
               )}

@@ -344,13 +344,14 @@ describe('DirectDebitMandateTab — revoked', () => {
 });
 
 describe('DirectDebitMandateTab — revocation window', () => {
-  it('warns that collection is suspended and invoices are paid by transfer, then revokes on confirmation', async () => {
+  it('asks for a plain confirmation (nothing is due when revocable), then revokes', async () => {
     renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
 
     fireEvent.click(screen.getByText('revoke'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('revokeModal.suspend')).toBeInTheDocument();
-    expect(screen.getByText('revoked.invoices')).toBeInTheDocument();
+    expect(screen.getByText('revokeModal.title')).toBeInTheDocument();
+    expect(screen.queryByText('revokeModal.suspend')).not.toBeInTheDocument();
+    expect(screen.queryByText('revoked.invoices')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('revokeModal.confirm'));
 
     await waitFor(() => expect(onRevoke).toHaveBeenCalledTimes(1));
@@ -368,6 +369,28 @@ describe('DirectDebitMandateTab — revocation window', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it.each([
+    ['CAMPAIGN', 'REVOCATION_BLOCKED_BY_CAMPAIGN', 'errors.blockedByCampaign'],
+    ['INVOICE', 'REVOCATION_BLOCKED_BY_INVOICE', 'errors.blockedByInvoice'],
+  ])('says why when the API keeps the mandate in force (%s, a stale tab)', async (_blocker, code, message) => {
+    onRevoke.mockResolvedValue(refused(409, code));
+    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
+
+    fireEvent.click(screen.getByText('revoke'));
+    fireEvent.click(screen.getByText('revokeModal.confirm'));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('hides the button, with no text in its place, when the API would refuse the revocation', () => {
+    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed, revocable: false, revocationBlockedBy: 'CAMPAIGN' });
+
+    expect(screen.queryByText('revoke')).not.toBeInTheDocument();
+    expect(screen.queryByText(/stop/i)).not.toBeInTheDocument();
+    expect(screen.getByText('change')).toBeInTheDocument();
+  });
+
   it('closes on "Annuler" without revoking', () => {
     renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
 
@@ -376,5 +399,26 @@ describe('DirectDebitMandateTab — revocation window', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onRevoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('DirectDebitMandateTab — new signature with invoices due', () => {
+  it('announces the invoices due, their total and their debit date', () => {
+    renderTab({
+      state: DirectDebitMandateTabState.ACTIVE, ...signed,
+      dueOnSignature: { totalAmount: 48.6, collectionDate: '2027-03-15' },
+    });
+
+    const message = screen.getByRole('status');
+    expect(message.textContent).toContain('signedDue');
+    expect(message.textContent).toContain('"date":"15/03/2027"');
+    expect(message.textContent).toMatch(/"amount":"48,60\s€"/);
+  });
+
+  it('shows nothing when no invoice due was announced on the signed mandate', () => {
+    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText(/signedDue/)).not.toBeInTheDocument();
   });
 });

@@ -1494,7 +1494,6 @@
           },
           "revokeModal": {
             "title": "Revoke the direct debit mandate?",
-            "suspend": "Collection for your campaigns will be suspended until a new direct debit mandate is signed.",
             "cancel": "Cancel",
             "confirm": "Confirm the revocation",
             "close": "Close"
@@ -1505,8 +1504,11 @@
             "bankFirst": "First complete the \"Donation collection\" step.",
             "stateChanged": "Your direct debit mandate changed in the meantime: the tab is up to date.",
             "notCancelable": "This direct debit mandate cannot be canceled because a direct debit is being processed. Please try again later.",
-            "generic": "Something went wrong. Please try again in a moment."
-          }
+            "generic": "Something went wrong. Please try again in a moment.",
+            "blockedByCampaign": "The direct debit mandate cannot be revoked while a campaign is published or paused.",
+            "blockedByInvoice": "The direct debit mandate cannot be revoked while an invoice remains to be paid."
+          },
+          "signedDue": "Direct debit mandate signed. Collection for your campaigns resumes. Your outstanding invoices ({amount}) will be debited on {date}."
         },
         "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },

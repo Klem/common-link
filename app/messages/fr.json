@@ -1494,7 +1494,6 @@
           },
           "revokeModal": {
             "title": "Révoquer le mandat de prélèvement ?",
-            "suspend": "La collecte de vos campagnes sera suspendue jusqu'à la signature d'un nouveau mandat de prélèvement.",
             "cancel": "Annuler",
             "confirm": "Confirmer la révocation",
             "close": "Fermer"
@@ -1505,8 +1504,11 @@
             "bankFirst": "Terminez d'abord l'étape « Encaissement des dons ».",
             "stateChanged": "Votre mandat de prélèvement a changé entre-temps : l'onglet est à jour.",
             "notCancelable": "Ce mandat de prélèvement ne peut pas être annulé en raison d'un prélèvement en cours de traitement. Veuillez réessayer plus tard.",
-            "generic": "Une erreur est survenue. Réessayez dans quelques instants."
-          }
+            "generic": "Une erreur est survenue. Réessayez dans quelques instants.",
+            "blockedByCampaign": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une campagne est publiée ou en pause.",
+            "blockedByInvoice": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une facture reste à régler."
+          },
+          "signedDue": "Mandat de prélèvement signé. La collecte de vos campagnes reprend. Vos factures dues ({amount}) seront prélevées le {date}."
         },
         "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },
