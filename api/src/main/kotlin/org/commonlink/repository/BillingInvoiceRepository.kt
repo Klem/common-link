@@ -49,6 +49,20 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
      */
     fun existsByAssociationIdAndStatusNot(associationId: UUID, status: BillingInvoiceStatus): Boolean
 
+    /**
+     * Ids of the invoices of [associationId] in one of [statuses] and not contested, in no particular order: ids only, so
+     * that the caller locks each row and reads it fresh ([findForUpdate]). Served by
+     * `uq_billing_invoices_association_period` (leading column). Revocation of a mandate, F6 bis.
+     */
+    @Query("""
+        SELECT i.id FROM BillingInvoice i
+        WHERE i.associationId = :associationId AND i.status IN :statuses AND i.contestedAt IS NULL
+    """)
+    fun findUncontestedIds(
+        @Param("associationId") associationId: UUID,
+        @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
+    ): List<UUID>
+
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
 

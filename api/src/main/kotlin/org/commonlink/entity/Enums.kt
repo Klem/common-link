@@ -811,6 +811,11 @@ enum class DirectDebitMandateEndReason {
     /** Whether this end is a revocation (suspends the collection, triggers the billing effects). */
     val isRevocation: Boolean
         get() = this == REVOKED_BY_ASSOCIATION || this == CANCELED_OUTSIDE || this == REVOKED_BY_BANK
+
+    companion object {
+        /** Every end reason that is a revocation ([isRevocation]). */
+        val REVOCATIONS: Set<DirectDebitMandateEndReason> = entries.filter { it.isRevocation }.toSet()
+    }
 }
 
 /**

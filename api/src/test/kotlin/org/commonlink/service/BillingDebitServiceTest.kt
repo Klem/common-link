@@ -12,6 +12,7 @@ import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
@@ -51,6 +52,7 @@ class BillingDebitServiceTest {
     private val notices = mockk<BillingNoticeService>(relaxed = true)
     private val transfers = mockk<BillingTransferWatcher>(relaxed = true)
     private val contests = mockk<BillingContestService>(relaxed = true)
+    private val revocations = mockk<BillingRevocationService>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
@@ -65,7 +67,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, transfers, contests, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, contests, revocations, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */
@@ -121,12 +123,15 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `pass order (F6) - reversed invoices marked unpaid, transfers looked for, contested debits canceled, then reminders and notices`() {
+    fun `pass order (F6, F6 bis) - reversed invoices marked unpaid, revocations applied, transfers looked for, contested debits canceled, then reminders and notices`() {
         val reversed = invoice().also { it.status = BillingInvoiceStatus.NOTICE_DUE; it.qontoMarkedPaidAt = now }
         val due = invoice()
+        val revoked = mandate(status = DirectDebitMandateStatus.CANCELED)
         every { qontoContext.open() } returns pass
         every { invoiceRepository.findToUnmarkPaid() } returns listOf(reversed)
         every { follower.unmarkPaid(reversed, "token") } returns true
+        every { mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS) } returns listOf(revoked)
+        every { revocations.apply(revoked, pass) } returns true
         every { invoiceRepository.findToCheckAtQonto(now.minus(BillingTransferWatcher.CHECK_INTERVAL)) } returns listOf(due)
         every { transfers.check(due, pass) } returns BillingTransferOutcome.SETTLED
         val contested = invoice().also { it.status = BillingInvoiceStatus.DEBITING; it.contestedAt = now }
@@ -141,11 +146,13 @@ class BillingDebitServiceTest {
         val report = service().runPending()!!
 
         assertEquals(1, report.markedUnpaid)
+        assertEquals(1, report.revocations)
         assertEquals(1, report.transfers)
         assertEquals(1, report.contestCancels)
         assertEquals(0, report.failed)
         verify(ordering = io.mockk.Ordering.ORDERED) {
             follower.unmarkPaid(reversed, "token")
+            revocations.apply(revoked, pass)
             transfers.check(due, pass)
             contests.cancelContested(contested, pass)
             reminders.sendDue()

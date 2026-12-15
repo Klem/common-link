@@ -5,6 +5,7 @@ import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoException
@@ -48,6 +49,7 @@ enum class BillingDebitOutcome {
 /** Summary of one debit pass. */
 data class BillingDebitPassReport(
     val markedUnpaid: Int,
+    val revocations: Int,
     val transfers: Int,
     val contestCancels: Int,
     val reminders: Int,
@@ -64,7 +66,9 @@ data class BillingDebitPassReport(
  * 1. `app.billing.debit.enabled` false → nothing (C90);
  * 2. one token and settlement account per pass ([BillingQontoContext.open]);
  * 3. the invoices whose debit was reversed marked unpaid again at Qonto ([BillingDebitFollower.unmarkPaid], F6: our
- *    own « paid » must not be read as a transfer), then the invoices still due re-read at Qonto, at most once an hour,
+ *    own « paid » must not be read as a transfer), then the revoked mandates' effects applied
+ *    ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7 queued),
+ *    then the invoices still due re-read at Qonto, at most once an hour,
  *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
  *    debited for them; then the scheduled debits of the contested invoices canceled
  *    ([BillingContestService.cancelContested], F6);
@@ -115,6 +119,7 @@ class BillingDebitService(
     private val noticeService: BillingNoticeService,
     private val transferWatcher: BillingTransferWatcher,
     private val contestService: BillingContestService,
+    private val revocationService: BillingRevocationService,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val alerts: TechnicalAlertService,
@@ -196,6 +201,7 @@ class BillingDebitService(
         val creations = mutableMapOf<BillingDebitOutcome, Int>()
         val changes = mutableMapOf<BillingDebitChange, Int>()
         var markedUnpaid = 0
+        var revocations = 0
         var transfers = 0
         var contestCancels = 0
         var reminders = 0
@@ -205,6 +211,9 @@ class BillingDebitService(
         try {
             invoiceRepository.findToUnmarkPaid().forEach { invoice ->
                 if (!runOne(invoice.id) { if (follower.unmarkPaid(invoice, pass.accessToken)) markedUnpaid++ }) failed++
+            }
+            mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).forEach { mandate ->
+                if (!runOne(mandate.id!!) { if (revocationService.apply(mandate, pass)) revocations++ }) failed++
             }
             invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->
                 if (!runOne(invoice.id) { if (transferWatcher.check(invoice, pass) == BillingTransferOutcome.SETTLED) transfers++ }) failed++
@@ -232,11 +241,13 @@ class BillingDebitService(
         } catch (ex: QontoUnauthorizedException) {
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
-        val report = BillingDebitPassReport(markedUnpaid, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed)
+        val report = BillingDebitPassReport(
+            markedUnpaid, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
+        )
         log.info(
-            "Debit pass: {} marked unpaid, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
+            "Debit pass: {} marked unpaid, {} revocations applied, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
                 "{} marked paid, {} failed",
-            markedUnpaid, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
+            markedUnpaid, revocations, transfers, contestCancels, reminders, notices, creations, changes, markedPaid, failed,
         )
         return report
     }

@@ -1,6 +1,7 @@
 package org.commonlink.repository
 
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -73,6 +74,19 @@ interface DirectDebitMandateRepository : Repository<DirectDebitMandate, UUID> {
             "org.commonlink.entity.DirectDebitMandateStatus.APPROVED",
     )
     fun findApproved(): List<DirectDebitMandate>
+
+    /**
+     * Every `CANCELED` mandate ended for one of [reasons] (the revocations, F6 bis) whose revocation the billing pass has
+     * not applied yet ([org.commonlink.service.BillingRevocationService.apply]), oldest first. A mandate ended before
+     * F6 bis (`end_reason` null) is never returned. No index, deliberately (exception to the backing-index rule, as
+     * [findInFlight]): one row per signature request, a handful per association, read by the billing pass.
+     */
+    @Query(
+        "SELECT m FROM DirectDebitMandate m WHERE m.status = " +
+            "org.commonlink.entity.DirectDebitMandateStatus.CANCELED " +
+            "AND m.endReason IN :reasons AND m.revocationAppliedAt IS NULL ORDER BY m.updatedAt ASC",
+    )
+    fun findRevokedToApply(@Param("reasons") reasons: Collection<DirectDebitMandateEndReason>): List<DirectDebitMandate>
 
     /**
      * The association's mandate in one of [statuses], if any. Used with the in-flight statuses (`REQUESTED`,

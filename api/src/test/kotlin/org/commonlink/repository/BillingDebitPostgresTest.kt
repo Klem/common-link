@@ -15,7 +15,12 @@ import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
+import org.commonlink.entity.DirectDebitMandateNoticeKind
 import org.commonlink.entity.DirectDebitMandateStatus
+import org.commonlink.repository.DirectDebitMandateNoticeRepository
+import org.commonlink.service.BillingRevocationService
+import org.commonlink.service.BillingRevocationStore
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.service.BillingContestService
 import org.commonlink.service.BillingContestStore
@@ -96,6 +101,8 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var store: BillingDebitStore
     @Autowired private lateinit var noticeStore: BillingNoticeStore
     @Autowired private lateinit var contestStore: BillingContestStore
+    @Autowired private lateinit var revocationStore: BillingRevocationStore
+    @Autowired private lateinit var mandateNoticeRepository: DirectDebitMandateNoticeRepository
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -149,12 +156,14 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun service() = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, associationProfileRepository, mandateService, store, follower(),
-        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), gateway, alerts,
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+        mockk(relaxed = true), gateway, alerts,
         BillingProperties(debit = BillingProperties.Debit(enabled = true)),
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     @AfterEach
     fun cleanUp() {
+        jdbc.update("DELETE FROM direct_debit_mandate_notices")
         jdbc.update("DELETE FROM billing_debit_reminders")
         jdbc.update("DELETE FROM billing_invoice_notices")
         jdbc.update("DELETE FROM billing_debits")
@@ -492,6 +501,123 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE, failed.settlementProblem)
         assertNull(failed.transferReason)
         assertNotNull(noticeRepository.findById(notice.id).get().canceledAt)
+    }
+
+    private fun revocations() = BillingRevocationService(debitRepository, revocationStore, store, gateway)
+        .also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    /** Another invoice of [associationId] for [month], `SENT` as a direct debit on [collectionDate]; contested by [contestedBy]. */
+    private fun anotherInvoice(associationId: UUID, month: YearMonth, contestedBy: UUID? = null): BillingInvoice {
+        val sentAt = Instant.parse("2027-01-01T01:00:00Z")
+        return invoiceRepository.save(
+            BillingInvoice(
+                id = UUID.randomUUID(), associationId = associationId, periodMonth = month,
+                baseAmount = BigDecimal("1000.00"), feeRate = BigDecimal("0.0800"), netAmount = BigDecimal("80.00"),
+                vatRate = BigDecimal("0.2000"), vatAmount = BigDecimal("16.00"), totalAmount = ttc,
+                status = BillingInvoiceStatus.SENT, qontoInvoiceId = "qi-${UUID.randomUUID()}", qontoInvoiceNumber = "F-$month",
+                issueDate = LocalDate.of(2027, 1, 1), dueDate = collectionDate, sentAt = sentAt,
+                sentChannel = BillingInvoiceSendChannel.EMAIL, announcedSettlement = BillingInvoiceSettlement.DIRECT_DEBIT,
+                announcedSettlementDate = collectionDate, issuedAt = sentAt, createdAt = sentAt, updatedAt = sentAt,
+                contestedAt = contestedBy?.let { sentAt }, contestedBy = contestedBy,
+            ),
+        )
+    }
+
+    /** [mandate] ended at Qonto for [reason] (null: ended before F6 bis), as the mandate re-read records it. */
+    private fun end(mandate: DirectDebitMandate, reason: DirectDebitMandateEndReason?): DirectDebitMandate {
+        val row = mandateRepository.findById(mandate.id!!).get()
+        row.status = DirectDebitMandateStatus.CANCELED
+        row.endReason = reason
+        row.revokedAt = now
+        row.updatedAt = now
+        return mandateRepository.save(row)
+    }
+
+    @Test
+    fun `revocation - SENT and NOTICE_DUE to transfer, scheduled debit canceled at Qonto, contested left, e-mail 7 queued, applied once`() {
+        val (invoice, mandate) = sentInvoice()
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        val sent = anotherInvoice(invoice.associationId, YearMonth.of(2026, 11))
+        val noticeDue = anotherInvoice(invoice.associationId, YearMonth.of(2026, 10)).also {
+            it.status = BillingInvoiceStatus.NOTICE_DUE
+            invoiceRepository.save(it)
+        }
+        noticeRepository.save(
+            BillingInvoiceNotice(
+                id = UUID.randomUUID(), invoiceId = noticeDue.id, debitId = debit.id, kind = BillingInvoiceNoticeKind.REFUSED,
+                presentation = 2, createdAt = now, updatedAt = now,
+            ),
+        )
+        val contested = anotherInvoice(invoice.associationId, YearMonth.of(2026, 9), contestedBy = mandate.requestedBy)
+        val revoked = end(mandate, DirectDebitMandateEndReason.CANCELED_OUTSIDE)
+        assertEquals(listOf(mandate.id), mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).map { it.id })
+
+        assertTrue(revocations().apply(revoked, pass))
+
+        listOf(invoice.id, sent.id, noticeDue.id).forEach { id ->
+            val row = invoiceRepository.findById(id).get()
+            assertEquals(BillingInvoiceStatus.TRANSFER_DUE, row.status, "invoice $id")
+            assertEquals(BillingInvoiceTransferReason.MANDATE_REVOKED, row.transferReason)
+        }
+        assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(contested.id).get().status)
+        assertEquals(BillingDebitStatus.CANCELED, debitRepository.findById(debit.id).get().status)
+        assertEquals("canceled", fake.getDirectDebitSubscription("at", debit.qontoSubscriptionId!!).status)
+        assertNotNull(noticeRepository.findAll().single { it.invoiceId == noticeDue.id }.canceledAt)
+        val email7 = mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED)!!
+        assertNull(email7.invoiceId)
+        assertNull(email7.sentAt)
+        assertEquals(now, mandateRepository.findById(mandate.id!!).get().revocationAppliedAt)
+        assertEquals(emptyList<UUID>(), mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).map { it.id })
+        assertFalse(revocations().apply(revoked, pass))
+    }
+
+    @Test
+    fun `revocation - a debit already sent to the bank is left to its outcome, the revocation is applied`() {
+        val (invoice, mandate) = sentInvoice()
+        service().create(invoice, pass)
+        val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        fake.settleCollection(fake.listDirectDebitCollections("at", debit.qontoSubscriptionId!!, 1).collections.single().id, "on_hold")
+
+        assertTrue(revocations().apply(end(mandate, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION), pass))
+
+        assertEquals(BillingInvoiceStatus.DEBITING, invoiceRepository.findById(invoice.id).get().status)
+        assertEquals(BillingDebitStatus.SCHEDULED, debitRepository.findById(debit.id).get().status)
+        assertNotNull(mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED))
+    }
+
+    @Test
+    fun `revocation - not applied to a mandate ended before F6 bis, by automatic end or replaced`() {
+        val ended = listOf(null, DirectDebitMandateEndReason.AUTOMATIC_END, DirectDebitMandateEndReason.REPLACED).map { reason ->
+            end(sentInvoice().second, reason).id
+        }
+
+        val toApply = mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).map { it.id }
+
+        ended.forEach { assertFalse(it in toApply) }
+        assertEquals(emptyList<UUID>(), toApply)
+    }
+
+    @Test
+    fun `revocation - a newer mandate already signed - nothing moves, no e-mail 7, applied`() {
+        val (invoice, mandate) = sentInvoice()
+        val revoked = end(mandate, DirectDebitMandateEndReason.CANCELED_OUTSIDE)
+        val signedAt = Instant.parse("2027-01-10T00:00:00Z")
+        mandateRepository.save(
+            DirectDebitMandate(
+                associationId = invoice.associationId, status = DirectDebitMandateStatus.APPROVED, qontoMandateId = "qm-new-${UUID.randomUUID()}",
+                qontoClientId = mandate.qontoClientId, uniqueMandateReference = "RUM-NEW", signedAt = signedAt,
+                requestedBy = mandate.requestedBy, requestedByEmail = mandate.requestedByEmail, signerName = "A B",
+                signerRole = "Président", authorised = true, requestedAt = signedAt, requestedIp = "127.0.0.1",
+                createdAt = signedAt, updatedAt = signedAt,
+            ),
+        )
+
+        assertTrue(revocations().apply(revoked, pass))
+
+        assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(invoice.id).get().status)
+        assertNull(mandateNoticeRepository.findByMandateIdAndKind(mandate.id!!, DirectDebitMandateNoticeKind.REVOKED))
+        assertNotNull(mandateRepository.findById(mandate.id!!).get().revocationAppliedAt)
     }
 
     private fun watcher() = BillingTransferWatcher(debitRepository, associationProfileRepository, store, gateway, alerts)

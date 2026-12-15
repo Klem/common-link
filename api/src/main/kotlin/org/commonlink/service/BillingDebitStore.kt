@@ -257,6 +257,23 @@ class BillingDebitStore(
     }
 
     /**
+     * `SCHEDULED` debit [debitId], just canceled at Qonto because its mandate was revoked (F6 bis, plan D): the debit →
+     * `CANCELED` (never followed again), its invoice `DEBITING` → `TRANSFER_DUE` (`MANDATE_REVOKED`, no notice: e-mail 7
+     * lists it).
+     *
+     * @return false when the debit is no longer `SCHEDULED` or its invoice no longer `DEBITING`.
+     */
+    @Transactional
+    fun cancelForRevocation(debitId: UUID, now: Instant): Boolean {
+        val debit = debitRepository.findForUpdate(debitId)?.takeIf { it.status == BillingDebitStatus.SCHEDULED } ?: return false
+        val invoice = invoiceRepository.findForUpdate(debit.invoiceId)?.takeIf { it.status == BillingInvoiceStatus.DEBITING } ?: return false
+        cancelled(debit, now)
+        toTransfer(invoice, debit, BillingInvoiceTransferReason.MANDATE_REVOKED, notice = false, now)
+        invoice.updatedAt = now
+        return true
+    }
+
+    /**
      * `SCHEDULED` debit [debitId], just canceled at Qonto because a curator contests its invoice (F6 plan F): the debit →
      * `CANCELED`, its invoice `DEBITING` → `SENT` (same presentation and date; nothing more until the contestation is
      * lifted, [BillingContestService.lift]).
@@ -284,7 +301,8 @@ class BillingDebitStore(
      * - refused by the bank, or refunded while a mandate is in force: next presentation (`NOTICE_DUE`, notice `REFUSED`,
      *   `REFUNDED` or `POSTPONED`); after the 3rd, `TRANSFER_DUE` (`POSTPONEMENT_FAILED`) with a `TRANSFER` notice;
      * - refunded without a mandate in force: `TRANSFER_DUE` (`REFUND_WITHOUT_MANDATE`) with a `TRANSFER` notice;
-     * - mandate revoked or blocked: `TRANSFER_DUE` (`MANDATE_REVOKED`), no notice (e-mail 7 comes with F6 bis);
+     * - mandate revoked or blocked: `TRANSFER_DUE` (`MANDATE_REVOKED`), no invoice notice (the mandate, canceled at
+     *   Qonto by the next pass, sends e-mail 7: [BillingRevocationService], F6 bis);
      * - on CommonLink's side, declined by Qonto: `SETTLEMENT_FAILED` (`DEBIT_FAILED`); refunded as unauthorized:
      *   `SETTLEMENT_FAILED` (`DEBIT_REVERSED`). Handled by hand, the presentation is not counted.
      * The invoice's payment date is cleared; [BillingInvoice.qontoMarkedPaidAt] stays until the invoice is marked unpaid
