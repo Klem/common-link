@@ -185,7 +185,7 @@ class BillingNoticeServiceTest {
     )
 
     @Test
-    fun `retry on presentation 3 without a debit - dated as a new presentation, not the next 15th, no transfer, invoice SENT`() {
+    fun `retry on presentation 3 without a debit - the first 15th at least 10 days ahead, no transfer, invoice SENT`() {
         val invoice = invoice(presentation = 3)
         val notice = retry(invoice)
         ready(invoice, debit(invoice))
@@ -194,8 +194,8 @@ class BillingNoticeServiceTest {
 
         assertEquals(BillingNoticeOutcome.SENT, service().send(notice, pass))
 
-        val date = BillingPeriod.representationDateOf(today)
-        assertEquals(LocalDate.of(2027, 1, 21), date)
+        val date = BillingPeriod.postponementDateOf(today)
+        assertEquals(LocalDate.of(2027, 2, 15), date)
         assertEquals(BillingInvoiceNoticeKind.RETRY, email.captured.kind)
         assertEquals(date, email.captured.collectionDate)
         assertEquals("RUM-1", email.captured.uniqueMandateReference)
@@ -203,7 +203,7 @@ class BillingNoticeServiceTest {
         assertNull(email.captured.alongsideMonth)
         assertNull(email.captured.transferDeadline)
         assertNull(email.captured.invoicesPageUrl)
-        assertEquals("Facture n° F-2027-001 : prélèvement reporté au jeudi 21 janvier 2027", email.captured.subject())
+        assertEquals("Facture n° F-2027-001 : prélèvement reporté au lundi 15 février 2027", email.captured.subject())
         verify(ordering = io.mockk.Ordering.ORDERED) {
             store.fixDate(notice.id, date, any())
             emailService.sendDebitNotice(any())

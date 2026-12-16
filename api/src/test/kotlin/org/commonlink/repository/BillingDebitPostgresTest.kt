@@ -375,7 +375,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `declined by Qonto on the postponed presentation - RETRY for presentation 3, dated as a new presentation, never a transfer`() {
+    fun `declined by Qonto on the postponed presentation - RETRY for presentation 3, on the next 15th, never a transfer`() {
         val (invoice, _) = sentInvoice()
         jdbc.update("UPDATE billing_invoices SET presentation = 3, notice_sent_at = sent_at WHERE id = ?", invoice.id)
 
@@ -393,18 +393,18 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
         assertFalse(detail.captured.contains("report au prélèvement du 15"))
 
-        // Monday 18/01: the RETRY e-mail announces Thursday 28/01 (as a REFUSED), not the next 15th (15/02).
+        // Monday 18/01: the RETRY e-mail announces the first 15th at least 10 days later, Monday 15/02 (Klem, 16/12/2026).
         val emails = mockk<EmailService>(relaxed = true)
         val sent = mutableListOf<DebitNoticeEmail>()
         every { emails.sendDebitNotice(capture(sent)) } returns Unit
         clocks(parisMorning(LocalDate.of(2027, 1, 18)))
         assertEquals(1, noticeService(emails).sendDue(pass))
         assertEquals(BillingInvoiceNoticeKind.RETRY, sent.single().kind)
-        assertEquals(LocalDate.of(2027, 1, 28), sent.single().collectionDate)
+        assertEquals(LocalDate.of(2027, 2, 15), sent.single().collectionDate)
         assertNull(sent.single().transferDeadline)
         invoiceRepository.findById(invoice.id).get().let {
             assertEquals(BillingInvoiceStatus.SENT, it.status)
-            assertEquals(LocalDate.of(2027, 1, 28), it.announcedSettlementDate)
+            assertEquals(LocalDate.of(2027, 2, 15), it.announcedSettlementDate)
             assertEquals(3.toShort(), it.presentation)
         }
     }
@@ -435,10 +435,11 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(1, notices(invoice).size)
         io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
 
-        // Thursday 14/01: the RETRY e-mail, new presentation on the first business day 10 days later.
+        // Thursday 14/01: the RETRY e-mail, new presentation on the first 15th at least 10 days later (15/02).
         clocks(parisMorning(LocalDate.of(2027, 1, 14)))
         assertEquals(1, noticeService(emails).sendDue(pass))
-        val date = BillingPeriod.representationDateOf(LocalDate.of(2027, 1, 14))
+        val date = BillingPeriod.postponementDateOf(LocalDate.of(2027, 1, 14))
+        assertEquals(LocalDate.of(2027, 2, 15), date)
         assertEquals(BillingInvoiceNoticeKind.RETRY, sent.single().kind)
         assertEquals(date, sent.single().collectionDate)
         invoiceRepository.findById(invoice.id).get().let {

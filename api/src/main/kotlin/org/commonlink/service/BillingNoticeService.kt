@@ -52,8 +52,8 @@ enum class BillingNoticeOutcome {
  * 2. the Qonto invoice is re-read: `paid` → the invoice is `PAID` (a transfer arrived), the notice canceled; neither
  *    `unpaid` nor `paid` → `SETTLEMENT_FAILED` (`QONTO_INVOICE_NOT_PAYABLE`), alerted;
  * 3. a presentation: its date is the one already fixed when still at least 10 days ahead, else
- *    [BillingPeriod.postponementDateOf] for a `POSTPONED` notice (presentation 3), [BillingPeriod.representationDateOf]
- *    for the others (`REFUSED`, `REFUNDED`, and `RETRY` whatever its presentation), written before the e-mail (C5); the mandate is re-read at Qonto and must be in force at that date
+ *    [BillingPeriod.postponementDateOf] for a `POSTPONED` notice (presentation 3) and a `RETRY` (the 15th, whatever its
+ *    presentation: Klem, 16/12/2026), [BillingPeriod.representationDateOf] for the others (`REFUSED`, `REFUNDED`), written before the e-mail (C5); the mandate is re-read at Qonto and must be in force at that date
  *    ([BillingDebitService.usable]) — otherwise `TRANSFER_DUE` (`NO_MANDATE_IN_FORCE`), alerted, no e-mail (e-mail 7 of
  *    F6 bis covers a revocation); a mandate signed today waits for tomorrow, so that the debit's own check
  *    ([BillingDebitService.announcedByEmail]) accepts it;
@@ -182,9 +182,10 @@ class BillingNoticeService(
     /** E-mail 3, 4 or 5, or the `RETRY` e-mail, of [invoice] to [recipient]: the notice of its next presentation. */
     private fun presentation(notice: BillingInvoiceNotice, invoice: BillingInvoice, recipient: String?): BillingNoticeOutcome {
         val today = today()
-        // By kind, not by presentation: a RETRY keeps the invoice's presentation (3 included) and is dated as a REFUSED.
+        // By kind, not by presentation: a RETRY keeps the invoice's presentation and goes to the 15th, like a postponement
+        // (Klem, 16/12/2026: a lasting error on our side presents the invoice again once a month, not every two weeks).
         val date = notice.collectionDate?.takeIf { !it.isBefore(today.plusDays(BillingPeriod.MIN_NOTICE_DAYS.toLong())) }
-            ?: if (notice.kind == BillingInvoiceNoticeKind.POSTPONED) {
+            ?: if (notice.kind == BillingInvoiceNoticeKind.POSTPONED || notice.kind == BillingInvoiceNoticeKind.RETRY) {
                 BillingPeriod.postponementDateOf(today)
             } else {
                 BillingPeriod.representationDateOf(today)
