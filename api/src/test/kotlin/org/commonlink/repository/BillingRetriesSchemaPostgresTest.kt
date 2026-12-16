@@ -5,6 +5,7 @@ import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceNotice
 import org.commonlink.entity.BillingInvoiceNoticeKind
 import org.commonlink.entity.BillingInvoiceSendChannel
+import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.BillingInvoiceTransferReason
@@ -26,8 +27,8 @@ import java.time.YearMonth
 import java.util.UUID
 
 /**
- * The schema of billing sprint F6 (V120) on a real PostgreSQL: the new invoice columns round-trip, the new CHECKs and
- * the notices' UNIQUE refuse what they must, and the F6 selection queries (transfer re-read, unmark, contested debits,
+ * The schema of billing sprint F6 (V120, and V123 for the `RETRY` notice) on a real PostgreSQL: the new invoice columns
+ * round-trip, the new CHECKs and the notices' UNIQUE refuse what they must, a `RETRY` without a debit round-trips, and the F6 selection queries (transfer re-read, unmark, contested debits,
  * invoices announced on a date, notices to send, contested invoices never debited nor reminded) take what they must.
  * Rows deleted after each test (container shared with the other [RealPostgresTest] classes).
  */
@@ -94,10 +95,10 @@ class BillingRetriesSchemaPostgresTest : RealPostgresTest() {
         ),
     )
 
-    private fun notice(invoice: BillingInvoice, debit: BillingDebit, kind: BillingInvoiceNoticeKind = BillingInvoiceNoticeKind.REFUSED, date: LocalDate? = null) =
+    private fun notice(invoice: BillingInvoice, debit: BillingDebit?, kind: BillingInvoiceNoticeKind = BillingInvoiceNoticeKind.REFUSED, date: LocalDate? = null) =
         noticeRepository.saveAndFlush(
             BillingInvoiceNotice(
-                id = UUID.randomUUID(), invoiceId = invoice.id, debitId = debit.id, kind = kind, presentation = 2,
+                id = UUID.randomUUID(), invoiceId = invoice.id, debitId = debit?.id, kind = kind, presentation = 2,
                 collectionDate = date, createdAt = sentAt, updatedAt = sentAt,
             ),
         )
@@ -155,8 +156,8 @@ class BillingRetriesSchemaPostgresTest : RealPostgresTest() {
         assertThrows<DataIntegrityViolationException> {
             jdbc.update("UPDATE billing_invoices SET status = 'SETTLEMENT_FAILED', settlement_problem = 'UNKNOWN' WHERE id = ?", id)
         }
-        // Accepted: the new values.
-        jdbc.update("UPDATE billing_invoices SET status = 'SETTLEMENT_FAILED', settlement_problem = 'CONTEST_LIFTED_TOO_LATE' WHERE id = ?", id)
+        // Accepted: the new values (CONTEST_LIFTED_TOO_LATE, added by V120, is withdrawn by V123: see below).
+        jdbc.update("UPDATE billing_invoices SET status = 'SETTLEMENT_FAILED', settlement_problem = 'DEBIT_REVERSED' WHERE id = ?", id)
         jdbc.update("UPDATE billing_invoices SET status = 'NOTICE_DUE', settlement_problem = NULL, presentation = 2 WHERE id = ?", id)
 
         val invoice = invoiceRepository.findById(id).get()
@@ -174,6 +175,50 @@ class BillingRetriesSchemaPostgresTest : RealPostgresTest() {
         assertThrows<DataIntegrityViolationException> {
             jdbc.update("UPDATE billing_invoice_notices SET collection_date = ?, sent_at = now(), canceled_at = now() WHERE id = ?", collectionDate, undated.id)
         }
+    }
+
+    @Test
+    fun `V123 - RETRY notices without a debit round-trip, debit UNIQUE kept, settlement problems reduced to the Kotlin enum`() {
+        association()
+        val invoice = invoice(YearMonth.of(2026, 12), BillingInvoiceStatus.NOTICE_DUE)
+
+        // Two RETRY notices without a debit on one invoice: both accepted (several NULLs pass the UNIQUE), read back null.
+        val first = notice(invoice, null, BillingInvoiceNoticeKind.RETRY)
+        val second = notice(invoice, null, BillingInvoiceNoticeKind.RETRY)
+        listOf(first, second).forEach {
+            val reloaded = noticeRepository.findById(it.id).get()
+            assertEquals(BillingInvoiceNoticeKind.RETRY, reloaded.kind)
+            assertNull(reloaded.debitId)
+        }
+        // A RETRY on a debit: still one notice per debit.
+        val debit = debit(invoice)
+        assertEquals(debit.id, noticeRepository.findById(notice(invoice, debit, BillingInvoiceNoticeKind.RETRY).id).get().debitId)
+        assertThrows<DataIntegrityViolationException> { notice(invoice, debit, BillingInvoiceNoticeKind.REFUSED) }
+        // A sent RETRY needs its date, like the other presentation notices.
+        assertThrows<DataIntegrityViolationException> {
+            jdbc.update("UPDATE billing_invoice_notices SET sent_at = now() WHERE id = ?", first.id)
+        }
+        assertThrows<DataIntegrityViolationException> {
+            jdbc.update("UPDATE billing_invoice_notices SET kind = 'OTHER' WHERE id = ?", first.id)
+        }
+
+        // The CHECK is exactly the Kotlin enum: every entry accepted, the withdrawn values refused.
+        val id = invoice(YearMonth.of(2026, 11)).id
+        BillingInvoiceSettlementProblem.entries.forEach {
+            jdbc.update("UPDATE billing_invoices SET status = 'SETTLEMENT_FAILED', settlement_problem = ? WHERE id = ?", it.name, id)
+        }
+        listOf("TOO_LATE_TO_PRESENT", "DEBIT_REFUSED_BY_QONTO", "AMOUNT_MISMATCH", "DEBIT_FAILED", "CONTEST_LIFTED_TOO_LATE").forEach { withdrawn ->
+            assertThrows<DataIntegrityViolationException> {
+                jdbc.update("UPDATE billing_invoices SET settlement_problem = ? WHERE id = ?", withdrawn, id)
+            }
+        }
+        assertEquals(
+            listOf("chk_billing_invoice_notices_kind"),
+            jdbc.queryForList(
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'billing_invoice_notices'::regclass AND conname LIKE '%kind%'",
+                String::class.java,
+            ),
+        )
     }
 
     @Test

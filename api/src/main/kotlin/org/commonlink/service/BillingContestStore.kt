@@ -3,12 +3,12 @@ package org.commonlink.service
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceSettlement
-import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.exception.BillingContestConflictException
 import org.commonlink.exception.BillingContestErrorCode
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.BillingDebitRepository
+import org.commonlink.repository.BillingInvoiceNoticeRepository
 import org.commonlink.repository.BillingInvoiceRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -19,7 +19,7 @@ import java.util.UUID
 /** A contestation recorded: the invoice, and whether its last debit already left for the bank. */
 class BillingContested(val invoice: BillingInvoice, val debitAlreadySent: Boolean)
 
-/** A contestation lifted: the invoice, and whether it was lifted too late for its debit (`CONTEST_LIFTED_TOO_LATE`). */
+/** A contestation lifted: the invoice, and whether it was lifted too late for its debit (presented again, notice `RETRY`). */
 class BillingContestLifted(val invoice: BillingInvoice, val tooLate: Boolean)
 
 /**
@@ -31,6 +31,7 @@ class BillingContestLifted(val invoice: BillingInvoice, val tooLate: Boolean)
 class BillingContestStore(
     private val invoiceRepository: BillingInvoiceRepository,
     private val debitRepository: BillingDebitRepository,
+    private val noticeRepository: BillingInvoiceNoticeRepository,
 ) {
 
     companion object {
@@ -72,7 +73,9 @@ class BillingContestStore(
     /**
      * Lifts the contestation of invoice [invoiceId] of association [associationId]. A `SENT` invoice announced as a debit
      * whose reminder day ([BillingPeriod.reminderDayOf]) is [today] or past (C8): its debit can no longer be announced
-     * in time → `SETTLEMENT_FAILED` (`CONTEST_LIFTED_TOO_LATE`), by hand. Otherwise the pass takes it back where it was.
+     * in time → presented again through no fault of the association ([BillingDebitStore.retry]: `NOTICE_DUE`, notice
+     * `RETRY` without a debit id, since the last debit may already carry a notice; presentation not counted; Julian,
+     * 15/12/2026). Otherwise the pass takes it back where it was.
      *
      * @throws NotFoundException when the invoice does not exist or belongs to another association.
      * @throws BillingContestConflictException `BILLING_INVOICE_NOT_CONTESTED`.
@@ -90,10 +93,7 @@ class BillingContestStore(
         val tooLate = invoice.status == BillingInvoiceStatus.SENT &&
             invoice.announcedSettlement == BillingInvoiceSettlement.DIRECT_DEBIT &&
             date != null && !today.isBefore(BillingPeriod.reminderDayOf(date))
-        if (tooLate) {
-            invoice.status = BillingInvoiceStatus.SETTLEMENT_FAILED
-            invoice.settlementProblem = BillingInvoiceSettlementProblem.CONTEST_LIFTED_TOO_LATE
-        }
+        if (tooLate) BillingDebitStore.retry(invoice, null, noticeRepository, now)
         return BillingContestLifted(invoice, tooLate)
     }
 

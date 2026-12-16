@@ -22,7 +22,11 @@ enum class BillingInvoiceDisplayStatus {
     /** « Remboursé par votre banque, nouvelle tentative le {date} »: the debit was refunded, presented again on that date. */
     REFUNDED_RETRY,
 
-    /** « Reporté au prélèvement du {date} »: the new presentation failed, postponed to that 15th. */
+    /**
+     * « Reporté au prélèvement du {date} »: the new presentation failed, postponed to that 15th; or a debit not presented
+     * through no fault of the association, presented again on that date. Without a date (« Reporté au prochain
+     * prélèvement »): the latter, before the e-mail announcing the new date left.
+     */
     POSTPONED,
 
     /** « Prélèvement envoyé le {date} »: the debit of that date left for the bank, its outcome is awaited. */

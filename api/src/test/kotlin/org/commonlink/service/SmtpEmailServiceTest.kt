@@ -633,6 +633,27 @@ class SmtpEmailServiceTest {
     }
 
     @Test
+    fun `retry through no fault of the association - text B1, new date in bold, nothing to do, never a transfer nor our IBAN`() {
+        val message = sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.RETRY)) }
+        val html = htmlOf(message)
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("Facture n° F-2027-001 : prélèvement reporté au mardi 26 janvier 2027", message.subject)
+        listOf(
+            "<p>Bonjour,</p>",
+            "<p>Le prélèvement de 96,00\u00A0€ pour la facture CommonLink n° F-2027-001 (décembre 2026) n'a pas pu être présenté, " +
+                "pour une raison qui ne dépend pas de vous.</p>",
+            "<p>Nous le présenterons <strong>le mardi 26 janvier 2027</strong>, pour le même montant, sur le compte " +
+                "$associationMaskedIban (mandat de prélèvement RUM 01M908RXWQY8Z6F7X5V9H5W0SC). Vous n'avez rien à faire.</p>",
+            contest,
+        ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
+        listOf(ourIban, "virement", "Votre banque", "href=\"https://app").forEach { assertFalse(html.contains(it), "unexpected: $it\n$html") }
+        assertEquals(1, html.split(SmtpEmailService.BILLING_SIGNATURE_HTML).size - 1)
+        assertVocabulary(message.subject, "retry subject")
+        assertVocabulary(html, "retry body")
+    }
+
+    @Test
     fun `transfer due after the postponement failed - Julian's e-mail 6 A word for word, our IBAN, reference in bold`() {
         val message = sentWith { it.sendTransferDue(transferDue(afterRefund = false)) }
         val html = htmlOf(message)

@@ -540,8 +540,10 @@ class SmtpEmailService(
      * texts of 10/12/2026 word for word, with [BILLING_SIGNATURE_HTML]: the amount, the invoice number and month, the new
      * date in bold, the masked account and the RUM. E-mail 3 adds the request for another account when the bank says the
      * account can no longer be debited; 3 and 4 end with the contestation sentence; 5 names the other invoice debited the
-     * same day when there is one, and the transfer deadline with the link to the Billing screen. Never our IBAN. Every
-     * value is HTML-escaped.
+     * same day when there is one, and the transfer deadline with the link to the Billing screen. The `RETRY` e-mail
+     * (Julian's rule of 15/12/2026, text B1 of the plan) says the debit could not be presented for a reason that does not
+     * depend on the association, gives the new date in bold, the same amount, account and RUM, « Vous n'avez rien à
+     * faire », then the contestation sentence; never a transfer. Never our IBAN. Every value is HTML-escaped.
      */
     override fun sendDebitNotice(email: DebitNoticeEmail) {
         val message = mailSender.createMimeMessage()
@@ -571,7 +573,13 @@ class SmtpEmailService(
                 "<p>Nous présenterons à nouveau le prélèvement <strong>le $date</strong>, $account $mandate.</p>",
                 contest,
             )
-            else -> {
+            BillingInvoiceNoticeKind.RETRY -> listOf(
+                "<p>Le prélèvement de $amount pour $invoice n'a pas pu être présenté, pour une raison qui ne dépend pas de vous.</p>",
+                "<p>Nous le présenterons <strong>le $date</strong>, pour le même montant, $account $mandate. Vous n'avez rien à faire.</p>",
+                contest,
+            )
+            BillingInvoiceNoticeKind.TRANSFER -> error("a transfer is asked by sendTransferDue")
+            BillingInvoiceNoticeKind.POSTPONED -> {
                 val alongside = email.alongsideMonth?.let { ", avec votre facture de ${MonthlyInvoiceTexts.month(it)}" } ?: ""
                 val url = escapeHtml(email.invoicesPageUrl!!)
                 listOf(

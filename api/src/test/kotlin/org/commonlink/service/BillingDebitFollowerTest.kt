@@ -168,10 +168,10 @@ class BillingDebitFollowerTest {
     }
 
     @Test
-    fun `rejected for a reason on our side - by hand, not counted as a refusal`() {
+    fun `rejected for a reason on our side - presented again, not counted as a refusal, no transfer asked`() {
         reread(
-            "rejected", failed(BillingDebitChange.FAILED, BillingDebitFailure.OUR_SIDE, BillingInvoiceStatus.SETTLEMENT_FAILED, 1),
-            invoice(BillingInvoiceStatus.SETTLEMENT_FAILED), group = "configuration_error",
+            "rejected", failed(BillingDebitChange.FAILED, BillingDebitFailure.OUR_SIDE, BillingInvoiceStatus.NOTICE_DUE, 1),
+            invoice(BillingInvoiceStatus.NOTICE_DUE), group = "configuration_error",
         )
         val detail = slot<String>()
 
@@ -179,6 +179,25 @@ class BillingDebitFollowerTest {
 
         verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), capture(detail)) }
         assertTrue(detail.captured.contains("ne compte pas comme un refus"))
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
+        assertFalse(detail.captured.contains("demander un virement"))
+    }
+
+    @Test
+    fun `declined by Qonto on the 3rd presentation - presented again, never the postponement to the 15th`() {
+        reread(
+            "declined", failed(BillingDebitChange.FAILED, BillingDebitFailure.QONTO_DECLINED, BillingInvoiceStatus.NOTICE_DUE, 3),
+            invoice(BillingInvoiceStatus.NOTICE_DUE),
+        )
+        val detail = slot<String>()
+
+        follower().follow(debit, "token")
+
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), capture(detail)) }
+        assertTrue(detail.captured.contains("refusé ou annulé par Qonto"))
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
+        assertFalse(detail.captured.contains("report au prélèvement du 15"))
+        assertFalse(detail.captured.contains("demander un virement"))
     }
 
     @Test

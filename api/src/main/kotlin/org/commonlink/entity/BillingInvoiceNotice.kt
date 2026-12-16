@@ -14,10 +14,12 @@ import java.util.UUID
 /**
  * One e-mail to an association after a failed debit of its monthly invoice (billing sprint F6, table
  * `billing_invoice_notices`, V120, C1): the notice of the next presentation (e-mails 3, 4, 5 of Julian's texts of
- * 10/12/2026) or the request of a transfer (e-mail 6). Inserted by [org.commonlink.service.BillingDebitStore] in the
- * same transaction as the invoice's transition (transactional outbox), one per failed debit (`UNIQUE (debit_id)`), then
- * sent by [org.commonlink.service.BillingNoticeService] under a lease ([claimedAt]). Never deleted: the history of the
- * prior notifications of each presentation.
+ * 10/12/2026, and since V123 the [BillingInvoiceNoticeKind.RETRY] of a debit not presented through no fault of the
+ * association) or the request of a transfer (e-mail 6). Inserted by [org.commonlink.service.BillingDebitStore] (or
+ * [org.commonlink.service.BillingContestStore] for a contestation lifted too late) in the same transaction as the
+ * invoice's transition (transactional outbox), at most one per failed debit (`UNIQUE (debit_id)`, [debitId] null for a
+ * retry without a debit of its own), then sent by [org.commonlink.service.BillingNoticeService] under a lease
+ * ([claimedAt]). Never deleted: the history of the prior notifications of each presentation.
  *
  * [collectionDate] is written before the e-mail leaves (C5), so that an e-mail sent again after an instance stopped
  * between the SMTP sending and [sentAt] announces the same date; null for a [BillingInvoiceNoticeKind.TRANSFER].
@@ -37,15 +39,22 @@ class BillingInvoiceNotice(
     @Column(name = "invoice_id", nullable = false, updatable = false)
     val invoiceId: UUID,
 
-    /** The failed debit this notice follows. */
-    @Column(name = "debit_id", nullable = false, updatable = false)
-    val debitId: UUID,
+    /**
+     * The failed debit this notice follows (`UNIQUE`: one notice per failed debit). Null only for a
+     * [BillingInvoiceNoticeKind.RETRY] with no debit row of its own: not created at Qonto in time (no row was written),
+     * or a contestation lifted too late (the last debit may already carry a notice). Nullable since V123.
+     */
+    @Column(name = "debit_id", updatable = false)
+    val debitId: UUID?,
 
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, updatable = false, length = 16)
     val kind: BillingInvoiceNoticeKind,
 
-    /** The invoice's presentation after the transition: the one announced (2 or 3), or the last one for a transfer. */
+    /**
+     * The invoice's presentation after the transition: the one announced (2 or 3), the last one for a transfer, or the
+     * unchanged current one (1 to 3) for a [BillingInvoiceNoticeKind.RETRY].
+     */
     @Column(name = "presentation", nullable = false, updatable = false)
     val presentation: Short,
 

@@ -21,7 +21,9 @@ import org.commonlink.repository.BillingDebitRepository
 import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
@@ -201,16 +203,28 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `after the last creation day - TOO_LATE_TO_PRESENT, alerted, Qonto never called`() {
+    fun `after the last creation day - presented again as a RETRY without a debit, alerted with a new presentation, Qonto never called`() {
         val invoice = invoice()
-        every { store.failBeforeDebit(invoice.id, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT, any()) } returns true
+        val late = Instant.parse("2027-01-13T09:00:00Z")
+        every { store.retryBeforeDebit(invoice.id, late) } returns true
         every { profileRepository.findById(associationId) } returns Optional.empty()
 
         // Wednesday 13/01: the last creation day was Tuesday 12/01.
-        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service(at = Instant.parse("2027-01-13T09:00:00Z")).create(invoice, pass))
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service(at = late).create(invoice, pass))
 
-        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
+        val subject = slot<String>()
+        val detail = slot<String>()
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, capture(subject), capture(detail)) }
+        assertTrue(subject.captured.contains("15/01/2027"))
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
+        assertFalse(detail.captured.contains("demander un virement"))
+        verify(exactly = 0) { store.failBeforeDebit(any(), any(), any()) }
         verify(exactly = 0) { gateway.createDirectDebitSubscription(any(), any()) }
+
+        // Another instance moved it first: nothing alerted.
+        every { store.retryBeforeDebit(invoice.id, late) } returns false
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service(at = late).create(invoice, pass))
+        verify(exactly = 1) { alerts.reportForSubject(any(), any(), any()) }
     }
 
     @Test
@@ -310,7 +324,7 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `amount returned by Qonto differs - canceled at Qonto at once, AMOUNT_MISMATCH alerted`() {
+    fun `amount returned by Qonto differs - canceled at Qonto at once, presented again, alerted with a new presentation`() {
         val invoice = invoice()
         val mandate = mandate()
         ready(invoice, mandate)
@@ -324,25 +338,30 @@ class BillingDebitServiceTest {
 
         verify(exactly = 1) { gateway.cancelDirectDebitSubscription("token", "sub-1") }
         verify(exactly = 0) { store.markScheduled(any(), any(), any()) }
-        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
+        val detail = slot<String>()
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), capture(detail)) }
+        assertTrue(detail.captured.contains("annulé aussitôt"))
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
     }
 
     @Test
-    fun `creation refused - REFUSED and alerted, unreachable - stays REQUESTED without alert`() {
+    fun `creation refused - REFUSED, presented again and alerted, unreachable - stays REQUESTED without alert`() {
         val invoice = invoice()
         val mandate = mandate()
         ready(invoice, mandate)
         val debit = debit(invoice, mandate)
         every { store.startDebit(any(), any(), any(), any(), any(), any()) } returns debit
         every { gateway.createDirectDebitSubscription("token", any()) } throws QontoRequestRefusedException("POST", 400, "invalid")
-        every { store.markRefused(debit.id, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO, now) } returns true
+        every { store.markRefused(debit.id, now) } returns true
 
         assertEquals(BillingDebitOutcome.NOT_PRESENTED, service().create(invoice, pass))
-        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
+        val detail = slot<String>()
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), capture(detail)) }
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
 
         every { gateway.createDirectDebitSubscription("token", any()) } throws QontoUnavailableException("POST")
         assertEquals(BillingDebitOutcome.WAITING, service().create(invoice, pass))
-        verify(exactly = 1) { store.markRefused(any(), any(), any()) }
+        verify(exactly = 1) { store.markRefused(any(), any()) }
     }
 
     @Test
@@ -381,7 +400,7 @@ class BillingDebitServiceTest {
     }
 
     @Test
-    fun `resumption - none found in the window is created again, after it TOO_LATE_TO_PRESENT`() {
+    fun `resumption - none found in the window is created again, after it presented again on this debit and alerted`() {
         val (_, _, debit) = resumable()
         every { gateway.findSubscriptions("token", "F-2027-001", "qm-1", collectionDate) } returns emptyList()
         every { gateway.createDirectDebitSubscription("token", any()) } returns subscription("sub-2")
@@ -390,9 +409,13 @@ class BillingDebitServiceTest {
         assertEquals(BillingDebitOutcome.SCHEDULED, service().resume(debit, pass))
 
         val late = Instant.parse("2027-01-13T09:00:00Z")
-        every { store.markRefused(debit.id, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT, late) } returns true
+        every { store.markRefused(debit.id, late) } returns true
         assertEquals(BillingDebitOutcome.NOT_PRESENTED, service(at = late).resume(debit, pass))
         verify(exactly = 1) { gateway.createDirectDebitSubscription(any(), any()) }
+        verify(exactly = 1) { store.markRefused(debit.id, late) }
+        val detail = slot<String>()
+        verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), capture(detail)) }
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
     }
 
     @Test

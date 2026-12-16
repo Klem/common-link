@@ -15,6 +15,7 @@ import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceDocument
 import org.commonlink.entity.BillingInvoiceLine
 import org.commonlink.entity.BillingInvoiceSettlement
+import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
@@ -130,7 +131,7 @@ class AssociationBillingServiceTest {
             PageImpl(listOf(sent, paid), pageable.captured, 2)
         }
         every { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(listOf(sent.id, paid.id)) } returns emptyList()
-        every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(sent.id, paid.id)) } returns emptyList()
+        every { noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(sent.id, paid.id)) } returns emptyList()
         every { documentRepository.findInvoiceIdsIn(listOf(sent.id, paid.id)) } returns listOf(paid.id)
 
         val page = service().listInvoices(userId, AssociationInvoiceSort.AMOUNT, Sort.Direction.ASC, 1, 2)
@@ -148,7 +149,7 @@ class AssociationBillingServiceTest {
         assertEquals("2026-12", page.content[0].periodMonth)
         assertEquals("F-2027-001", page.content[0].number)
         verify(exactly = 1) { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(any()) }
-        verify(exactly = 1) { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(any()) }
+        verify(exactly = 1) { noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(any()) }
         verify(exactly = 1) { documentRepository.findInvoiceIdsIn(any()) }
     }
 
@@ -165,7 +166,7 @@ class AssociationBillingServiceTest {
         )
         every { debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(any()) } returns
             listOf(debit(BillingDebitStatus.CANCELED), debit(BillingDebitStatus.COLLECTED))
-        every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(any()) } returns emptyList()
+        every { noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(any()) } returns emptyList()
         every { documentRepository.findInvoiceIdsIn(any()) } returns emptyList()
 
         val row = service().listInvoices(userId, AssociationInvoiceSort.PERIOD, Sort.Direction.DESC, 0, 20).content.single()
@@ -210,7 +211,7 @@ class AssociationBillingServiceTest {
     private fun detailFixture(invoice: BillingInvoice, debits: List<BillingDebit> = emptyList()) {
         every { invoiceRepository.findVisibleById(invoice.id, associationId, BillingInvoiceDisplay.VISIBLE_STATUSES, BillingInvoiceDisplay.HIDDEN_SETTLEMENT_PROBLEM) } returns invoice
         every { debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id) } returns debits
-        every { noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id)) } returns emptyList()
+        every { noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id)) } returns emptyList()
         every { documentRepository.existsById(invoice.id) } returns true
     }
 
@@ -341,8 +342,15 @@ class AssociationBillingServiceTest {
     fun `summary - an invoice to pay by transfer among the candidates raises the flag`() {
         summaryFixture(null, listOf(invoice(), invoice(BillingInvoiceStatus.SENT, BillingInvoiceSettlement.TRANSFER)))
         assertTrue(service().summary(userId).hasInvoiceToPayByTransfer)
-        summaryFixture(null, listOf(invoice(BillingInvoiceStatus.SETTLEMENT_FAILED)))
+        // SETTLEMENT_FAILED: a refund contested as unauthorized (MD01) is paid by transfer, a Qonto invoice not payable never.
+        summaryFixture(null, listOf(invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply {
+            settlementProblem = BillingInvoiceSettlementProblem.DEBIT_REVERSED
+        }))
         assertTrue(service().summary(userId).hasInvoiceToPayByTransfer)
+        summaryFixture(null, listOf(invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply {
+            settlementProblem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
+        }))
+        assertFalse(service().summary(userId).hasInvoiceToPayByTransfer)
     }
 
     // ── no provider ───────────────────────────────────────────────────────────────────────────────────────────────────

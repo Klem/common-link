@@ -52,22 +52,33 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
         private val NOT_SENT_DEBITS = setOf(BillingDebitStatus.REQUESTED, BillingDebitStatus.SCHEDULED)
 
         /**
+         * The settlement problems of a `SETTLEMENT_FAILED` invoice the association pays by transfer (Julian, 15/12/2026):
+         * a refund contested as unauthorized (MD01), or no mandate in force to debit it (none, or one never notified).
+         * Never [HIDDEN_SETTLEMENT_PROBLEM].
+         */
+        private val TRANSFER_SETTLEMENT_PROBLEMS = setOf(
+            BillingInvoiceSettlementProblem.DEBIT_REVERSED,
+            BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE,
+            BillingInvoiceSettlementProblem.MANDATE_REPLACED,
+        )
+
+        /**
          * Whether [invoice] shows « À régler par virement »: not paid, not contested, and `TRANSFER_DUE`, `SENT` as a
-         * transfer invoice, or `SETTLEMENT_FAILED`. Depends on the invoice alone (no debit, no notice), so that the
+         * transfer invoice, or `SETTLEMENT_FAILED` for a refund contested as unauthorized (MD01) or for want of a mandate
+         * in force ([TRANSFER_SETTLEMENT_PROBLEMS]). Depends on the invoice alone (no debit, no notice), so that the
          * summary reads it without loading them; [of] uses it too.
          *
-         * `SETTLEMENT_FAILED` → transfer is a provisional proposal (question Q1 of F8 part 1, to confirm with Julian):
-         * the invoice is handled by hand and nothing is debited automatically any more, so a transfer is the way to pay
-         * it. Change it here only.
+         * Julian's rule of 15/12/2026 (question Q1 of F8 part 1): a debit refused by Qonto or rejected because of an error
+         * on CommonLink's side follows the normal path (a new presentation, notice `RETRY`) and never asks for a
+         * transfer; such an invoice is never `SETTLEMENT_FAILED`. An invoice Qonto no longer holds as payable is hidden
+         * from the screen ([HIDDEN_SETTLEMENT_PROBLEM]): it must not raise the summary's flag nor show our bank details.
          */
         fun isToPayByTransfer(invoice: BillingInvoice): Boolean {
             if (invoice.status == BillingInvoiceStatus.PAID || invoice.contestedAt != null) return false
             return when (invoice.status) {
                 BillingInvoiceStatus.TRANSFER_DUE -> true
                 BillingInvoiceStatus.SENT -> invoice.announcedSettlement == BillingInvoiceSettlement.TRANSFER
-                // Provisional, Q1. Never an invoice Qonto no longer holds as payable: it is hidden from the screen
-                // (HIDDEN_SETTLEMENT_PROBLEM), and must not raise the summary's flag nor show our bank details.
-                BillingInvoiceStatus.SETTLEMENT_FAILED -> invoice.settlementProblem != HIDDEN_SETTLEMENT_PROBLEM
+                BillingInvoiceStatus.SETTLEMENT_FAILED -> invoice.settlementProblem in TRANSFER_SETTLEMENT_PROBLEMS
                 else -> false
             }
         }
@@ -77,21 +88,25 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
          * 1. `PAID` → [BillingInvoiceDisplayStatus.SETTLED], dated the Paris day of [BillingInvoice.paidAt];
          * 2. contested → [BillingInvoiceDisplayStatus.CONTESTED];
          * 3. [isToPayByTransfer] → [BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER];
-         * 4. `NOTICE_DUE` → [BillingInvoiceDisplayStatus.REFUNDED] when [lastDebit] is `REVERSED`, else
+         * 4. `NOTICE_DUE` → [BillingInvoiceDisplayStatus.POSTPONED] without a date when its pending notice (the last one
+         *    neither sent nor canceled) is a `RETRY` (« Reporté au prochain prélèvement »: not the association's doing);
+         *    otherwise [BillingInvoiceDisplayStatus.REFUNDED] when [lastDebit] is `REVERSED`, else
          *    [BillingInvoiceDisplayStatus.REFUSED] (provisional proposal Q2);
          * 5. `DEBITING` whose [lastDebit] already left for the bank (`COLLECTED`, or any debit status once its date is
          *    reached, except one not created yet before its date) → [BillingInvoiceDisplayStatus.DEBIT_SENT], dated the
          *    debit's collection date;
          * 6. `SENT` (as a debit), or `DEBITING` before its debit date → the debit announced on
          *    [BillingInvoice.announcedSettlementDate]: [BillingInvoiceDisplayStatus.REFUSED_RETRY],
-         *    [BillingInvoiceDisplayStatus.REFUNDED_RETRY] or [BillingInvoiceDisplayStatus.POSTPONED] when the last notice
-         *    sent and not canceled for that date says so, else [BillingInvoiceDisplayStatus.DEBIT_SCHEDULED].
+         *    [BillingInvoiceDisplayStatus.REFUNDED_RETRY] or [BillingInvoiceDisplayStatus.POSTPONED] (a `POSTPONED` or
+         *    `RETRY` notice) when the last notice sent and not canceled for that date says so, else
+         *    [BillingInvoiceDisplayStatus.DEBIT_SCHEDULED].
          *
          * Total: any combination gives a status (never throws on a reader's row). An invoice outside
          * [VISIBLE_STATUSES] is never passed (filtered by the queries); it would read as a scheduled debit.
          *
          * @param lastDebit The invoice's most recent debit, or null.
-         * @param notices The invoice's notices, oldest first (any state: those not sent or canceled are ignored here).
+         * @param notices The invoice's notices not canceled, oldest first (sent ones and the one still to send; canceled
+         *    ones are ignored here anyway).
          * @param today Today's date in Europe/Paris.
          */
         fun of(
@@ -106,8 +121,12 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
             if (invoice.contestedAt != null) return BillingInvoiceDisplay(BillingInvoiceDisplayStatus.CONTESTED, null)
             if (isToPayByTransfer(invoice)) return BillingInvoiceDisplay(BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER, null)
             if (invoice.status == BillingInvoiceStatus.NOTICE_DUE) {
-                // Provisional proposal Q2: the reason of the last debit's failure, without a date (not announced yet).
-                val status = if (lastDebit?.status == BillingDebitStatus.REVERSED) {
+                val pending = notices.lastOrNull { it.sentAt == null && it.canceledAt == null }
+                // Provisional proposal Q2: the reason of the last debit's failure, without a date (not announced yet);
+                // a retry through no fault of the association reads « Reporté au prochain prélèvement ».
+                val status = if (pending?.kind == BillingInvoiceNoticeKind.RETRY) {
+                    BillingInvoiceDisplayStatus.POSTPONED
+                } else if (lastDebit?.status == BillingDebitStatus.REVERSED) {
                     BillingInvoiceDisplayStatus.REFUNDED
                 } else {
                     BillingInvoiceDisplayStatus.REFUSED
@@ -137,7 +156,7 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
             val status = when (notice?.kind) {
                 BillingInvoiceNoticeKind.REFUSED -> BillingInvoiceDisplayStatus.REFUSED_RETRY
                 BillingInvoiceNoticeKind.REFUNDED -> BillingInvoiceDisplayStatus.REFUNDED_RETRY
-                BillingInvoiceNoticeKind.POSTPONED -> BillingInvoiceDisplayStatus.POSTPONED
+                BillingInvoiceNoticeKind.POSTPONED, BillingInvoiceNoticeKind.RETRY -> BillingInvoiceDisplayStatus.POSTPONED
                 BillingInvoiceNoticeKind.TRANSFER, null -> BillingInvoiceDisplayStatus.DEBIT_SCHEDULED
             }
             return BillingInvoiceDisplay(status, date)

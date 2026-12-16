@@ -44,7 +44,7 @@ enum class BillingNoticeOutcome {
 
 /**
  * Sends the notices queued after a failed debit (billing sprint F6, plan C; e-mails 3 to 6 of Julian's texts of
- * 10/12/2026), as a step of the debit pass ([BillingDebitService.runPending]), before the debits are created. For each
+ * 10/12/2026, and the `RETRY` notice of a debit not presented through no fault of the association), as a step of the debit pass ([BillingDebitService.runPending]), before the debits are created. For each
  * notice not sent, of an invoice not contested, under a lease of [LEASE] ([BillingNoticeStore.claim]):
  *
  * 1. the invoice must still wait for it (`NOTICE_DUE` for a presentation, `TRANSFER_DUE` for a transfer), not be
@@ -53,8 +53,8 @@ enum class BillingNoticeOutcome {
  * 2. the Qonto invoice is re-read: `paid` → the invoice is `PAID` (a transfer arrived), the notice canceled; neither
  *    `unpaid` nor `paid` → `SETTLEMENT_FAILED` (`QONTO_INVOICE_NOT_PAYABLE`), alerted;
  * 3. a presentation: its date is the one already fixed when still at least 10 days ahead, else
- *    [BillingPeriod.representationDateOf] (presentation 2) or [BillingPeriod.postponementDateOf] (3), written before the
- *    e-mail (C5); the mandate is re-read at Qonto and must be in force at that date
+ *    [BillingPeriod.postponementDateOf] for a `POSTPONED` notice (presentation 3), [BillingPeriod.representationDateOf]
+ *    for the others (`REFUSED`, `REFUNDED`, and `RETRY` whatever its presentation), written before the e-mail (C5); the mandate is re-read at Qonto and must be in force at that date
  *    ([BillingDebitService.usable]) — otherwise `TRANSFER_DUE` (`NO_MANDATE_IN_FORCE`), alerted, no e-mail (e-mail 7 of
  *    F6 bis covers a revocation); a mandate signed today waits for tomorrow, so that the debit's own check
  *    ([BillingDebitService.announcedByEmail]) accepts it;
@@ -163,7 +163,8 @@ class BillingNoticeService(
         val iban = pass.account.iban ?: return waiting(notice).also {
             log.warn("Notice {} waits: Qonto gives no IBAN for the settlement account", notice.id)
         }
-        val failedDebit = debitRepository.findById(notice.debitId).orElseThrow()
+        // A TRANSFER notice always follows a failed debit (BillingDebitStore.toTransfer): only a RETRY has none.
+        val failedDebit = debitRepository.findById(notice.debitId!!).orElseThrow()
         val email = TransferDueEmail(
             recipient = recipient,
             afterRefund = invoice.transferReason == BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE,
@@ -180,11 +181,12 @@ class BillingNoticeService(
         return BillingNoticeOutcome.SENT
     }
 
-    /** E-mail 3, 4 or 5 of [invoice] to [recipient]: the notice of its next presentation. */
+    /** E-mail 3, 4 or 5, or the `RETRY` e-mail, of [invoice] to [recipient]: the notice of its next presentation. */
     private fun presentation(notice: BillingInvoiceNotice, invoice: BillingInvoice, recipient: String?): BillingNoticeOutcome {
         val today = today()
+        // By kind, not by presentation: a RETRY keeps the invoice's presentation (3 included) and is dated as a REFUSED.
         val date = notice.collectionDate?.takeIf { !it.isBefore(today.plusDays(BillingPeriod.MIN_NOTICE_DAYS.toLong())) }
-            ?: if (notice.presentation.toInt() == BillingDebitStore.LAST_PRESENTATION) {
+            ?: if (notice.kind == BillingInvoiceNoticeKind.POSTPONED) {
                 BillingPeriod.postponementDateOf(today)
             } else {
                 BillingPeriod.representationDateOf(today)
@@ -219,10 +221,13 @@ class BillingNoticeService(
         return BillingNoticeOutcome.SENT
     }
 
-    /** The e-mail of presentation notice [notice] of [invoice] on [date] under [mandate]. */
+    /**
+     * The e-mail of presentation notice [notice] of [invoice] on [date] under [mandate]. The failed debit is read for a
+     * `REFUSED` notice only (the bank's reason may ask for another account); a `RETRY` may have none.
+     */
     private fun noticeEmail(notice: BillingInvoiceNotice, invoice: BillingInvoice, recipient: String, date: LocalDate, mandate: DirectDebitMandate): DebitNoticeEmail {
         val postponed = notice.kind == BillingInvoiceNoticeKind.POSTPONED
-        val failedDebit = debitRepository.findById(notice.debitId).orElseThrow()
+        val failedDebit = if (notice.kind == BillingInvoiceNoticeKind.REFUSED) debitRepository.findById(notice.debitId!!).orElseThrow() else null
         return DebitNoticeEmail(
             recipient = recipient,
             kind = notice.kind,
@@ -232,7 +237,7 @@ class BillingNoticeService(
             collectionDate = date,
             maskedIban = IbanMask.mask(mandate.iban) ?: DirectDebitMandatePdfService.NOT_PROVIDED,
             uniqueMandateReference = mandate.uniqueMandateReference!!,
-            asksForAnotherAccount = notice.kind == BillingInvoiceNoticeKind.REFUSED &&
+            asksForAnotherAccount = failedDebit != null &&
                 BillingDebitFailureClassifier.asksForAnotherAccount(failedDebit.statusReasonCode, failedDebit.statusReasonGroup),
             alongsideMonth = if (postponed) invoiceRepository.findAnnouncedOn(invoice.associationId, date, invoice.id).firstOrNull()?.periodMonth else null,
             transferDeadline = if (postponed) BillingPeriod.transferDeadlineOf(date) else null,

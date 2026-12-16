@@ -17,10 +17,16 @@ enum class BillingDebitFailure {
     /** Refunded as unauthorized (MD01 on a refund, up to 13 months): never presented again, handled by hand. */
     UNAUTHORIZED_REFUND,
 
-    /** Rejected for a reason on CommonLink's side (Qonto configuration, eligibility, limit): alert only, not a refusal. */
+    /**
+     * Rejected for a reason on CommonLink's side (Qonto configuration, eligibility, limit): not a refusal; presented
+     * again without counting (notice `RETRY`, Julian, 15/12/2026), alerted.
+     */
     OUR_SIDE,
 
-    /** Declined or canceled by Qonto, not by the bank (`declined`, `canceled` not asked by CommonLink): by hand. */
+    /**
+     * Declined or canceled by Qonto, not by the bank (`declined`, `canceled` not asked by CommonLink): presented again
+     * without counting (notice `RETRY`, Julian, 15/12/2026), alerted.
+     */
     QONTO_DECLINED,
 }
 

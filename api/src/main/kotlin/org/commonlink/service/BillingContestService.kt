@@ -76,8 +76,8 @@ class BillingContestService(
 
     /**
      * Lifts the contestation of invoice [invoiceId] of association [associationId] for curator [curatorId]
-     * ([BillingContestStore.lift]). Lifted too late for its debit: alerted (the finance team gives the prior notice by
-     * hand and debits or asks for a transfer, C8).
+     * ([BillingContestStore.lift]). Lifted too late for its debit: presented again automatically (notice `RETRY`, C8;
+     * Julian, 15/12/2026) and alerted, once per lifting.
      *
      * @return the invoice as it now stands.
      */
@@ -86,10 +86,11 @@ class BillingContestService(
         log.info("Contestation of invoice {} lifted by curator {} (too late for its debit: {})", invoiceId, curatorId, lifted.tooLate)
         if (lifted.tooLate) {
             val invoice = lifted.invoice
+            val date = MonthlyInvoiceTexts.date(invoice.announcedSettlementDate!!)
             alert(
-                TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, "motif CONTEST_LIFTED_TOO_LATE",
-                "contestation levée après le jour du rappel du prélèvement du ${MonthlyInvoiceTexts.date(invoice.announcedSettlementDate!!)}",
-                "facture « traitée à la main » : préavis de prélèvement à la main (10 jours) ou demande de virement",
+                TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, "contestation levée trop tard pour le prélèvement du $date",
+                "contestation levée après le jour du rappel du prélèvement du $date",
+                BillingDebitService.RETRY_NEXT_STEP,
             )
         }
         return lifted.invoice.toAdminDto(lastDebitOf(invoiceId))

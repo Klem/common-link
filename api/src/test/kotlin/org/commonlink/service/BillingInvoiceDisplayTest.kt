@@ -6,6 +6,7 @@ import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceNotice
 import org.commonlink.entity.BillingInvoiceNoticeKind
+import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceStatus
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -109,15 +110,30 @@ class BillingInvoiceDisplayTest {
     }
 
     @Test
-    fun `SETTLEMENT_FAILED - to pay by transfer (provisional Q1)`() {
-        val invoice = invoice(BillingInvoiceStatus.SETTLEMENT_FAILED)
-        assertEquals(display(BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER), BillingInvoiceDisplay.of(invoice, null, emptyList(), beforeDebit))
+    fun `SETTLEMENT_FAILED - to pay by transfer for MD01 or no mandate in force only, Julian 15-12`() {
+        val expected = mapOf(
+            BillingInvoiceSettlementProblem.DEBIT_REVERSED to true,
+            BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE to true,
+            BillingInvoiceSettlementProblem.MANDATE_REPLACED to true,
+            BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE to false,
+        )
+        // Every problem the enum holds is decided here: a new one must be added on purpose.
+        assertEquals(BillingInvoiceSettlementProblem.entries.toSet(), expected.keys)
+        expected.forEach { (problem, transfer) ->
+            val invoice = invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply { settlementProblem = problem }
+            assertEquals(transfer, BillingInvoiceDisplay.isToPayByTransfer(invoice), problem.name)
+            assertEquals(transfer, BillingInvoiceDisplay.of(invoice, null, emptyList(), beforeDebit).status == BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER, problem.name)
+        }
+        // Without a problem (never written): not a transfer.
+        assertFalse(BillingInvoiceDisplay.isToPayByTransfer(invoice(BillingInvoiceStatus.SETTLEMENT_FAILED)))
+        assertEquals(display(BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER),
+            BillingInvoiceDisplay.of(invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply { settlementProblem = BillingInvoiceSettlementProblem.DEBIT_REVERSED }, null, emptyList(), beforeDebit))
     }
 
     @Test
     fun `SETTLEMENT_FAILED on an invoice canceled at Qonto - never to pay by transfer, never our bank details`() {
         val invoice = invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply {
-            settlementProblem = org.commonlink.entity.BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
+            settlementProblem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
         }
         assertEquals(false, BillingInvoiceDisplay.isToPayByTransfer(invoice))
         assertNotEquals(BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER, BillingInvoiceDisplay.of(invoice, null, emptyList(), beforeDebit).status)
@@ -134,19 +150,40 @@ class BillingInvoiceDisplayTest {
     }
 
     @Test
+    fun `NOTICE_DUE with a RETRY still to send - postponed without a date, whatever the last debit`() {
+        val invoice = invoice(BillingInvoiceStatus.NOTICE_DUE)
+        val retry = notice(invoice, BillingInvoiceNoticeKind.RETRY, date = null, sent = false)
+        listOf(null, debit(invoice, BillingDebitStatus.FAILED), debit(invoice, BillingDebitStatus.REFUSED), debit(invoice, BillingDebitStatus.CANCELED))
+            .forEach { last ->
+                assertEquals(display(BillingInvoiceDisplayStatus.POSTPONED), BillingInvoiceDisplay.of(invoice, last, listOf(retry), debitDate), last?.status?.name)
+            }
+        assertFalse(BillingInvoiceDisplay.isToPayByTransfer(invoice))
+        // An earlier RETRY, sent, then a REFUSED still to send: the pending one decides.
+        val sentRetry = notice(invoice, BillingInvoiceNoticeKind.RETRY, date = LocalDate.of(2027, 1, 5))
+        val refused = notice(invoice, BillingInvoiceNoticeKind.REFUSED, date = null, sent = false)
+        assertEquals(display(BillingInvoiceDisplayStatus.REFUSED),
+            BillingInvoiceDisplay.of(invoice, debit(invoice, BillingDebitStatus.FAILED), listOf(sentRetry, refused), debitDate))
+        // A canceled RETRY does not count.
+        val canceled = notice(invoice, BillingInvoiceNoticeKind.RETRY, date = null, sent = false, canceled = true)
+        assertEquals(display(BillingInvoiceDisplayStatus.REFUNDED),
+            BillingInvoiceDisplay.of(invoice, debit(invoice, BillingDebitStatus.REVERSED), listOf(canceled), debitDate))
+    }
+
+    @Test
     fun `SENT as a debit without notice - debit scheduled on the announced date`() {
         val invoice = invoice(BillingInvoiceStatus.SENT)
         assertEquals(display(BillingInvoiceDisplayStatus.DEBIT_SCHEDULED, debitDate), BillingInvoiceDisplay.of(invoice, null, emptyList(), beforeDebit))
     }
 
     @Test
-    fun `SENT after a notice for the announced date - refused, refunded or postponed retry`() {
+    fun `SENT after a notice for the announced date - refused, refunded or postponed retry, a sent RETRY reads postponed dated`() {
         val retry = LocalDate.of(2027, 1, 27)
         val invoice = invoice(BillingInvoiceStatus.SENT, date = retry)
         mapOf(
             BillingInvoiceNoticeKind.REFUSED to BillingInvoiceDisplayStatus.REFUSED_RETRY,
             BillingInvoiceNoticeKind.REFUNDED to BillingInvoiceDisplayStatus.REFUNDED_RETRY,
             BillingInvoiceNoticeKind.POSTPONED to BillingInvoiceDisplayStatus.POSTPONED,
+            BillingInvoiceNoticeKind.RETRY to BillingInvoiceDisplayStatus.POSTPONED,
         ).forEach { (kind, expected) ->
             val failed = debit(invoice, BillingDebitStatus.FAILED)
             assertEquals(display(expected, retry),

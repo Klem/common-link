@@ -39,11 +39,12 @@ interface BillingInvoiceNoticeRepository : JpaRepository<BillingInvoiceNotice, U
     fun findByInvoiceIdOrderByCreatedAtAsc(invoiceId: UUID): List<BillingInvoiceNotice>
 
     /**
-     * The notices sent and not canceled of invoices [invoiceIds], oldest first: one read for a page of the association's
-     * Billing screen (billing sprint F8, [org.commonlink.service.BillingInvoiceDisplay]). Backed by
+     * The notices not canceled (sent, or still to send) of invoices [invoiceIds], oldest first: one read for a page of the
+     * association's Billing screen (billing sprint F8, [org.commonlink.service.BillingInvoiceDisplay]: a sent notice
+     * qualifies the announced date, the one still to send tells a `RETRY` apart). Backed by
      * `idx_billing_invoice_notices_invoice`.
      */
-    fun findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(
+    fun findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(
         invoiceIds: Collection<UUID>,
     ): List<BillingInvoiceNotice>
 

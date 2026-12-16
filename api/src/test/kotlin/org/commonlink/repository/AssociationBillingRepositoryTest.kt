@@ -112,9 +112,16 @@ class AssociationBillingRepositoryTest(
         entityManager.flush()
     }
 
-    private fun notice(invoice: BillingInvoice, sent: Boolean, canceled: Boolean, createdAt: Instant = now): BillingInvoiceNotice {
+    private fun notice(
+        invoice: BillingInvoice,
+        sent: Boolean,
+        canceled: Boolean,
+        createdAt: Instant = now,
+        kind: BillingInvoiceNoticeKind = BillingInvoiceNoticeKind.REFUSED,
+        debitId: UUID? = UUID.randomUUID(),
+    ): BillingInvoiceNotice {
         val notice = BillingInvoiceNotice(
-            id = UUID.randomUUID(), invoiceId = invoice.id, debitId = UUID.randomUUID(), kind = BillingInvoiceNoticeKind.REFUSED,
+            id = UUID.randomUUID(), invoiceId = invoice.id, debitId = debitId, kind = kind,
             presentation = 2, sentAt = if (sent) now else null, canceledAt = if (canceled) now else null,
             createdAt = createdAt, updatedAt = now,
         )
@@ -242,19 +249,25 @@ class AssociationBillingRepositoryTest(
     }
 
     @Test
-    fun `notices of a page - sent and not canceled only, oldest first, of the given invoices`() {
+    fun `notices of a page - not canceled only, sent or still to send, oldest first, of the given invoices`() {
         val a = invoice(YearMonth.of(2026, 12), BillingInvoiceStatus.SENT)
         val b = invoice(YearMonth.of(2026, 11), BillingInvoiceStatus.SENT)
         val c = invoice(YearMonth.of(2026, 10), BillingInvoiceStatus.SENT)
         val later = notice(a, sent = true, canceled = false, createdAt = now.plusSeconds(60))
         val earlier = notice(b, sent = true, canceled = false)
-        notice(a, sent = false, canceled = false)
+        // A RETRY without a debit of its own (V123), still to send: read, its null debit id round-trips.
+        val pending = notice(a, sent = false, canceled = false, createdAt = now.plusSeconds(120), kind = BillingInvoiceNoticeKind.RETRY, debitId = null)
         notice(a, sent = true, canceled = true)
+        notice(a, sent = false, canceled = true)
         notice(c, sent = true, canceled = false)
+        entityManager.clear()
 
-        val rows = noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(a.id, b.id))
+        val rows = noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(a.id, b.id))
 
-        assertEquals(listOf(earlier.id, later.id), rows.map { it.id })
+        assertEquals(listOf(earlier.id, later.id, pending.id), rows.map { it.id })
+        assertEquals(BillingInvoiceNoticeKind.RETRY, rows.last().kind)
+        assertNull(rows.last().debitId)
+        assertNotNull(rows.first().debitId)
     }
 
     @Test

@@ -178,6 +178,54 @@ class BillingNoticeServiceTest {
         verify { store.markSent(notice.id, kept, any()) }
     }
 
+    /** A `RETRY` notice of [invoice] without a debit of its own (not created in time, contestation lifted too late). */
+    private fun retry(invoice: BillingInvoice) = BillingInvoiceNotice(
+        id = UUID.randomUUID(), invoiceId = invoice.id, debitId = null, kind = BillingInvoiceNoticeKind.RETRY,
+        presentation = invoice.presentation, createdAt = now, updatedAt = now,
+    )
+
+    @Test
+    fun `retry on presentation 3 without a debit - dated as a new presentation, not the next 15th, no transfer, invoice SENT`() {
+        val invoice = invoice(presentation = 3)
+        val notice = retry(invoice)
+        ready(invoice, debit(invoice))
+        val email = slot<DebitNoticeEmail>()
+        every { emailService.sendDebitNotice(capture(email)) } just runs
+
+        assertEquals(BillingNoticeOutcome.SENT, service().send(notice, pass))
+
+        val date = BillingPeriod.representationDateOf(today)
+        assertEquals(LocalDate.of(2027, 1, 21), date)
+        assertEquals(BillingInvoiceNoticeKind.RETRY, email.captured.kind)
+        assertEquals(date, email.captured.collectionDate)
+        assertEquals("RUM-1", email.captured.uniqueMandateReference)
+        assertFalse(email.captured.asksForAnotherAccount)
+        assertNull(email.captured.alongsideMonth)
+        assertNull(email.captured.transferDeadline)
+        assertNull(email.captured.invoicesPageUrl)
+        assertEquals("Facture n° F-2027-001 : prélèvement reporté au jeudi 21 janvier 2027", email.captured.subject())
+        verify(ordering = io.mockk.Ordering.ORDERED) {
+            store.fixDate(notice.id, date, any())
+            emailService.sendDebitNotice(any())
+            store.markSent(notice.id, date, any())
+        }
+        verify(exactly = 0) { debitRepository.findById(any()) }
+        verify(exactly = 0) { invoiceRepository.findAnnouncedOn(any(), any(), any()) }
+    }
+
+    @Test
+    fun `retry without a mandate in force - same check as the other notices, TRANSFER_DUE alerted, no e-mail`() {
+        val invoice = invoice(presentation = 1)
+        val notice = retry(invoice)
+        ready(invoice, debit(invoice), mandate = null)
+
+        assertEquals(BillingNoticeOutcome.CANCELED, service().send(notice, pass))
+
+        verify { store.noMandate(notice.id, any()) }
+        verify(exactly = 0) { emailService.sendDebitNotice(any()) }
+        verify { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
+    }
+
     @Test
     fun `postponed - e-mail 5 on the next 15th 10 days ahead, other invoice of the day, deadline and Billing link`() {
         val invoice = invoice(presentation = 3)

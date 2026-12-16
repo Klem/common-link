@@ -36,7 +36,11 @@ enum class BillingDebitOutcome {
     /** Qonto already showed the invoice paid: `PAID`, no debit. */
     PAID_AT_QONTO,
 
-    /** Not debited: `SETTLEMENT_FAILED`, alerted (too late, no mandate, mandate replaced, not payable, refused, amount). */
+    /**
+     * Not debited this time, alerted: by hand (`SETTLEMENT_FAILED`: no mandate, mandate replaced, not payable), or
+     * presented again through no fault of the association (`NOTICE_DUE`, notice `RETRY`: too late, refused by Qonto,
+     * another amount).
+     */
     NOT_PRESENTED,
 
     /** Qonto did not answer: retried at the next pass (within the window), or searched for after the lease. */
@@ -89,7 +93,8 @@ data class BillingDebitPassReport(
  * **Creation** of a `SENT` invoice's debit, on its announced date as is (C75), from the
  * [BillingPeriod.DEBIT_CREATION_BUSINESS_DAYS]th business day before it to the
  * [BillingPeriod.LAST_DEBIT_CREATION_BUSINESS_DAYS]th (C74):
- * - after the window → `SETTLEMENT_FAILED` (`TOO_LATE_TO_PRESENT`);
+ * - after the window → presented again through no fault of the association ([BillingDebitStore.retryBeforeDebit]:
+ *   `NOTICE_DUE`, notice `RETRY`, presentation not counted; Julian, 15/12/2026), alerted;
  * - the association's approved mandate is re-read at Qonto, then in the database (C76): approved, with its RUM and ids,
  *   not lapsed at the debit date, and the one the invoice was announced on ([announcedFor]): the mandate it was taken
  *   up on after a new signature (F6 bis), otherwise one signed (UTC day) strictly before the Paris day our invoice
@@ -100,12 +105,12 @@ data class BillingDebitPassReport(
  * - the Qonto invoice is re-read (C77): `paid` → `PAID` without debit; other than `unpaid` → `QONTO_INVOICE_NOT_PAYABLE`;
  * - the debit row is written `REQUESTED` and the invoice `DEBITING` **before** the call (C78), then the one-off debit is
  *   created (amount = the invoice's amount including VAT, reference = its number, no Qonto e-mail): the amount Qonto
- *   returns equals ours → `SCHEDULED`; otherwise canceled at Qonto at once, `AMOUNT_MISMATCH` (C79). Refused →
- *   `DEBIT_REFUSED_BY_QONTO`. Unreachable → stays `REQUESTED`.
+ *   returns equals ours → `SCHEDULED`; otherwise canceled at Qonto at once and presented again (C79). Refused by Qonto
+ *   → presented again. Both: notice `RETRY`, presentation not counted, alerted. Unreachable → stays `REQUESTED`.
  *
  * **Resumption** of a `REQUESTED` debit once its lease ([LEASE]) has ended: Qonto's subscriptions with its reference,
  * mandate and date ([QontoGateway.findSubscriptions]). One → adopted (amount checked); none → created again while the
- * window is open, `TOO_LATE_TO_PRESENT` after it; several → the oldest adopted, the others canceled at Qonto at once,
+ * window is open, presented again after it (notice `RETRY` on this debit); several → the oldest adopted, the others canceled at Qonto at once,
  * alerted ([TechnicalAlertKind.BILLING_DEBIT_DUPLICATE_CANCELED]). **Remaining risk**: an uncertain creation that Qonto
  * still does not list 10 minutes later would be created again; the API offers no other way to see it.
  *
@@ -143,6 +148,14 @@ class BillingDebitService(
     companion object {
         /** Lease of an instance on a debit, far above Qonto's read timeout (as F4). */
         val LEASE: Duration = Duration.ofMinutes(10)
+
+        /**
+         * Next step of the alert of a debit presented again through no fault of the association (notice `RETRY`; Julian,
+         * 15/12/2026). Shared with [BillingDebitFollower] and [BillingContestService].
+         */
+        const val RETRY_NEXT_STEP =
+            "nouvelle présentation (au moins 10 jours après l'e-mail) annoncée par e-mail à l'association, pour le même montant ; " +
+                "ne compte pas dans ses trois présentations, aucun virement demandé ; vérifier la cause chez Qonto ou de notre côté"
 
         /** `SCHEDULED` and `COLLECTED` debits are re-read at most this often (C80). */
         val FOLLOW_INTERVAL: Duration = Duration.ofHours(1)
@@ -314,8 +327,11 @@ class BillingDebitService(
         val today = today()
         val lastDay = BillingPeriod.lastDebitCreationDayOf(date)
         if (today.isAfter(lastDay)) {
-            return notPresented(invoice, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT,
-                "prélèvement du ${MonthlyInvoiceTexts.date(date)} pas créé chez Qonto avant le ${MonthlyInvoiceTexts.date(lastDay)}")
+            if (store.retryBeforeDebit(invoice.id, now())) {
+                alertRetry(invoice, "trop tard pour le prélèvement du ${MonthlyInvoiceTexts.date(date)}",
+                    "prélèvement du ${MonthlyInvoiceTexts.date(date)} pas créé chez Qonto avant le ${MonthlyInvoiceTexts.date(lastDay)}")
+            }
+            return BillingDebitOutcome.NOT_PRESENTED
         }
         val approved = mandateRepository.findFirstByAssociationIdAndStatusIn(invoice.associationId, listOf(DirectDebitMandateStatus.APPROVED))
             ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE, "aucun mandat de prélèvement en vigueur")
@@ -374,8 +390,8 @@ class BillingDebitService(
         if (found.isEmpty()) {
             val lastDay = BillingPeriod.lastDebitCreationDayOf(debit.collectionDate)
             if (today().isAfter(lastDay)) {
-                if (store.markRefused(debit.id, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT, now())) {
-                    alertNotPresented(invoice, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT,
+                if (store.markRefused(debit.id, now())) {
+                    alertRetry(invoice, "trop tard pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
                         "prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)} introuvable chez Qonto après un appel sans réponse, et trop tard pour le créer")
                 }
                 return BillingDebitOutcome.NOT_PRESENTED
@@ -402,8 +418,8 @@ class BillingDebitService(
         val subscription = try {
             gateway.createDirectDebitSubscription(pass.accessToken, draft)
         } catch (ex: QontoRequestRefusedException) {
-            if (store.markRefused(debit.id, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO, now())) {
-                alertNotPresented(invoice, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO,
+            if (store.markRefused(debit.id, now())) {
+                alertRetry(invoice, "création refusée par Qonto pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
                     "Qonto refuse la création du prélèvement (HTTP ${ex.status}${ex.errorCode?.let { ", $it" } ?: ""}${ex.errorPointer?.let { ", $it" } ?: ""})")
             }
             return BillingDebitOutcome.NOT_PRESENTED
@@ -424,7 +440,7 @@ class BillingDebitService(
         }
         val canceled = cancelAtQonto(subscription.id, pass)
         if (store.markCanceled(debit.id, subscription.id, now())) {
-            alertNotPresented(invoice, BillingInvoiceSettlementProblem.AMOUNT_MISMATCH,
+            alertRetry(invoice, "montant différent pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
                 "prélèvement créé chez Qonto avec un montant différent du TTC de la facture" +
                     if (canceled) ", annulé aussitôt" else " ; annulation refusée : À ANNULER DANS QONTO avant le ${MonthlyInvoiceTexts.date(debit.collectionDate)}")
         }
@@ -462,13 +478,20 @@ class BillingDebitService(
         return BillingDebitOutcome.NOT_PRESENTED
     }
 
-    /** The alert of an invoice not debited, or whose debit was refused or canceled. */
+    /** The alert of an invoice not debited and left to be handled by hand for [problem]. */
     private fun alertNotPresented(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem, event: String) =
         alert(
             TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, "motif $problem",
             "$event ; facture non prélevée",
             "contacter l'association et lui demander un virement (référence : numéro de facture), puis marquer la facture payée dans Qonto",
         )
+
+    /**
+     * The alert of an invoice not debited through no fault of the association, presented again (notice `RETRY`): one
+     * per occurrence, [motif] naming the debit date so that a later occurrence on the same invoice is alerted too.
+     */
+    private fun alertRetry(invoice: BillingInvoice, motif: String, event: String) =
+        alert(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, motif, "$event ; facture non prélevée", RETRY_NEXT_STEP)
 
     /** Qonto did not answer for [invoice]: retried at the next pass; alerted on [lastDay], the last day of the window. */
     private fun waiting(invoice: BillingInvoice, lastDay: LocalDate, event: String): BillingDebitOutcome {

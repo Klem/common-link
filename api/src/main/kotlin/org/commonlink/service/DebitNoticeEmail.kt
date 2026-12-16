@@ -7,15 +7,16 @@ import java.time.YearMonth
 
 /**
  * The notice of the next presentation of a debit that failed (billing sprint F6; e-mails 3, 4 and 5 of Julian's texts of
- * 10/12/2026), as handed to [EmailService.sendDebitNotice]. Built by [BillingNoticeService]; it is the prior
+ * 10/12/2026, and the e-mail of a debit not presented through no fault of the association, Julian's rule of 15/12/2026),
+ * as handed to [EmailService.sendDebitNotice]. Built by [BillingNoticeService]; it is the prior
  * notification of that presentation (date at least 10 days after it, amount, RUM). The association's IBAN is masked;
  * never our IBAN.
  *
  * Not a `data class`: [toString] prints neither the address nor the account.
  *
  * @param recipient The association's contact e-mail.
- * @param kind [BillingInvoiceNoticeKind.REFUSED] (e-mail 3), [BillingInvoiceNoticeKind.REFUNDED] (e-mail 4) or
- *   [BillingInvoiceNoticeKind.POSTPONED] (e-mail 5).
+ * @param kind [BillingInvoiceNoticeKind.REFUSED] (e-mail 3), [BillingInvoiceNoticeKind.REFUNDED] (e-mail 4),
+ *   [BillingInvoiceNoticeKind.POSTPONED] (e-mail 5) or [BillingInvoiceNoticeKind.RETRY] (no fault of the association).
  * @param invoiceNumber The Qonto number of the invoice.
  * @param billedMonth The month of the invoice's donations.
  * @param totalAmount The amount debited, including VAT.
@@ -52,14 +53,15 @@ class DebitNoticeEmail(
 
     /**
      * Subject, Julian's texts: « Prélèvement refusé : nouvelle présentation le … » (3), « Prélèvement remboursé : nouvelle
-     * présentation le … » (4), « Facture n° … : prélèvement reporté au … » (5).
+     * présentation le … » (4), « Facture n° … : prélèvement reporté au … » (5 and the retry).
      */
     fun subject(): String {
         val date = MonthlyInvoiceTexts.longDate(collectionDate)
         return when (kind) {
             BillingInvoiceNoticeKind.REFUSED -> "Prélèvement refusé : nouvelle présentation le $date"
             BillingInvoiceNoticeKind.REFUNDED -> "Prélèvement remboursé : nouvelle présentation le $date"
-            else -> "Facture n° $invoiceNumber : prélèvement reporté au $date"
+            BillingInvoiceNoticeKind.POSTPONED, BillingInvoiceNoticeKind.RETRY -> "Facture n° $invoiceNumber : prélèvement reporté au $date"
+            BillingInvoiceNoticeKind.TRANSFER -> error("a transfer is asked by TransferDueEmail")
         }
     }
 

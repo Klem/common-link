@@ -249,11 +249,13 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
     BILLING_INVOICE_SETTLEMENT_POSTPONED("Facture mensuelle : prélèvement ou virement reporté au 15 suivant", "WARN"),
 
     /**
-     * A monthly invoice announced as a direct debit is not debited (billing sprint F5, C83): too late, no mandate in
-     * force, mandate replaced after our e-mail, Qonto invoice not payable, creation refused by Qonto, amount different.
-     * Handled by hand: Julian contacts the association and asks for a transfer. Copied to finances@.
+     * A monthly invoice announced as a direct debit is not debited (billing sprint F5, C83). No mandate in force, mandate
+     * replaced after our e-mail, Qonto invoice not payable: handled by hand, Julian contacts the association and asks for
+     * a transfer. Too late, creation refused by Qonto, amount different, contestation lifted too late: presented again
+     * automatically, announced by e-mail, never a transfer (Julian, 15/12/2026). The next step of each alert says which.
+     * Copied to finances@.
      */
-    BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté : traitement à la main", "ERROR", finance = true),
+    BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté", "ERROR", finance = true),
 
     /**
      * A debit was declined, rejected or canceled at Qonto (F5, C83). Since F6, the next step says what the application

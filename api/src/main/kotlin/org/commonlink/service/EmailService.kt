@@ -250,7 +250,8 @@ interface EmailService {
     fun sendDirectDebitReminder(email: DirectDebitReminderEmail)
 
     /**
-     * Sends the notice of the next presentation of a failed debit (billing sprint F6, e-mails 3, 4 and 5). Throws when
+     * Sends the notice of the next presentation of a failed debit (billing sprint F6, e-mails 3, 4 and 5, and the retry
+     * of a debit not presented through no fault of the association). Throws when
      * the send fails: the caller releases its lease and retries at the next pass.
      *
      * @param email The recipient, the invoice, the new date and the mandate's references.

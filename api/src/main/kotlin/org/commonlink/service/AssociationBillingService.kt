@@ -96,7 +96,7 @@ class AssociationBillingService(
         // An empty page (no invoice, or past the last page): nothing more to read.
         if (ids.isEmpty()) return PageImpl(emptyList(), invoices.pageable, invoices.totalElements)
         val lastDebits = debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(ids).associateBy { it.invoiceId }
-        val notices = noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(ids)
+        val notices = noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(ids)
             .groupBy { it.invoiceId }
         val withPdf = documentRepository.findInvoiceIdsIn(ids).toSet()
         val today = today()
@@ -124,7 +124,7 @@ class AssociationBillingService(
     fun invoice(userId: UUID, invoiceId: UUID): AssociationInvoiceDetailDto {
         val invoice = visibleInvoice(userId, invoiceId)
         val lastDebit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).lastOrNull()
-        val notices = noticeRepository.findByInvoiceIdInAndSentAtIsNotNullAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id))
+        val notices = noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id))
         val display = BillingInvoiceDisplay.of(invoice, lastDebit, notices, today())
         val donationsByMonth = BillingPeriod.rowsBySourceMonth(invoiceDonationRepository.findInvoiceDonations(invoice.id))
         val lines = lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id).map { line ->

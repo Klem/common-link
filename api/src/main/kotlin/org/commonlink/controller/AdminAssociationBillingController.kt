@@ -85,13 +85,14 @@ class AdminAssociationBillingController(
     ): ResponseEntity<BillingContestResultDto> =
         ResponseEntity.ok(contestService.contest(associationId, invoiceId, UUID.fromString(principal.username)))
 
-    /** Lifts the contestation: the debit pass takes the invoice back where it was, or hands it over by hand if too late. */
+    /** Lifts the contestation: the debit pass takes the invoice back where it was, or presents it again if too late. */
     @PostMapping("/{invoiceId}/resume")
     @Operation(
         summary = "Lift the contestation of an invoice",
         description = "The debit pass takes the invoice back where it was. An invoice announced as a debit whose " +
-            "reminder day is reached can no longer be debited in time: it becomes SETTLEMENT_FAILED " +
-            "(CONTEST_LIFTED_TOO_LATE), handled by hand, and the finance team is alerted.",
+            "reminder day is reached can no longer be debited in time: it becomes NOTICE_DUE, a new presentation of the " +
+            "same amount is announced to the association by e-mail (not counted, never a transfer), and the finance " +
+            "team is alerted.",
     )
     @ApiResponses(
         ApiResponse(

@@ -182,11 +182,19 @@ class BillingDebitFollower(
             null
         }
 
-    /** What the application does next for an invoice whose debit failed (the alert's next step, J12). */
+    /**
+     * What the application does next for an invoice whose debit failed (the alert's next step, J12). A failure on
+     * CommonLink's side or at Qonto is presented again without counting (notice `RETRY`, Julian, 15/12/2026), whatever
+     * the presentation: checked before the presentation number.
+     */
     private fun nextStep(applied: BillingDebitApplied, invoice: BillingInvoice): String = when (applied.invoiceStatus) {
         null -> "facture « ${invoice.status} » : rien d'automatique, vérifier dans Qonto"
         BillingInvoiceStatus.NOTICE_DUE ->
-            if (applied.presentation == BillingDebitStore.LAST_PRESENTATION) {
+            if (applied.failure == BillingDebitFailure.OUR_SIDE) {
+                "motif de notre côté (compte Qonto) : ne compte pas comme un refus ; vérifier le compte Qonto ; " + BillingDebitService.RETRY_NEXT_STEP
+            } else if (applied.failure == BillingDebitFailure.QONTO_DECLINED) {
+                "refusé ou annulé par Qonto, pas par la banque ; " + BillingDebitService.RETRY_NEXT_STEP
+            } else if (applied.presentation == BillingDebitStore.LAST_PRESENTATION) {
                 "report au prélèvement du 15 (au moins 10 jours après l'e-mail) annoncé par e-mail à l'association"
             } else {
                 "nouvelle présentation (au moins 10 jours après l'e-mail) annoncée par e-mail à l'association"
@@ -202,12 +210,11 @@ class BillingDebitFollower(
                     "campagne est publiée, autres factures dues « à régler par virement », e-mail 7 à l'association) ; " +
                     "mandat déjà remplacé : rien à annuler, prévenir l'association"
         }
+        // SETTLEMENT_FAILED: since Julian's rule of 15/12/2026, only a refund contested as unauthorized (MD01).
         else -> when (applied.failure) {
-            BillingDebitFailure.OUR_SIDE ->
-                "motif de notre côté (compte Qonto) : ne compte pas comme un refus ; vérifier le compte Qonto, puis demander un virement à l'association (référence : numéro de facture)"
             BillingDebitFailure.UNAUTHORIZED_REFUND ->
                 "remboursement pour prélèvement non autorisé : jamais présenté de nouveau ; traiter à la main avec l'association"
-            else -> "refusé par Qonto, pas par la banque : contacter l'association et lui demander un virement (référence : numéro de facture)"
+            else -> "facture « ${invoice.status} » : traiter à la main avec l'association"
         }
     }
 

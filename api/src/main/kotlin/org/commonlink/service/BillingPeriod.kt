@@ -72,7 +72,7 @@ object BillingPeriod {
     /**
      * Last day (Paris) on which the debit of [collectionDate] can still be created: the
      * [LAST_DEBIT_CREATION_BUSINESS_DAYS]th business day before it (12/01/2027 for the 15/01/2027). After it, the invoice
-     * is not debited (`TOO_LATE_TO_PRESENT`).
+     * is not debited on that date and is presented again (notice `RETRY`, [BillingDebitStore.retryBeforeDebit]).
      */
     fun lastDebitCreationDayOf(collectionDate: LocalDate): LocalDate =
         BusinessDayCalendar.minusBusinessDays(collectionDate, LAST_DEBIT_CREATION_BUSINESS_DAYS)

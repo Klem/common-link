@@ -24,6 +24,7 @@ import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.repository.DirectDebitMandateNoticeRepository
 import org.commonlink.service.BillingRevocationService
 import org.commonlink.service.BillingRevocationStore
+import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.service.BillingContestService
 import org.commonlink.service.BillingContestStore
@@ -131,6 +132,12 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     /** Set to lose the answer of the next debit creation (Qonto made it, CommonLink never heard back). */
     private var loseNextCreationAnswer = false
+
+    /** Set to have Qonto refuse the next debit creation (nothing created). */
+    private var refuseNextCreation = false
+
+    /** Set to have Qonto create the next debit with this amount instead of the invoice's. */
+    private var nextCreationAmount: BigDecimal? = null
     private val markedPaid = mutableListOf<String>()
 
     /** Status the Qonto invoices are read with (a transfer makes them `paid`, on 11/01/2027). */
@@ -148,7 +155,18 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         }
 
         override fun createDirectDebitSubscription(accessToken: String, draft: QontoDirectDebitDraft): QontoDirectDebitSubscription {
+            if (refuseNextCreation) {
+                refuseNextCreation = false
+                throw QontoRequestRefusedException("POST /v2/sepa/direct_debit_subscriptions", 422, "invalid")
+            }
             val created = fake.createDirectDebitSubscription(accessToken, draft)
+            nextCreationAmount?.let { other ->
+                nextCreationAmount = null
+                return QontoDirectDebitSubscription(
+                    created.id, created.mandateId, created.bankAccountId, created.initialCollectionDate, other,
+                    created.reference, created.status, created.nextCollectionDate, created.createdAt,
+                )
+            }
             if (loseNextCreationAnswer) {
                 loseNextCreationAnswer = false
                 throw QontoUnavailableException("POST /v2/sepa/direct_debit_subscriptions", 504)
@@ -335,16 +353,148 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `rejected on our side or declined by Qonto - SETTLEMENT_FAILED DEBIT_FAILED, presentation not counted`() {
+    fun `rejected on our side - NOTICE_DUE with a RETRY notice on that debit, presentation not counted, never a transfer`() {
         val (invoice, _) = sentInvoice()
 
-        debitEndingWith(invoice, "rejected", "configuration_error")
+        assertEquals(BillingDebitChange.FAILED, debitEndingWith(invoice, "rejected", "configuration_error"))
 
         val failed = invoiceRepository.findById(invoice.id).get()
-        assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, failed.status)
-        assertEquals(BillingInvoiceSettlementProblem.DEBIT_FAILED, failed.settlementProblem)
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, failed.status)
+        assertNull(failed.settlementProblem)
+        assertNull(failed.transferReason)
         assertEquals(1.toShort(), failed.presentation)
-        assertEquals(emptyList<BillingInvoiceNotice>(), notices(invoice))
+        val row = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        assertEquals(BillingDebitStatus.FAILED, row.status)
+        val notice = notices(invoice).single()
+        assertEquals(BillingInvoiceNoticeKind.RETRY, notice.kind)
+        assertEquals(row.id, notice.debitId)
+        assertEquals(1.toShort(), notice.presentation)
+        val detail = io.mockk.slot<String>()
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), capture(detail)) }
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
+        assertFalse(detail.captured.contains("demander un virement"))
+    }
+
+    @Test
+    fun `declined by Qonto on the postponed presentation - RETRY for presentation 3, dated as a new presentation, never a transfer`() {
+        val (invoice, _) = sentInvoice()
+        jdbc.update("UPDATE billing_invoices SET presentation = 3, notice_sent_at = sent_at WHERE id = ?", invoice.id)
+
+        assertEquals(BillingDebitChange.FAILED, debitEndingWith(invoice, "declined"))
+
+        val failed = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, failed.status)
+        assertEquals(3.toShort(), failed.presentation)
+        assertNull(failed.transferReason)
+        val notice = notices(invoice).single()
+        assertEquals(BillingInvoiceNoticeKind.RETRY, notice.kind)
+        assertEquals(3.toShort(), notice.presentation)
+        val detail = io.mockk.slot<String>()
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_FAILED, any(), capture(detail)) }
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
+        assertFalse(detail.captured.contains("report au prélèvement du 15"))
+
+        // Monday 18/01: the RETRY e-mail announces Thursday 28/01 (as a REFUSED), not the next 15th (15/02).
+        val emails = mockk<EmailService>(relaxed = true)
+        val sent = mutableListOf<DebitNoticeEmail>()
+        every { emails.sendDebitNotice(capture(sent)) } returns Unit
+        clocks(parisMorning(LocalDate.of(2027, 1, 18)))
+        assertEquals(1, noticeService(emails).sendDue(pass))
+        assertEquals(BillingInvoiceNoticeKind.RETRY, sent.single().kind)
+        assertEquals(LocalDate.of(2027, 1, 28), sent.single().collectionDate)
+        assertNull(sent.single().transferDeadline)
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.SENT, it.status)
+            assertEquals(LocalDate.of(2027, 1, 28), it.announcedSettlementDate)
+            assertEquals(3.toShort(), it.presentation)
+        }
+    }
+
+    @Test
+    fun `not created in time - RETRY without a debit, e-mail sent, then refused by the bank - counted from the unchanged presentation`() {
+        val (invoice, _) = sentInvoice()
+        val emails = mockk<EmailService>(relaxed = true)
+        val sent = mutableListOf<DebitNoticeEmail>()
+        every { emails.sendDebitNotice(capture(sent)) } returns Unit
+
+        // Wednesday 13/01: the last creation day of Friday 15/01 was Tuesday 12/01.
+        clocks(parisMorning(LocalDate.of(2027, 1, 13)))
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.NOTICE_DUE, it.status)
+            assertNull(it.settlementProblem)
+            assertEquals(1.toShort(), it.presentation)
+        }
+        assertEquals(emptyList<UUID>(), debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).map { it.id })
+        val retry = notices(invoice).single()
+        assertEquals(BillingInvoiceNoticeKind.RETRY, retry.kind)
+        assertNull(retry.debitId)
+        assertEquals(1.toShort(), retry.presentation)
+        // A second pass finds it no longer SENT: nothing more, one alert.
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+        assertEquals(1, notices(invoice).size)
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
+
+        // Thursday 14/01: the RETRY e-mail, new presentation on the first business day 10 days later.
+        clocks(parisMorning(LocalDate.of(2027, 1, 14)))
+        assertEquals(1, noticeService(emails).sendDue(pass))
+        val date = BillingPeriod.representationDateOf(LocalDate.of(2027, 1, 14))
+        assertEquals(BillingInvoiceNoticeKind.RETRY, sent.single().kind)
+        assertEquals(date, sent.single().collectionDate)
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.SENT, it.status)
+            assertEquals(date, it.announcedSettlementDate)
+            assertEquals(1.toShort(), it.presentation)
+        }
+
+        // Its window opens: created, then refused by the bank -> presentation 2 with e-mail 3, as after a 1st presentation.
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
+        debitAndEnd(invoice, "rejected", "insufficient_funds", "AM04")
+        val refused = invoiceRepository.findById(invoice.id).get()
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, refused.status)
+        assertEquals(2.toShort(), refused.presentation)
+        assertEquals(listOf(BillingInvoiceNoticeKind.RETRY, BillingInvoiceNoticeKind.REFUSED), notices(invoice).map { it.kind })
+        assertEquals(2.toShort(), notices(invoice).last().presentation)
+    }
+
+    @Test
+    fun `creation refused by Qonto, then created with another amount - each a RETRY on its own debit, never by hand`() {
+        val (invoice, _) = sentInvoice()
+
+        refuseNextCreation = true
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service().create(invoice, pass))
+
+        val refused = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
+        assertEquals(BillingDebitStatus.REFUSED, refused.status)
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.NOTICE_DUE, it.status)
+            assertNull(it.settlementProblem)
+            assertEquals(1.toShort(), it.presentation)
+        }
+        val first = notices(invoice).single()
+        assertEquals(BillingInvoiceNoticeKind.RETRY, first.kind)
+        assertEquals(refused.id, first.debitId)
+
+        // The notice left (store path): SENT again on its date, then created at Qonto with another amount.
+        val date = BillingPeriod.representationDateOf(LocalDate.of(2027, 1, 11))
+        assertTrue(noticeStore.claim(first.id, now, now.minus(BillingNoticeService.LEASE)))
+        assertTrue(noticeStore.markSent(first.id, date, now))
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
+        nextCreationAmount = BigDecimal("9.60")
+        assertEquals(BillingDebitOutcome.NOT_PRESENTED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+
+        val canceled = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).last()
+        assertEquals(BillingDebitStatus.CANCELED, canceled.status)
+        assertEquals("canceled", fake.getDirectDebitSubscription("at", canceled.qontoSubscriptionId!!).status)
+        invoiceRepository.findById(invoice.id).get().let {
+            assertEquals(BillingInvoiceStatus.NOTICE_DUE, it.status)
+            assertNull(it.settlementProblem)
+            assertEquals(1.toShort(), it.presentation)
+        }
+        assertEquals(listOf(BillingInvoiceNoticeKind.RETRY, BillingInvoiceNoticeKind.RETRY), notices(invoice).map { it.kind })
+        assertEquals(listOf(refused.id, canceled.id), notices(invoice).map { it.debitId })
+        io.mockk.verify(exactly = 2) { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, any(), any()) }
     }
 
     @Test
@@ -1007,7 +1157,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     @Test
-    fun `contested - listed, scheduled debit canceled by the pass step, neither debited nor reminded, lifted too late - by hand`() {
+    fun `contested - listed, scheduled debit canceled by the pass step, neither debited nor reminded, lifted too late - RETRY without a debit`() {
         val (invoice, _) = sentInvoice()
         val curatorId = associationProfileRepository.findById(invoice.associationId).get().user.id!!
         service().create(invoice, pass)
@@ -1040,10 +1190,15 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
         assertTrue(lifted.tooLate)
         val failed = invoiceRepository.findById(invoice.id).get()
-        assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, failed.status)
-        assertEquals(BillingInvoiceSettlementProblem.CONTEST_LIFTED_TOO_LATE, failed.settlementProblem)
+        assertEquals(BillingInvoiceStatus.NOTICE_DUE, failed.status)
+        assertNull(failed.settlementProblem)
+        assertEquals(1.toShort(), failed.presentation)
         assertNull(failed.contestedAt)
         assertNull(failed.contestedBy)
+        val retry = notices(invoice).single()
+        assertEquals(BillingInvoiceNoticeKind.RETRY, retry.kind)
+        assertNull(retry.debitId)
+        assertEquals(listOf(retry.id), noticeRepository.findToSend(now.plusSeconds(1)).map { it.id })
         val again = assertThrows<BillingContestConflictException> { contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 11), now) }
         assertEquals(BillingContestErrorCode.BILLING_INVOICE_NOT_CONTESTED, again.code)
     }

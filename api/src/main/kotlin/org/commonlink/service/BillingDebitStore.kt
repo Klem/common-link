@@ -76,7 +76,10 @@ data class BillingDebitApplied(
  *
  * Since F6, a failure moves the invoice as Julian's table says ([BillingDebitFailureClassifier]) and inserts the notice
  * to the association in the same transaction ([BillingInvoiceNotice], C1): at most 3 presentations (the invoice e-mail,
- * a new presentation, a postponement to a 15th), then « À régler par virement ».
+ * a new presentation, a postponement to a 15th), then « À régler par virement ». A debit that fails, or is not
+ * presented, through no fault of the association (refused or canceled by Qonto, rejected on CommonLink's side, not
+ * created in time, created with another amount) is presented again without counting ([retry], Julian, 15/12/2026):
+ * never a transfer for it.
  *
  * Instants come truncated to the microsecond from the callers (PostgreSQL precision).
  */
@@ -112,11 +115,31 @@ class BillingDebitStore(
             BillingInvoiceStatus.SENT, BillingInvoiceStatus.NOTICE_DUE, BillingInvoiceStatus.TRANSFER_DUE,
             BillingInvoiceStatus.SETTLEMENT_FAILED,
         )
+
+        /**
+         * [invoice] (locked by the caller, announced as a direct debit) to be presented again through no fault of the
+         * association (Julian, 15/12/2026): `NOTICE_DUE`, settlement problem cleared, and a
+         * [BillingInvoiceNoticeKind.RETRY] notice queued with [noticeRepository] in the caller's transaction (C1), for
+         * the invoice's current presentation (not counted: never `TRANSFER_DUE` for it). [debitId] is the failed debit
+         * created for this attempt, or null when there is none or when it may already carry a notice (`UNIQUE
+         * (debit_id)`). Shared with [BillingContestStore.lift].
+         */
+        fun retry(invoice: BillingInvoice, debitId: UUID?, noticeRepository: BillingInvoiceNoticeRepository, now: Instant) {
+            invoice.status = BillingInvoiceStatus.NOTICE_DUE
+            invoice.settlementProblem = null
+            invoice.updatedAt = now
+            noticeRepository.save(
+                BillingInvoiceNotice(
+                    id = UUID.randomUUID(), invoiceId = invoice.id, debitId = debitId, kind = BillingInvoiceNoticeKind.RETRY,
+                    presentation = invoice.presentation, createdAt = now, updatedAt = now,
+                ),
+            )
+        }
     }
 
     /**
-     * `SENT` invoice [invoiceId] is not debited, before any debit row (too late, no mandate in force, mandate replaced,
-     * Qonto invoice not payable): `SETTLEMENT_FAILED` for [problem].
+     * `SENT` invoice [invoiceId] is not debited, before any debit row (no mandate in force, mandate replaced, Qonto
+     * invoice not payable): `SETTLEMENT_FAILED` for [problem], by hand.
      *
      * @return false when the invoice is no longer `SENT`.
      */
@@ -126,6 +149,21 @@ class BillingDebitStore(
         invoice.status = BillingInvoiceStatus.SETTLEMENT_FAILED
         invoice.settlementProblem = problem
         invoice.updatedAt = now
+        return true
+    }
+
+    /**
+     * `SENT` invoice [invoiceId], announced as a direct debit, whose debit was not created at Qonto before the end of its
+     * window (C74), before any debit row: presented again ([retry], no debit id), the presentation not counted.
+     *
+     * @return false when the invoice is no longer `SENT` or not announced as a direct debit.
+     */
+    @Transactional
+    fun retryBeforeDebit(invoiceId: UUID, now: Instant): Boolean {
+        val invoice = invoiceRepository.findForUpdate(invoiceId)
+            ?.takeIf { it.status == BillingInvoiceStatus.SENT && it.announcedSettlement == BillingInvoiceSettlement.DIRECT_DEBIT }
+            ?: return false
+        retry(invoice, null, noticeRepository, now)
         return true
     }
 
@@ -208,24 +246,24 @@ class BillingDebitStore(
     }
 
     /**
-     * `REQUESTED` → `REFUSED` (nothing exists at Qonto: refused, or none created within the window); its invoice
-     * `DEBITING` → `SETTLEMENT_FAILED` for [problem].
+     * `REQUESTED` → `REFUSED` (nothing exists at Qonto: creation refused by Qonto, or none created within the window);
+     * its invoice `DEBITING` is presented again ([retry] with this debit's id), the presentation not counted.
      *
      * @return false when the debit is no longer `REQUESTED`.
      */
     @Transactional
-    fun markRefused(debitId: UUID, problem: BillingInvoiceSettlementProblem, now: Instant): Boolean {
+    fun markRefused(debitId: UUID, now: Instant): Boolean {
         val debit = requested(debitId) ?: return false
         debit.status = BillingDebitStatus.REFUSED
         debit.claimedAt = null
         debit.updatedAt = now
-        failInvoice(debit.invoiceId, problem, now)
+        retryInvoice(debit, now)
         return true
     }
 
     /**
      * `REQUESTED` → `CANCELED`: subscription [subscriptionId] was created with an amount other than the invoice's and
-     * canceled at Qonto (C79); its invoice → `SETTLEMENT_FAILED` (`AMOUNT_MISMATCH`).
+     * canceled at Qonto (C79); its invoice is presented again ([retry] with this debit's id), the presentation not counted.
      *
      * @return false when the debit is no longer `REQUESTED`.
      */
@@ -236,7 +274,7 @@ class BillingDebitStore(
         debit.qontoSubscriptionId = subscriptionId
         debit.claimedAt = null
         debit.updatedAt = now
-        failInvoice(debit.invoiceId, BillingInvoiceSettlementProblem.AMOUNT_MISMATCH, now)
+        retryInvoice(debit, now)
         return true
     }
 
@@ -303,8 +341,10 @@ class BillingDebitStore(
      * - refunded without a mandate in force: `TRANSFER_DUE` (`REFUND_WITHOUT_MANDATE`) with a `TRANSFER` notice;
      * - mandate revoked or blocked: `TRANSFER_DUE` (`MANDATE_REVOKED`), no invoice notice (the mandate, canceled at
      *   Qonto by the next pass, sends e-mail 7: [BillingRevocationService], F6 bis);
-     * - on CommonLink's side, declined by Qonto: `SETTLEMENT_FAILED` (`DEBIT_FAILED`); refunded as unauthorized:
-     *   `SETTLEMENT_FAILED` (`DEBIT_REVERSED`). Handled by hand, the presentation is not counted.
+     * - rejected for a reason on CommonLink's side, or declined or canceled by Qonto: presented again ([retry], notice
+     *   `RETRY`), the presentation not counted, never a transfer (Julian, 15/12/2026);
+     * - refunded as unauthorized (MD01): `SETTLEMENT_FAILED` (`DEBIT_REVERSED`), handled by hand, the presentation not
+     *   counted.
      * The invoice's payment date is cleared; [BillingInvoice.qontoMarkedPaidAt] stays until the invoice is marked unpaid
      * at Qonto.
      *
@@ -443,8 +483,7 @@ class BillingDebitStore(
         invoice.paidAt = null
         invoice.updatedAt = now
         when (failure) {
-            BillingDebitFailure.OUR_SIDE, BillingDebitFailure.QONTO_DECLINED ->
-                toManual(invoice, BillingInvoiceSettlementProblem.DEBIT_FAILED)
+            BillingDebitFailure.OUR_SIDE, BillingDebitFailure.QONTO_DECLINED -> retry(invoice, debit.id, noticeRepository, now)
             BillingDebitFailure.UNAUTHORIZED_REFUND -> toManual(invoice, BillingInvoiceSettlementProblem.DEBIT_REVERSED)
             BillingDebitFailure.REVOCATION -> toTransfer(invoice, debit, BillingInvoiceTransferReason.MANDATE_REVOKED, notice = false, now)
             BillingDebitFailure.REFUSED -> nextPresentation(invoice, debit, BillingInvoiceNoticeKind.REFUSED, now)
@@ -503,15 +542,14 @@ class BillingDebitStore(
         mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)) != null
 
     /**
-     * Invoice [invoiceId], `DEBITING` or `PAID`, → `SETTLEMENT_FAILED` for [problem]; its payment date is cleared. Joins
-     * the caller's transaction.
+     * The invoice of [debit], never presented to the bank (refused by Qonto, not created in time, another amount),
+     * presented again when still `DEBITING` or `PAID` ([retry] with [debit]'s id); its payment date is cleared. Joins the
+     * caller's transaction.
      */
-    private fun failInvoice(invoiceId: UUID, problem: BillingInvoiceSettlementProblem, now: Instant) {
-        val invoice = invoiceRepository.findForUpdate(invoiceId)
+    private fun retryInvoice(debit: BillingDebit, now: Instant) {
+        val invoice = invoiceRepository.findForUpdate(debit.invoiceId)
             ?.takeIf { it.status == BillingInvoiceStatus.DEBITING || it.status == BillingInvoiceStatus.PAID } ?: return
-        invoice.status = BillingInvoiceStatus.SETTLEMENT_FAILED
-        invoice.settlementProblem = problem
         invoice.paidAt = null
-        invoice.updatedAt = now
+        retry(invoice, debit.id, noticeRepository, now)
     }
 }

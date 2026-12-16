@@ -2,6 +2,7 @@ package org.commonlink.service
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingDebitStatus
@@ -105,18 +106,24 @@ class BillingContestServiceTest {
     }
 
     @Test
-    fun `lift too late - alert CONTEST_LIFTED_TOO_LATE with the debit date, lift in time - no alert`() {
-        val invoice = invoice(BillingInvoiceStatus.SETTLEMENT_FAILED)
+    fun `lift too late - alert with the debit date and the new presentation, lift in time - no alert`() {
+        val invoice = invoice(BillingInvoiceStatus.NOTICE_DUE)
         lastDebit(invoice, null)
         every { contestStore.lift(associationId, invoice.id, LocalDate.of(2027, 1, 11), now) } returns BillingContestLifted(invoice, tooLate = true)
 
         service().lift(associationId, invoice.id, curatorId)
 
+        val detail = slot<String>()
         verify {
             alerts.reportForSubject(
-                TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, match { it.contains("CONTEST_LIFTED_TOO_LATE") }, match { it.contains("15/01/2027") },
+                TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED,
+                match { it.contains("contestation levée trop tard") && it.contains("15/01/2027") },
+                capture(detail),
             )
         }
+        assertTrue(detail.captured.contains("15/01/2027"))
+        assertTrue(detail.captured.contains(BillingDebitService.RETRY_NEXT_STEP))
+        assertFalse(detail.captured.contains("virement ou"))
 
         every { contestStore.lift(associationId, invoice.id, any(), any()) } returns BillingContestLifted(invoice, tooLate = false)
         service().lift(associationId, invoice.id, curatorId)
