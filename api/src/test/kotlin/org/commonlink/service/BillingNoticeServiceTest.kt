@@ -247,8 +247,8 @@ class BillingNoticeServiceTest {
     }
 
     @Test
-    fun `transfer - e-mail 6 with our IBAN and BIC, variant B after a refund without mandate, no mandate read`() {
-        val invoice = invoice(status = BillingInvoiceStatus.TRANSFER_DUE, presentation = 1, reason = BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE)
+    fun `transfer - e-mail 6 with our IBAN and BIC after the postponement failed, no mandate read`() {
+        val invoice = invoice(status = BillingInvoiceStatus.TRANSFER_DUE, presentation = 3, reason = BillingInvoiceTransferReason.POSTPONEMENT_FAILED)
         val debit = debit(invoice)
         val notice = notice(invoice, debit, BillingInvoiceNoticeKind.TRANSFER)
         ready(invoice, debit, mandate = null)
@@ -257,7 +257,7 @@ class BillingNoticeServiceTest {
 
         assertEquals(BillingNoticeOutcome.SENT, service().send(notice, pass))
 
-        assertTrue(email.captured.afterRefund)
+        assertEquals(debit.collectionDate, email.captured.failedCollectionDate)
         assertEquals(account.iban, email.captured.creditorIban)
         assertEquals("QNTOFRP1XXX", email.captured.creditorBic)
         assertEquals("F-2027-001", email.captured.invoiceNumber)

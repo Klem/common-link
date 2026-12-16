@@ -1021,10 +1021,13 @@ enum class BillingInvoiceSettlementProblem {
  * entries).
  */
 enum class BillingInvoiceTransferReason {
-    /** The postponed presentation (the 3rd) failed too: article 31, the association receives e-mail 6 A. */
+    /** The postponed presentation (the 3rd) failed too: article 31, the association receives e-mail 6. */
     POSTPONEMENT_FAILED,
 
-    /** The debit was refunded to the association while no mandate is in force any more: e-mail 6 B. */
+    /**
+     * The debit was refunded to the association while no mandate is in force any more: no e-mail (6 B removed by
+     * Julian on 15/12/2026), an alert to finances@; taken up by the next mandate signed.
+     */
     REFUND_WITHOUT_MANDATE,
 
     /**

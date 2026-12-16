@@ -338,7 +338,8 @@ class BillingDebitStore(
      * ([BillingDebitFailureClassifier]) and moves an invoice still `DEBITING` or `PAID` (F6):
      * - refused by the bank, or refunded while a mandate is in force: next presentation (`NOTICE_DUE`, notice `REFUSED`,
      *   `REFUNDED` or `POSTPONED`); after the 3rd, `TRANSFER_DUE` (`POSTPONEMENT_FAILED`) with a `TRANSFER` notice;
-     * - refunded without a mandate in force: `TRANSFER_DUE` (`REFUND_WITHOUT_MANDATE`) with a `TRANSFER` notice;
+     * - refunded without a mandate in force: `TRANSFER_DUE` (`REFUND_WITHOUT_MANDATE`), no invoice notice (e-mail 6 B
+     *   removed by Julian on 15/12/2026: the invoice is taken up by the next mandate signed; finances@ is alerted);
      * - mandate revoked or blocked: `TRANSFER_DUE` (`MANDATE_REVOKED`), no invoice notice (the mandate, canceled at
      *   Qonto by the next pass, sends e-mail 7: [BillingRevocationService], F6 bis);
      * - rejected for a reason on CommonLink's side, or declined or canceled by Qonto: presented again ([retry], notice
@@ -491,7 +492,7 @@ class BillingDebitStore(
                 if (mandateInForce(invoice.associationId)) {
                     nextPresentation(invoice, debit, BillingInvoiceNoticeKind.REFUNDED, now)
                 } else {
-                    toTransfer(invoice, debit, BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE, notice = true, now)
+                    toTransfer(invoice, debit, BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE, notice = false, now)
                 }
         }
         return BillingDebitApplied(change, markedAtQonto, failure, invoice.status, invoice.presentation.toInt(), invoice.transferReason)

@@ -152,7 +152,7 @@ class EmailServiceStub : EmailService {
     }
 
     override fun sendTransferDue(email: TransferDueEmail) {
-        logger.info("Transfer request of invoice {} — would send (after refund: {}) to 1 recipient", email.invoiceNumber, email.afterRefund)
+        logger.info("Transfer request of invoice {} — would send to 1 recipient", email.invoiceNumber)
     }
 
     /** Logs e-mail 7 instead of sending it: its variant and invoice count only, no address, no IBAN. */

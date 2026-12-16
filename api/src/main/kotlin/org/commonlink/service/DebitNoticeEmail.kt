@@ -76,17 +76,15 @@ class DebitNoticeEmail(
  * Not a `data class`: [toString] prints neither the address nor an account.
  *
  * @param recipient The association's contact e-mail.
- * @param afterRefund Variant B (refunded while the mandate has ended); otherwise variant A (the postponement failed).
  * @param invoiceNumber The Qonto number of the invoice, also the transfer reference (J14).
  * @param billedMonth The month of the invoice's donations.
  * @param totalAmount The amount due, including VAT.
- * @param failedCollectionDate Variant A: the date of the postponed debit that failed.
+ * @param failedCollectionDate The date of the postponed debit that failed.
  * @param creditorIban Our IBAN (the settlement account).
  * @param creditorBic Our BIC, when Qonto gives it.
  */
 class TransferDueEmail(
     val recipient: String,
-    val afterRefund: Boolean,
     val invoiceNumber: String,
     val billedMonth: YearMonth,
     val totalAmount: BigDecimal,
@@ -103,5 +101,5 @@ class TransferDueEmail(
     fun subject(): String = "Facture n° $invoiceNumber à régler par virement"
 
     /** Neither the address nor an account. */
-    override fun toString(): String = "TransferDueEmail(invoiceNumber=$invoiceNumber, afterRefund=$afterRefund)"
+    override fun toString(): String = "TransferDueEmail(invoiceNumber=$invoiceNumber)"
 }

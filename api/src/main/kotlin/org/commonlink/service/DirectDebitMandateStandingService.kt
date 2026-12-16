@@ -136,7 +136,7 @@ class DirectDebitMandateStandingService(
          * Whether signed mandate [mandate], once ended, suspends the collection: `CANCELED` by a revocation, or for an
          * unknown reason (mandates ended before F6 bis). A replacement never does.
          */
-        private fun suspends(mandate: DirectDebitMandate?): Boolean =
+        fun suspends(mandate: DirectDebitMandate?): Boolean =
             mandate?.status == DirectDebitMandateStatus.CANCELED && mandate.endReason?.isRevocation != false
     }
 

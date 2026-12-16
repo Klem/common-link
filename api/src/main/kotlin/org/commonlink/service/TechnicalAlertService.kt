@@ -271,7 +271,7 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
 
     /**
      * The postponed presentation of an invoice failed too (F6, decision 7, article 31): the invoice is to be paid by
-     * transfer, e-mail 6 A leaves; the formal notice is sent by hand. Copied to finances@.
+     * transfer, e-mail 6 leaves; the formal notice is sent by hand. Copied to finances@.
      */
     BILLING_INVOICE_TRANSFER_DUE("Facture à régler par virement : article 31", "ERROR", finance = true),
 

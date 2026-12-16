@@ -5,7 +5,6 @@ import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceNotice
 import org.commonlink.entity.BillingInvoiceNoticeKind
 import org.commonlink.entity.BillingInvoiceStatus
-import org.commonlink.entity.BillingInvoiceTransferReason
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.DirectDebitMandateVanishedException
@@ -167,7 +166,6 @@ class BillingNoticeService(
         val failedDebit = debitRepository.findById(notice.debitId!!).orElseThrow()
         val email = TransferDueEmail(
             recipient = recipient,
-            afterRefund = invoice.transferReason == BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE,
             invoiceNumber = invoice.qontoInvoiceNumber!!,
             billedMonth = invoice.periodMonth,
             totalAmount = invoice.totalAmount,

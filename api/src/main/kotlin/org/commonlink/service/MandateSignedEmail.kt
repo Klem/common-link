@@ -6,9 +6,10 @@ import java.time.YearMonth
 
 /**
  * The e-mail announcing the invoices due taken up on a newly signed SEPA direct debit mandate (billing sprint F6 bis,
- * plan H, K1), as handed to [EmailService.sendMandateSigned]. Built by [DirectDebitMandateNoticeService] when the notice
- * leaves: it is the prior notification of these debits (amounts, date, the new mandate's RUM and account, our ICS),
- * at least 10 days before their date. Never our IBAN: these invoices are debited.
+ * plan H; text of Julian of 15/12/2026), as handed to [EmailService.sendMandateSigned]. Built by
+ * [DirectDebitMandateNoticeService] when the notice leaves: it is the prior notification of these debits (amounts,
+ * date, the new mandate's RUM and account), at least 10 days before their date. Never our IBAN: these invoices are
+ * debited.
  *
  * Not a `data class`: [toString] prints neither the address nor an account.
  *
@@ -17,7 +18,8 @@ import java.time.YearMonth
  * @param collectionDate The debit date of every invoice listed.
  * @param maskedIban The debited account, masked as the mandate tab shows it.
  * @param uniqueMandateReference The RUM of the new mandate.
- * @param creditorIdentifier CommonLink's SEPA Creditor Identifier (ICS).
+ * @param collectionResumed The donation collection was suspended by the revocation of the previous mandate while a
+ *   campaign is published or paused, and resumes with this one: « La collecte de vos campagnes reprend. ».
  * @param invoices The invoices debited on [collectionDate], oldest first; never empty.
  */
 class MandateSignedEmail(
@@ -26,7 +28,7 @@ class MandateSignedEmail(
     val collectionDate: LocalDate,
     val maskedIban: String,
     val uniqueMandateReference: String,
-    val creditorIdentifier: String,
+    val collectionResumed: Boolean,
     val invoices: List<Invoice>,
 ) {
     /** One invoice debited: its number (also the debit reference), billed month and amount including VAT. */

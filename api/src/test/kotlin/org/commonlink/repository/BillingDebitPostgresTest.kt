@@ -5,7 +5,6 @@ import io.mockk.every
 import io.mockk.mockk
 import org.commonlink.config.BillingProperties
 import org.commonlink.config.QontoProperties
-import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceNotice
@@ -523,7 +522,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     }
 
     @Test
-    fun `refunded once the mandate ended - TRANSFER_DUE REFUND_WITHOUT_MANDATE with a TRANSFER notice`() {
+    fun `refunded once the mandate ended - TRANSFER_DUE REFUND_WITHOUT_MANDATE without any notice (e-mail 6 B removed)`() {
         val (invoice, mandate) = sentInvoice()
         service().create(invoice, pass)
         val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
@@ -538,7 +537,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         val refunded = invoiceRepository.findById(invoice.id).get()
         assertEquals(BillingInvoiceStatus.TRANSFER_DUE, refunded.status)
         assertEquals(BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE, refunded.transferReason)
-        assertEquals(BillingInvoiceNoticeKind.TRANSFER, notices(invoice).single().kind)
+        assertEquals(emptyList<BillingInvoiceNotice>(), notices(invoice))
     }
 
     @Test
@@ -809,10 +808,9 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun mandateNotices(emails: EmailService) = DirectDebitMandateNoticeService(
         mandateNoticeRepository, mandateRepository, invoiceRepository, campaignRepository, associationProfileRepository,
-        mandateNoticeStore, emails, alerts, creditor,
+        mandateNoticeStore, emails, alerts,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
-    private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
 
     @Test
     fun `revocation - a debit already sent to the bank is left to its outcome, the revocation is applied`() {
@@ -1291,7 +1289,6 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         // Wednesday 10/02: e-mail 6 A with our IBAN.
         clocks(parisMorning(LocalDate.of(2027, 2, 10)))
         assertEquals(1, noticeService(emails).sendDue(pass))
-        assertFalse(transfers.single().afterRefund)
         assertEquals(third, transfers.single().failedCollectionDate)
         assertEquals(pass.account.iban, transfers.single().creditorIban)
         assertEquals(0, noticeService(emails).sendDue(pass))

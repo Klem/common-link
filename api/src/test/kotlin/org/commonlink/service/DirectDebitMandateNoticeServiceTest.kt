@@ -4,7 +4,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.AssociationProfile
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceStatus
@@ -81,11 +80,9 @@ class DirectDebitMandateNoticeServiceTest {
         every { name } returns "Asso"
     }
 
-    private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
 
     private fun service() = DirectDebitMandateNoticeService(
         noticeRepository, mandateRepository, invoiceRepository, campaignRepository, profileRepository, store, emailService, alerts,
-        creditor,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** [notice] claimed, the mandate revoked with no newer one, [published] campaigns and [invoices] to pay by transfer. */
@@ -263,15 +260,28 @@ class DirectDebitMandateNoticeServiceTest {
         }
 
     /** [notice] claimed, the mandate [mandate], [invoices] taken up on it. */
-    private fun readySigned(notice: DirectDebitMandateNotice, invoices: List<BillingInvoice>, contact: String? = "contact@asso.example", mandate: DirectDebitMandate = signed) {
+    /**
+     * [notice] claimed for [mandate] (the new one by default), [invoices] announced on it, [previous] the association's
+     * older mandates (newest first) and [published] whether a campaign is published or paused.
+     */
+    private fun readySigned(
+        notice: DirectDebitMandateNotice,
+        invoices: List<BillingInvoice>,
+        contact: String? = "contact@asso.example",
+        mandate: DirectDebitMandate = signed,
+        previous: List<DirectDebitMandate> = emptyList(),
+        published: Boolean = false,
+    ) {
         every { store.claim(notice.id, now, now.minus(DirectDebitMandateNoticeService.LEASE)) } returns true
         every { mandateRepository.findById(signed.id!!) } returns Optional.of(mandate)
+        every { mandateRepository.findByAssociationIdOrderByCreatedAtDesc(associationId) } returns listOf(mandate) + previous
+        every { campaignRepository.existsByAssociationIdAndStatusIn(associationId, DirectDebitMandateRevocationGuard.PUBLISHED) } returns published
         every { invoiceRepository.findByAssociationIdAndAnnouncedMandateIdOrderByPeriodMonthAsc(associationId, signed.id!!) } returns invoices
         every { profileRepository.findById(associationId) } returns Optional.of(profile(contact))
     }
 
     @Test
-    fun `new mandate - date fixed first (first 15th at least 10 days after today), e-mail with RUM, masked account and ICS, invoices made SENT`() {
+    fun `new mandate - date fixed first (first 15th at least 10 days after today), e-mail with RUM and masked account, invoices made SENT`() {
         val notice = signedNotice()
         val invoices = listOf(takenUp("F-2027-001", YearMonth.of(2026, 12)), takenUp("F-2027-002", YearMonth.of(2027, 1)))
         readySigned(notice, invoices + invoice("F-2027-009", YearMonth.of(2027, 2)))
@@ -286,7 +296,7 @@ class DirectDebitMandateNoticeServiceTest {
         assertEquals(LocalDate.of(2027, 3, 4), email.captured.signedOn)
         assertEquals("RUM-2", email.captured.uniqueMandateReference)
         assertEquals("FR76 •••• •••• •••• •••• 0143", email.captured.maskedIban)
-        assertEquals("FR77ZZZ8B4614", email.captured.creditorIdentifier)
+        assertFalse(email.captured.collectionResumed)
         assertEquals(listOf("F-2027-001", "F-2027-002"), email.captured.invoices.map { it.number })
         assertEquals(BigDecimal("192.00"), email.captured.total())
         io.mockk.verifyOrder {
@@ -295,6 +305,34 @@ class DirectDebitMandateNoticeServiceTest {
             store.markSignedSent(notice.id, signed.id!!, invoices.map { it.id }, date, now)
         }
     }
+
+    @Test
+    fun `new mandate - the collection resumes only after a revocation while a campaign is published or paused`() {
+        val email = slot<MandateSignedEmail>()
+        every { emailService.sendMandateSigned(capture(email)) } returns Unit
+        val replaced = ended(DirectDebitMandateEndReason.REPLACED)
+        val revokedByAssociation = ended(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION)
+        val cases = listOf(
+            Triple(listOf(revokedByAssociation), true, true),
+            Triple(listOf(revokedByAssociation), false, false),
+            Triple(listOf(replaced), true, false),
+            Triple(emptyList<DirectDebitMandate>(), true, false),
+        )
+        cases.forEach { (previous, published, resumed) ->
+            val notice = signedNotice()
+            readySigned(notice, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))), previous = previous, published = published)
+            assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(notice))
+            assertEquals(resumed, email.captured.collectionResumed, "previous=${previous.map { it.endReason }} published=$published")
+        }
+    }
+
+    /** A signed mandate of the association, ended for [reason] before the new one. */
+    private fun ended(reason: DirectDebitMandateEndReason) = DirectDebitMandate(
+        id = UUID.randomUUID(), associationId = associationId, status = DirectDebitMandateStatus.CANCELED, qontoMandateId = "qm-0",
+        qontoClientId = "qc-1", uniqueMandateReference = "RUM-0", signedAt = now, requestedBy = UUID.randomUUID(),
+        requestedByEmail = "x@example.org", signerName = "A B", signerRole = "Président", authorised = true, requestedAt = now,
+        requestedIp = "127.0.0.1", revokedAt = revokedAt, endReason = reason, createdAt = now, updatedAt = now,
+    )
 
     @Test
     fun `new mandate - a date already fixed is reused while 10 days ahead, replaced once too close, never before a due date`() {

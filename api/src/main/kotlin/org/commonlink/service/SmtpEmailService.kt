@@ -583,7 +583,7 @@ class SmtpEmailService(
                 val alongside = email.alongsideMonth?.let { ", avec votre facture de ${MonthlyInvoiceTexts.month(it)}" } ?: ""
                 val url = escapeHtml(email.invoicesPageUrl!!)
                 listOf(
-                    "<p>Votre banque a de nouveau refusé le prélèvement de $amount pour $invoice.</p>",
+                    "<p>La nouvelle présentation du prélèvement de $amount pour $invoice n'a pas abouti.</p>",
                     "<p>Nous le reportons au prélèvement <strong>du $date</strong>, $account$alongside. Vous recevrez un rappel ${BillingPeriod.REMINDER_DAYS} jours avant.</p>",
                     "<p>Vous pouvez aussi la régler plus tôt par virement, au plus tard le ${MonthlyInvoiceTexts.longDate(email.transferDeadline!!)} : " +
                         "les coordonnées et la référence sont dans le détail de la facture, rubrique Facturation : <a href=\"$url\">$url</a></p>",
@@ -596,9 +596,9 @@ class SmtpEmailService(
 
     /**
      * Sends the request to pay an invoice by transfer (billing sprint F6), e-mail 6 of Julian's texts of 10/12/2026 word
-     * for word, with [BILLING_SIGNATURE_HTML]: variant A (the postponed debit failed) or B (refunded while the mandate has
-     * ended), then our transfer details (beneficiary, IBAN, BIC, amount, the invoice number as reference in bold). Every
-     * value is HTML-escaped.
+     * for word, with [BILLING_SIGNATURE_HTML]: the postponed debit failed (variant A, opening rewritten by Julian on
+     * 15/12/2026; variant B removed the same day), then our transfer details (beneficiary, IBAN, BIC, amount, the invoice
+     * number as reference in bold). Every value is HTML-escaped.
      */
     override fun sendTransferDue(email: TransferDueEmail) {
         val message = mailSender.createMimeMessage()
@@ -609,13 +609,8 @@ class SmtpEmailService(
         val amount = MonthlyInvoiceTexts.euros(email.totalAmount)
         val number = escapeHtml(email.invoiceNumber)
         val month = MonthlyInvoiceTexts.month(email.billedMonth)
-        val intro = if (email.afterRefund) {
-            "<p>Votre banque vous a remboursé le prélèvement de $amount de la facture CommonLink n° $number ($month). " +
-                "Cette facture reste due, et votre mandat de prélèvement a pris fin.</p>"
-        } else {
-            "<p>Votre banque a refusé le prélèvement du ${MonthlyInvoiceTexts.longDate(email.failedCollectionDate)} pour la facture " +
-                "CommonLink n° $number ($month), d'un montant de $amount. Nous ne la présenterons plus en prélèvement.</p>"
-        }
+        val intro = "<p>Le prélèvement du ${MonthlyInvoiceTexts.longDate(email.failedCollectionDate)} pour la facture " +
+            "CommonLink n° $number ($month), d'un montant de $amount, n'a pas abouti. Nous ne la présenterons plus en prélèvement.</p>"
         val details = """
             <p>Cette facture se règle par virement :</p>
             <ul>
@@ -679,9 +674,11 @@ class SmtpEmailService(
     }
 
     /**
-     * The e-mail announcing the invoices due on a newly signed mandate (billing sprint F6 bis, plan H). **Draft text
-     * (K1 of the F6 bis plan), pending Julian's own**: Klem's answer of 14/12/2026 « remplace » — this draft is used until
-     * Julian writes the text, which then replaces it word for word, here only (subject in [MandateSignedEmail.subject]).
+     * The e-mail announcing the invoices due on a newly signed mandate (billing sprint F6 bis, plan H), with
+     * [BILLING_SIGNATURE_HTML]: the signature date, then Julian's text of 15/12/2026 (Q5) word for word — « La collecte
+     * de vos campagnes reprend. » when it was suspended, the debit date in bold and the masked account, one line per
+     * invoice « facture n° … (mois) : montant », « Vous recevrez un rappel 5 jours avant. ». The new mandate's RUM follows
+     * the account, as in every other prior notification (e-mails 2 to 5). Never our IBAN. Every value is HTML-escaped.
      */
     override fun sendMandateSigned(email: MandateSignedEmail) {
         val message = mailSender.createMimeMessage()
@@ -689,24 +686,18 @@ class SmtpEmailService(
         helper.setFrom(from)
         helper.setTo(email.recipient)
         helper.setSubject(email.subject())
-        val rows = email.invoices.joinToString("\n") {
-            "<tr><td>${escapeHtml(it.number)}</td><td>${MonthlyInvoiceTexts.month(it.billedMonth)}</td>" +
-                "<td>${MonthlyInvoiceTexts.euros(it.totalAmount)}</td></tr>"
+        val lines = email.invoices.joinToString("\n") {
+            "<li>facture n° ${escapeHtml(it.number)} (${MonthlyInvoiceTexts.month(it.billedMonth)}) : " +
+                "${MonthlyInvoiceTexts.euros(it.totalAmount)}</li>"
         }
-        val reference = if (email.invoices.size == 1) {
-            "Le prélèvement apparaîtra sur votre relevé sous la référence ${escapeHtml(email.invoices.single().number)}"
-        } else {
-            "Chaque prélèvement apparaîtra sur votre relevé sous le numéro de sa facture"
-        }
-        val body = listOf(
+        val body = listOfNotNull(
             "<p>Bonjour,</p>",
-            "<p>Votre mandat de prélèvement a été signé le ${MonthlyInvoiceTexts.longDate(email.signedOn)}. Vos factures dues seront " +
-                "prélevées le <strong>${MonthlyInvoiceTexts.longDate(email.collectionDate)}</strong> sur le compte " +
-                "${escapeHtml(email.maskedIban)} (référence du mandat de prélèvement : ${escapeHtml(email.uniqueMandateReference)}) :</p>",
-            "<table>\n<tr><th>Facture</th><th>Mois</th><th>Montant</th></tr>\n$rows\n</table>",
-            "<p>Total : ${MonthlyInvoiceTexts.euros(email.total())}. $reference, créancier $CREDITOR_NAME, " +
-                "ICS ${escapeHtml(email.creditorIdentifier)}.</p>",
-            "<p>Pour toute question, contactez-nous à $FINANCE_CONTACT.</p>",
+            "<p>Votre mandat de prélèvement a été signé le ${MonthlyInvoiceTexts.longDate(email.signedOn)}.</p>",
+            if (email.collectionResumed) "<p>La collecte de vos campagnes reprend.</p>" else null,
+            "<p>Vos factures encore dues seront prélevées le <strong>${MonthlyInvoiceTexts.longDate(email.collectionDate)}</strong>, " +
+                "sur le compte ${escapeHtml(email.maskedIban)} (mandat de prélèvement RUM ${escapeHtml(email.uniqueMandateReference)}) :</p>",
+            "<ul>\n$lines\n</ul>",
+            "<p>Vous recevrez un rappel ${BillingPeriod.REMINDER_DAYS} jours avant.</p>",
         )
         setSignedHtml(helper, body.joinToString("\n"), BILLING_SIGNATURE_HTML)
         mailSender.send(message)

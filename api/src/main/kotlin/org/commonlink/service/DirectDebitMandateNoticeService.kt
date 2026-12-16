@@ -1,7 +1,7 @@
 package org.commonlink.service
 
-import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.BillingInvoiceStatus
+import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateNotice
 import org.commonlink.entity.DirectDebitMandateNoticeKind
 import org.commonlink.entity.DirectDebitMandateStatus
@@ -52,7 +52,7 @@ enum class DirectDebitMandateNoticeOutcome {
  * 4. the e-mail leaves ([EmailService.sendMandateRevoked]), then [DirectDebitMandateNoticeStore.markSent]; a failure
  *    releases the lease.
  *
- * **New mandate** ([DirectDebitMandateNoticeKind.SIGNED_WITH_DUE], [sendSigned]; text K1, a draft pending Julian's):
+ * **New mandate** ([DirectDebitMandateNoticeKind.SIGNED_WITH_DUE], [sendSigned]; Julian's text of 15/12/2026):
  * 1. the mandate is no longer in force → canceled (a revocation moves its invoices to a transfer, a replacement takes
  *    them up on the newer mandate);
  * 2. the invoices listed are those still `NOTICE_DUE` on that mandate and not contested; a contested one is left
@@ -74,7 +74,6 @@ class DirectDebitMandateNoticeService(
     private val store: DirectDebitMandateNoticeStore,
     private val emailService: EmailService,
     private val alerts: TechnicalAlertService,
-    private val creditor: SepaCreditorProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -207,7 +206,7 @@ class DirectDebitMandateNoticeService(
             collectionDate = date,
             maskedIban = IbanMask.mask(mandate.iban) ?: DirectDebitMandatePdfService.NOT_PROVIDED,
             uniqueMandateReference = mandate.uniqueMandateReference!!,
-            creditorIdentifier = creditor.ics,
+            collectionResumed = resumesCollection(mandate),
             invoices = invoices.map { MandateSignedEmail.Invoice(it.qontoInvoiceNumber!!, it.periodMonth, it.totalAmount) },
         )
         try {
@@ -219,6 +218,21 @@ class DirectDebitMandateNoticeService(
         store.markSignedSent(notice.id, mandate.id!!, invoices.map { it.id }, date, now())
         log.info("New mandate e-mail of mandate {} sent ({} invoices due on {})", mandate.id, invoices.size, date)
         return DirectDebitMandateNoticeOutcome.SENT
+    }
+
+    /**
+     * Whether signing [mandate] resumes the donation collection (Julian's text of 15/12/2026, « La collecte de vos
+     * campagnes reprend. »): the association's signed mandate before it suspended the collection
+     * ([DirectDebitMandateStandingService.suspends]: ended by a revocation) and a campaign is published or paused
+     * ([DirectDebitMandateRevocationGuard.PUBLISHED]), as e-mail 7 says the collection is suspended.
+     */
+    private fun resumesCollection(mandate: DirectDebitMandate): Boolean {
+        val previous = mandateRepository.findByAssociationIdOrderByCreatedAtDesc(mandate.associationId)
+            .dropWhile { it.id != mandate.id }
+            .drop(1)
+            .firstOrNull { it.signedAt != null }
+        return DirectDebitMandateStandingService.suspends(previous) &&
+            campaignRepository.existsByAssociationIdAndStatusIn(mandate.associationId, DirectDebitMandateRevocationGuard.PUBLISHED)
     }
 
     /** [notice] not sent this pass: lease released. */

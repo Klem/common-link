@@ -203,7 +203,8 @@ class BillingDebitFollower(
             BillingInvoiceTransferReason.POSTPONEMENT_FAILED ->
                 "article 31 : facture « à régler par virement », e-mail envoyé à l'association ; envoyer le préavis à la main"
             BillingInvoiceTransferReason.REFUND_WITHOUT_MANDATE ->
-                "plus de mandat de prélèvement en vigueur : facture « à régler par virement », e-mail envoyé à l'association"
+                "plus de mandat de prélèvement en vigueur : facture « à régler par virement », aucun e-mail (e-mail 6 B supprimé " +
+                    "le 15/12/2026) ; prévenir l'association à la main, la facture sera reprise par son prochain mandat de prélèvement"
             else ->
                 "mandat de prélèvement révoqué ou bloqué : jamais présenté de nouveau, facture « à régler par virement » ; " +
                     "s'il est encore en vigueur, CommonLink l'annule chez Qonto au passage suivant (collecte suspendue si une " +
