@@ -17,6 +17,7 @@ import org.commonlink.entity.DirectDebitMandateStatus.PENDING_SIGNATURE
 import org.commonlink.entity.DirectDebitMandateStatus.REPLACED
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.BillingSuspensionRepository
 import org.commonlink.repository.DirectDebitMandateDocumentRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -45,8 +46,11 @@ class DirectDebitMandateStandingServiceTest {
     private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
     private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
     private val transferDueReader = mockk<BillingTransferDueReader> { every { hasInvoiceToPayByTransfer(any()) } returns false }
+    private val suspensionRepository = mockk<BillingSuspensionRepository> {
+        every { findFirstByAssociationIdAndLiftedAtIsNull(any()) } returns null
+    }
     private val service = DirectDebitMandateStandingService(
-        mandateRepository, profileRepository, documentRepository, creditor, revocationGuard, transferDueReader,
+        mandateRepository, profileRepository, documentRepository, creditor, revocationGuard, transferDueReader, suspensionRepository,
     )
 
     private val associationId = UUID.randomUUID()
@@ -385,5 +389,65 @@ class DirectDebitMandateStandingServiceTest {
         every { profileRepository.findByUserId(userId) } returns Optional.empty()
 
         assertThrows<UserNotFoundException> { service.stateFor(userId) }
+    }
+
+    // ── Suspension for non-payment (billing sprint part 2, point 4) ─────────────
+
+    @Test
+    fun `non-payment - suspends the collection and blocks the publication with a mandate in force, without a revoked mandate`() {
+        val since = Instant.parse("2027-02-01T09:00:00Z")
+        val standing = DirectDebitMandateStandingService.standingOf(listOf(mandate(APPROVED)), on("2027-02-02"), since)
+
+        assertTrue(standing.suspendedForNonPayment)
+        assertTrue(standing.collectSuspended)
+        assertFalse(standing.canPublish)
+        assertFalse(standing.suspendedByRevocation)
+        assertNull(standing.revoked)
+        assertEquals(standing.active, standing.shown)
+
+        val lifted = DirectDebitMandateStandingService.standingOf(listOf(mandate(APPROVED)), on("2027-02-02"))
+        assertFalse(lifted.collectSuspended)
+        assertTrue(lifted.canPublish)
+    }
+
+    @Test
+    fun `non-payment - standing and isCollectSuspended read the suspension in force`() {
+        every { mandateRepository.findByAssociationIdOrderByCreatedAtDesc(associationId) } returns listOf(mandate(APPROVED))
+        service.clock = Clock.fixed(Instant.parse("2027-02-02T10:00:00Z"), ZoneOffset.UTC)
+        every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns
+            org.commonlink.entity.BillingSuspension(
+                associationId = associationId, suspendedAt = Instant.parse("2027-02-01T09:00:00Z"), suspendedBy = userId, reason = "Impayé",
+            )
+
+        assertTrue(service.isCollectSuspended(associationId))
+        assertFalse(service.standing(associationId).canPublish)
+        assertEquals(Instant.parse("2027-02-01T09:00:00Z"), service.standing(associationId).nonPaymentSuspendedSince)
+    }
+
+    @Test
+    fun `non-payment - the tab keeps its state and collectSuspended (revocation only), and gives the Paris date of the suspension`() {
+        givenMandates(mandate(APPROVED))
+        every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns
+            org.commonlink.entity.BillingSuspension(
+                associationId = associationId, suspendedAt = Instant.parse("2027-01-31T23:30:00Z"), suspendedBy = userId, reason = "Impayé",
+            )
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.ACTIVE, state.state)
+        assertFalse(state.collectSuspended)
+        assertNull(state.revokedOn)
+        assertEquals(on("2027-02-01"), state.nonPaymentSuspendedOn)
+
+        // Without a mandate at all: NONE, not REVOKED.
+        givenMandates()
+        assertEquals(DirectDebitMandateTabState.NONE, service.stateFor(userId).state)
+        assertEquals(on("2027-02-01"), service.stateFor(userId).nonPaymentSuspendedOn)
+    }
+
+    @Test
+    fun `non-payment - not suspended gives no date`() {
+        givenMandates(mandate(APPROVED))
+        assertNull(service.stateFor(userId).nonPaymentSuspendedOn)
     }
 }

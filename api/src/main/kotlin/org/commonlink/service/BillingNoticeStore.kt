@@ -94,6 +94,7 @@ class BillingNoticeStore(
         canceled(notice, now)
         invoice.status = BillingInvoiceStatus.TRANSFER_DUE
         invoice.transferReason = BillingInvoiceTransferReason.NO_MANDATE_IN_FORCE
+        invoice.toPayByTransferSince = now
         invoice.updatedAt = now
         return true
     }
@@ -113,6 +114,7 @@ class BillingNoticeStore(
         invoice.status = BillingInvoiceStatus.SETTLEMENT_FAILED
         invoice.settlementProblem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
         invoice.transferReason = null
+        invoice.toPayByTransferSince = now
         invoice.updatedAt = now
         return true
     }

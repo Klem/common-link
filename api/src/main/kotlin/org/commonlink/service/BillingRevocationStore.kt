@@ -65,6 +65,7 @@ class BillingRevocationStore(
                     invoice.status = BillingInvoiceStatus.TRANSFER_DUE
                     invoice.transferReason = BillingInvoiceTransferReason.MANDATE_REVOKED
                     invoice.settlementProblem = null
+                    invoice.toPayByTransferSince = now
                     invoice.updatedAt = now
                     invoiceNoticeRepository.cancelPending(id, now)
                     moved++

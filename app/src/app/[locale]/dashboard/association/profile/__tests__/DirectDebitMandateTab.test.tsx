@@ -38,6 +38,7 @@ const base: DirectDebitMandateStateDto = {
   revocationBlockedBy: null,
   revokedByAssociation: false,
   invoicesToPayByTransfer: false,
+  nonPaymentSuspendedOn: null,
 };
 
 const signed: Partial<DirectDebitMandateStateDto> = {
@@ -401,6 +402,30 @@ describe('DirectDebitMandateTab — lapsed', () => {
 
     expect(screen.getByText(/signing\.replacingTitle/)).toBeInTheDocument();
     expect(screen.queryByText('signer.title')).not.toBeInTheDocument();
+  });
+});
+
+describe('DirectDebitMandateTab — suspension for non-payment (B4c)', () => {
+  it('shows the banner first, in the J3 alert style, above an active mandate', () => {
+    const { container } = renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed, nonPaymentSuspendedOn: '2027-02-05' });
+
+    const banner = screen.getByRole('alert');
+    expect(banner).toHaveTextContent('nonPaymentSuspended {"date":"05/02/2027"}');
+    expect(banner).toHaveClass('pp-row', 'missing');
+    expect(container.children[0]).toHaveClass('card', 'no-hover', 'warn');
+    expect(container.children[0]).toContainElement(banner);
+  });
+
+  it('shows it with no mandate signed too', () => {
+    renderTab({ state: DirectDebitMandateTabState.NONE, nonPaymentSuspendedOn: '2027-02-05' });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('nonPaymentSuspended {"date":"05/02/2027"}');
+  });
+
+  it('shows nothing when not suspended', () => {
+    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed });
+
+    expect(screen.queryByText(/nonPaymentSuspended/)).not.toBeInTheDocument();
   });
 });
 

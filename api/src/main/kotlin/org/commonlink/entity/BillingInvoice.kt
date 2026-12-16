@@ -201,6 +201,15 @@ class BillingInvoice(
     var transferReason: BillingInvoiceTransferReason? = null,
 
     /**
+     * When the invoice last entered `TRANSFER_DUE` or `SETTLEMENT_FAILED` (billing sprint part 2, point 4, V124, B4a):
+     * read only while it is « à régler par virement »
+     * ([org.commonlink.service.BillingInvoiceDisplay.toPayByTransferSince]); null on the invoices that entered those
+     * statuses before V124 (no backfill).
+     */
+    @Column(name = "to_pay_by_transfer_since")
+    var toPayByTransferSince: Instant? = null,
+
+    /**
      * When a curator recorded that the association contests the amount (F6, V120, decision 9): no notice, reminder nor
      * debit until [org.commonlink.service.BillingContestService.resume]. Set with [contestedBy], or neither (CHECK).
      */

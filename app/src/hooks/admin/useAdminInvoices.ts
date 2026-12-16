@@ -10,6 +10,11 @@ interface UseAdminInvoicesReturn {
   isLoading: boolean;
   /** The last load failed. */
   loadFailed: boolean;
+  /**
+   * Number of loads finished so far (answered or failed, the dropped ones aside): lets a read that must follow the list,
+   * never run beside it, start once it is over (the card's suspension).
+   */
+  loadsFinished: number;
   /** Reads the list again (after a contestation, a lifting or a 409). */
   reload: () => void;
 }
@@ -23,6 +28,7 @@ export function useAdminInvoices(associationId: string): UseAdminInvoicesReturn 
   const [invoices, setInvoices] = useState<AdminBillingInvoiceDto[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadsFinished, setLoadsFinished] = useState(0);
   const [version, setVersion] = useState(0);
   const latest = useRef(0);
 
@@ -38,7 +44,10 @@ export function useAdminInvoices(associationId: string): UseAdminInvoicesReturn 
         if (request === latest.current) setLoadFailed(true);
       })
       .finally(() => {
-        if (request === latest.current) setIsLoading(false);
+        if (request === latest.current) {
+          setIsLoading(false);
+          setLoadsFinished((n) => n + 1);
+        }
       });
   }, [associationId, version]);
 
@@ -49,5 +58,5 @@ export function useAdminInvoices(associationId: string): UseAdminInvoicesReturn 
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
-  return { invoices, isLoading, loadFailed, reload };
+  return { invoices, isLoading, loadFailed, loadsFinished, reload };
 }

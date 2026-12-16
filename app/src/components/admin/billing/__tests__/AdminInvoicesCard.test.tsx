@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AdminInvoicesCard } from '../AdminInvoicesCard';
-import { contestAdminInvoice, getAdminInvoices, resumeAdminInvoice } from '@/lib/api/adminBilling';
+import {
+  contestAdminInvoice,
+  getAdminInvoices,
+  getAdminSuspension,
+  liftAdminSuspension,
+  resumeAdminInvoice,
+  suspendAdminAssociation,
+} from '@/lib/api/adminBilling';
 import { useToastStore } from '@/stores/toastStore';
 import {
   AdminBillingInvoiceStatus,
@@ -9,8 +16,12 @@ import {
   AdminBillingSettlementProblem,
   AdminBillingTransferReason,
   AdminInvoiceAction,
+  AdminSuspensionAction,
+  BILLING_SUSPENSION_REASON_MAX_LENGTH,
   adminInvoiceActionOf,
+  adminSuspensionActionOf,
   type AdminBillingInvoiceDto,
+  type AdminBillingSuspensionDto,
 } from '@/types/adminBilling';
 
 vi.mock('next-intl', () => {
@@ -23,11 +34,27 @@ vi.mock('@/lib/api/adminBilling', () => ({
   getAdminInvoices: vi.fn(),
   contestAdminInvoice: vi.fn(),
   resumeAdminInvoice: vi.fn(),
+  getAdminSuspension: vi.fn(),
+  suspendAdminAssociation: vi.fn(),
+  liftAdminSuspension: vi.fn(),
 }));
 
 const mockedGet = vi.mocked(getAdminInvoices);
 const mockedContest = vi.mocked(contestAdminInvoice);
 const mockedResume = vi.mocked(resumeAdminInvoice);
+const mockedGetSuspension = vi.mocked(getAdminSuspension);
+const mockedSuspend = vi.mocked(suspendAdminAssociation);
+const mockedLift = vi.mocked(liftAdminSuspension);
+
+/** Not suspended, nothing « à régler par virement » unless overridden. */
+const suspension = (overrides: Partial<AdminBillingSuspensionDto> = {}): AdminBillingSuspensionDto => ({
+  suspended: false,
+  suspendedAt: null,
+  suspendedByEmail: null,
+  reason: null,
+  hasInvoiceToPayByTransfer: false,
+  ...overrides,
+});
 
 const invoice = (overrides: Partial<AdminBillingInvoiceDto> = {}): AdminBillingInvoiceDto => ({
   id: 'inv-1',
@@ -44,6 +71,8 @@ const invoice = (overrides: Partial<AdminBillingInvoiceDto> = {}): AdminBillingI
   contestedAt: null,
   lastDebitStatus: null,
   lastDebitCollectionDate: null,
+  toPayByTransfer: false,
+  toPayByTransferSince: null,
   ...overrides,
 });
 
@@ -81,6 +110,7 @@ describe('AdminInvoicesCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useToastStore.setState({ toasts: [] });
+    mockedGetSuspension.mockResolvedValue(suspension());
   });
 
   it('shows one row per invoice: month, number, amount, status label, announced date, contestation', async () => {
@@ -247,5 +277,157 @@ describe('AdminInvoicesCard', () => {
 
     expect(screen.getByText('loading')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('error'));
+  });
+});
+
+describe('adminSuspensionActionOf — mirror of BillingSuspensionStore', () => {
+  it('suspended → lift; not suspended with an invoice « à régler par virement » → suspend; otherwise none', () => {
+    expect(adminSuspensionActionOf(suspension({ suspended: true, hasInvoiceToPayByTransfer: false }))).toBe(AdminSuspensionAction.LIFT);
+    expect(adminSuspensionActionOf(suspension({ hasInvoiceToPayByTransfer: true }))).toBe(AdminSuspensionAction.SUSPEND);
+    expect(adminSuspensionActionOf(suspension())).toBeNull();
+  });
+});
+
+describe('AdminInvoicesCard — suspension for non-payment', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useToastStore.setState({ toasts: [] });
+  });
+
+  const toPay = invoice({
+    status: AdminBillingInvoiceStatus.TRANSFER_DUE,
+    transferReason: AdminBillingTransferReason.POSTPONEMENT_FAILED,
+    toPayByTransfer: true,
+    toPayByTransferSince: '2027-01-20T09:00:00Z',
+  });
+
+  const reasonField = () => screen.getByLabelText('suspension.reason');
+
+  it('reads the suspension only once the list is received, never in parallel', async () => {
+    let releaseList: (value: AdminBillingInvoiceDto[]) => void = () => undefined;
+    mockedGet.mockReturnValue(new Promise((resolve) => { releaseList = resolve; }));
+    mockedGetSuspension.mockResolvedValue(suspension());
+    render(<AdminInvoicesCard associationId="assoc-1" />);
+
+    expect(mockedGetSuspension).not.toHaveBeenCalled();
+    releaseList([invoice()]);
+    await waitFor(() => expect(mockedGetSuspension).toHaveBeenCalledWith('assoc-1'));
+  });
+
+  it('says since when an invoice is « à régler par virement »', async () => {
+    mockedGet.mockResolvedValue([toPay, invoice({ id: 'inv-2', number: 'F-2026-010' })]);
+    await renderLoaded();
+
+    expect(within(rowOf('F-2027-001')).getByText('toPayByTransferSince 20/01/2027')).toBeInTheDocument();
+    expect(within(rowOf('F-2026-010')).queryByText(/^toPayByTransferSince/)).not.toBeInTheDocument();
+  });
+
+  it('offers no suspension while nothing is « à régler par virement »', async () => {
+    mockedGet.mockResolvedValue([invoice()]);
+    await renderLoaded();
+
+    await waitFor(() => expect(mockedGetSuspension).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'suspension.suspend' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'suspension.lift' })).not.toBeInTheDocument();
+  });
+
+  it('refuses a blank reason on the spot, then suspends with the trimmed reason', async () => {
+    mockedGet.mockResolvedValue([toPay]);
+    mockedGetSuspension.mockResolvedValue(suspension({ hasInvoiceToPayByTransfer: true }));
+    mockedSuspend.mockResolvedValue(suspension({
+      suspended: true, suspendedAt: '2027-02-05T10:00:00Z', suspendedByEmail: 'curator@x.org', reason: 'Relance sans réponse',
+      hasInvoiceToPayByTransfer: true,
+    }));
+    await renderLoaded();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'suspension.suspend' }));
+    expect(screen.getByText('suspension.suspendTitle')).toBeInTheDocument();
+    fireEvent.change(reasonField(), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'suspension.suspendConfirm' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('suspension.reasonRequired');
+    expect(mockedSuspend).not.toHaveBeenCalled();
+
+    fireEvent.change(reasonField(), { target: { value: '  Relance sans réponse  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'suspension.suspendConfirm' }));
+
+    await waitFor(() => expect(screen.queryByText('suspension.suspendTitle')).not.toBeInTheDocument());
+    expect(mockedSuspend).toHaveBeenCalledWith('assoc-1', 'Relance sans réponse');
+    expect(screen.getByText('suspension.suspendedSince 05/02/2027 | curator@x.org')).toBeInTheDocument();
+    expect(screen.getByText('suspension.reasonLine Relance sans réponse')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'suspension.lift' })).toBeInTheDocument();
+  });
+
+  it('refuses a reason longer than 500 characters on the spot', async () => {
+    mockedGet.mockResolvedValue([toPay]);
+    mockedGetSuspension.mockResolvedValue(suspension({ hasInvoiceToPayByTransfer: true }));
+    await renderLoaded();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'suspension.suspend' }));
+    fireEvent.change(reasonField(), { target: { value: 'x'.repeat(BILLING_SUSPENSION_REASON_MAX_LENGTH + 1) } });
+    fireEvent.click(screen.getByRole('button', { name: 'suspension.suspendConfirm' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('suspension.reasonTooLong');
+    expect(mockedSuspend).not.toHaveBeenCalled();
+  });
+
+  it('lifts the suspension with its reason, and shows nothing more once lifted', async () => {
+    mockedGet.mockResolvedValue([toPay]);
+    mockedGetSuspension.mockResolvedValue(suspension({
+      suspended: true, suspendedAt: '2027-02-05T10:00:00Z', suspendedByEmail: 'curator@x.org', reason: 'Relance', hasInvoiceToPayByTransfer: true,
+    }));
+    mockedLift.mockResolvedValue(suspension({ hasInvoiceToPayByTransfer: true }));
+    await renderLoaded();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'suspension.lift' }));
+    expect(screen.getByText('suspension.liftTitle')).toBeInTheDocument();
+    fireEvent.change(reasonField(), { target: { value: 'Échéancier accordé' } });
+    fireEvent.click(screen.getByRole('button', { name: 'suspension.liftConfirm' }));
+
+    await waitFor(() => expect(mockedLift).toHaveBeenCalledWith('assoc-1', 'Échéancier accordé'));
+    await waitFor(() => expect(screen.queryByText(/^suspension\.suspendedSince/)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'suspension.suspend' })).toBeInTheDocument();
+  });
+
+  it('a 409 → toast, the dialog closed, and the list then the suspension read again', async () => {
+    mockedGet.mockResolvedValue([toPay]);
+    mockedGetSuspension.mockResolvedValueOnce(suspension({ hasInvoiceToPayByTransfer: true }));
+    mockedSuspend.mockRejectedValue({ response: { status: 409, data: { code: 'BILLING_ALREADY_SUSPENDED' } } });
+    mockedGetSuspension.mockResolvedValueOnce(suspension({
+      suspended: true, suspendedAt: '2027-02-05T10:00:00Z', suspendedByEmail: 'other@x.org', reason: 'Déjà', hasInvoiceToPayByTransfer: true,
+    }));
+    await renderLoaded();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'suspension.suspend' }));
+    fireEvent.change(reasonField(), { target: { value: 'Relance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'suspension.suspendConfirm' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'suspension.lift' })).toBeInTheDocument());
+    expect(screen.queryByText('suspension.suspendTitle')).not.toBeInTheDocument();
+    expect(mockedGet).toHaveBeenCalledTimes(2);
+    expect(mockedGetSuspension).toHaveBeenCalledTimes(2);
+    expect(useToastStore.getState().toasts.map((t) => [t.type, t.messageKey])).toEqual([['warning', 'errors.billingSuspensionChanged']]);
+  });
+
+  it('a 422 keeps the dialog open with the reason refused', async () => {
+    mockedGet.mockResolvedValue([toPay]);
+    mockedGetSuspension.mockResolvedValue(suspension({ hasInvoiceToPayByTransfer: true }));
+    mockedSuspend.mockRejectedValue({ response: { status: 422 } });
+    await renderLoaded();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'suspension.suspend' }));
+    fireEvent.change(reasonField(), { target: { value: 'Relance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'suspension.suspendConfirm' }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('suspension.invalidReason'));
+    expect(screen.getByText('suspension.suspendTitle')).toBeInTheDocument();
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it('says so when the suspension cannot be read', async () => {
+    mockedGet.mockResolvedValue([invoice()]);
+    mockedGetSuspension.mockRejectedValue(new Error('down'));
+    await renderLoaded();
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('suspension.error'));
   });
 });

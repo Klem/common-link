@@ -443,7 +443,8 @@
       "sessionExpired": "Your session has expired. Please log in again.",
       "sirenAlreadyRegistered": "This SIREN is already linked to another association on CommonLink. Contact us if you think this is a mistake.",
       "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us.",
-      "billingInvoiceChanged": "This invoice changed in the meantime: the list was reloaded."
+      "billingInvoiceChanged": "This invoice changed in the meantime: the list was reloaded.",
+      "billingSuspensionChanged": "The association's situation changed in the meantime: the card was refreshed."
     },
     "landingConfigSaved": "Landing page updated.",
     "landingLogoSaved": "Logo saved.",
@@ -625,7 +626,8 @@
           "SCHEDULE_MISSING": "Start or end date missing",
           "FISCAL_MANDATE_MISSING": "Fiscal mandate not signed",
           "RECEIPT_PREREQUISITES_MISSING": "Tax receipt information incomplete (signature, purpose or registered office address)",
-          "DIRECT_DEBIT_MANDATE_MISSING": "No SEPA direct debit mandate in force (never signed, revoked or lapsed)"
+          "DIRECT_DEBIT_MANDATE_MISSING": "No SEPA direct debit mandate in force (never signed, revoked or lapsed)",
+          "BILLING_SUSPENDED": "Collection suspended for non-payment by a curator"
         },
         "title": "Publish-attempt history"
       },
@@ -1099,7 +1101,26 @@
           "resumeMessage": "Invoice no. {number} of {month}, {amount}. Settlement resumes where it stood. If the reminder date of the announced direct debit has passed, the invoice is presented again, for the same amount, with an e-mail to the association.",
           "resumeConfirm": "Resume the invoice"
         },
-        "debitAlreadySent": "Invoice no. {number} of {month} contested, but its direct debit had already been sent to the bank: it can no longer be stopped. If the contestation is founded, the association is refunded by bank transfer, by hand."
+        "debitAlreadySent": "Invoice no. {number} of {month} contested, but its direct debit had already been sent to the bank: it can no longer be stopped. If the contestation is founded, the association is refunded by bank transfer, by hand.",
+        "toPayByTransferSince": "To pay by transfer since {date}",
+        "suspension": {
+          "error": "Unable to read the association's suspension for non-payment.",
+          "suspendedSince": "Collection suspended for non-payment since {date}, by {curator}.",
+          "reasonLine": "Reason: {reason}",
+          "suspend": "Suspend for non-payment",
+          "lift": "Lift the suspension",
+          "suspendTitle": "Suspend the collection for non-payment",
+          "suspendMessage": "Donations to the association's campaigns are refused and no campaign can be published while the suspension lasts; the campaigns keep their status. The 15-day delay after the notice is not checked by the application. No e-mail is sent to the association. The suspension is lifted automatically as soon as no invoice is “To pay by transfer” any more.",
+          "suspendConfirm": "Suspend the collection",
+          "liftTitle": "Lift the suspension for non-payment",
+          "liftMessage": "Donation collection and campaign publication are restored, even if invoices remain “To pay by transfer” (for example after a payment plan). No e-mail is sent to the association.",
+          "liftConfirm": "Lift the suspension",
+          "reason": "Reason (required)",
+          "reasonHint": "{count} / {max} characters. Kept in the compliance log, never sent to the association.",
+          "reasonRequired": "Give the reason.",
+          "reasonTooLong": "The reason must not exceed {max} characters.",
+          "invalidReason": "Reason refused: it is required and must not exceed {max} characters."
+        }
       }
     },
     "freezeScreen": {
@@ -1575,7 +1596,8 @@
             "blockedByCampaign": "The direct debit mandate cannot be revoked while a campaign is published or paused.",
             "blockedByInvoice": "The direct debit mandate cannot be revoked while an invoice remains to be paid."
           },
-          "revokeHint": "Revocation is possible when no campaign is published or paused and no invoice is due."
+          "revokeHint": "Revocation is possible when no campaign is published or paused and no invoice is due.",
+          "nonPaymentSuspended": "Donation collection for your campaigns suspended for non-payment since {date}. Pay the invoices marked “To pay by transfer” to restore it."
         },
         "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },
@@ -2013,7 +2035,8 @@
           "view": "View the direct debit mandate",
           "lapsed": "Direct debit mandate lapsed since {date}. Sign a new one before publishing your next campaign.",
           "loading": "Loading the direct debit mandate…",
-          "loadError": "Your direct debit mandate could not be loaded. Please try again in a few moments."
+          "loadError": "Your direct debit mandate could not be loaded. Please try again in a few moments.",
+          "nonPaymentSuspended": "Donation collection for your campaigns suspended for non-payment since {date}. Pay the invoices marked “To pay by transfer” to restore it."
         },
         "invoices": {
           "title": "Your invoices",
@@ -2670,7 +2693,9 @@
           "mandateMissing": "Fiscal mandate not signed — required to publish",
           "directDebitMissing": "Direct debit mandate not signed — required to publish",
           "directDebitLapsed": "Direct debit mandate lapsed (no direct debit for 36 months) — to renew before publishing",
-          "signDirectDebit": "Sign"
+          "signDirectDebit": "Sign",
+          "billingSuspended": "Collection suspended for non-payment — no publication until the invoices “To pay by transfer” are paid",
+          "viewBilling": "View billing"
         },
         "add": "Add",
         "cgu": {

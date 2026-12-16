@@ -1,5 +1,9 @@
 import api from '@/lib/api';
-import type { AdminBillingContestResultDto, AdminBillingInvoiceDto } from '@/types/adminBilling';
+import type {
+  AdminBillingContestResultDto,
+  AdminBillingInvoiceDto,
+  AdminBillingSuspensionDto,
+} from '@/types/adminBilling';
 
 /** Base of the curator's invoice routes of one association. */
 const base = (associationId: string) =>
@@ -36,3 +40,28 @@ export const resumeAdminInvoice = (associationId: string, invoiceId: string): Pr
   api
     .post<AdminBillingInvoiceDto>(`${base(associationId)}/${encodeURIComponent(invoiceId)}/resume`, null, SILENT)
     .then((r) => r.data);
+
+/** The suspension route of one association (billing sprint part 2, point 4). */
+const suspensionUrl = (associationId: string) =>
+  `/api/admin/associations/${encodeURIComponent(associationId)}/billing/suspension`;
+
+/**
+ * The association's suspension for non-payment: in force or not, and whether an invoice is « À régler par virement ».
+ * `GET /api/admin/associations/{associationId}/billing/suspension` (CURATOR, ADMIN; 404 for an unknown association)
+ */
+export const getAdminSuspension = (associationId: string): Promise<AdminBillingSuspensionDto> =>
+  api.get<AdminBillingSuspensionDto>(suspensionUrl(associationId), SILENT).then((r) => r.data);
+
+/**
+ * Suspends the association's collection for non-payment. `POST …/billing/suspension` with `{ reason }` → the state.
+ * 422 for a blank or too long reason; 409 `BILLING_NOTHING_TO_PAY_BY_TRANSFER` or `BILLING_ALREADY_SUSPENDED`.
+ */
+export const suspendAdminAssociation = (associationId: string, reason: string): Promise<AdminBillingSuspensionDto> =>
+  api.post<AdminBillingSuspensionDto>(suspensionUrl(associationId), { reason }, SILENT).then((r) => r.data);
+
+/**
+ * Lifts the suspension by hand. `DELETE …/billing/suspension` with `{ reason }` → the state. 422 for a blank or too
+ * long reason; 409 `BILLING_NOT_SUSPENDED`.
+ */
+export const liftAdminSuspension = (associationId: string, reason: string): Promise<AdminBillingSuspensionDto> =>
+  api.delete<AdminBillingSuspensionDto>(suspensionUrl(associationId), { ...SILENT, data: { reason } }).then((r) => r.data);

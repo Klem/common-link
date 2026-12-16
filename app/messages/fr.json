@@ -443,7 +443,8 @@
       "sessionExpired": "Votre session a expiré. Veuillez vous reconnecter.",
       "sirenAlreadyRegistered": "Ce SIREN est déjà rattaché à une autre association sur CommonLink. Contactez-nous si vous pensez qu'il s'agit d'une erreur.",
       "sirenRnaMismatch": "D'après le registre des entreprises, ce SIREN appartient à une autre association que votre numéro RNA. Vérifiez-le, ou contactez-nous.",
-      "billingInvoiceChanged": "Cette facture a changé entre-temps : la liste a été rechargée."
+      "billingInvoiceChanged": "Cette facture a changé entre-temps : la liste a été rechargée.",
+      "billingSuspensionChanged": "La situation de l'association a changé entre-temps : la carte a été actualisée."
     },
     "landingConfigSaved": "Landing page mise à jour.",
     "landingLogoSaved": "Logo enregistré.",
@@ -625,7 +626,8 @@
           "SCHEDULE_MISSING": "Date de début ou de fin non renseignée",
           "FISCAL_MANDATE_MISSING": "Mandat fiscal non signé",
           "RECEIPT_PREREQUISITES_MISSING": "Informations des reçus fiscaux incomplètes (signature, objet social ou adresse du siège)",
-          "DIRECT_DEBIT_MANDATE_MISSING": "Aucun mandat de prélèvement SEPA en vigueur (jamais signé, révoqué ou caduc)"
+          "DIRECT_DEBIT_MANDATE_MISSING": "Aucun mandat de prélèvement SEPA en vigueur (jamais signé, révoqué ou caduc)",
+          "BILLING_SUSPENDED": "Collecte suspendue pour impayé par un curateur"
         },
         "title": "Historique des tentatives de publication"
       },
@@ -1099,7 +1101,26 @@
           "resumeMessage": "Facture n° {number} de {month}, {amount}. Le règlement reprend là où il en était. Si la date de rappel du prélèvement annoncé est passée, la facture est présentée de nouveau, pour le même montant, avec un e-mail à l'association.",
           "resumeConfirm": "Reprendre la facture"
         },
-        "debitAlreadySent": "Facture n° {number} de {month} contestée, mais son prélèvement était déjà parti vers la banque : il ne peut plus être arrêté. Si la contestation est fondée, l'association est remboursée par virement, à la main."
+        "debitAlreadySent": "Facture n° {number} de {month} contestée, mais son prélèvement était déjà parti vers la banque : il ne peut plus être arrêté. Si la contestation est fondée, l'association est remboursée par virement, à la main.",
+        "toPayByTransferSince": "À régler par virement depuis le {date}",
+        "suspension": {
+          "error": "Impossible de lire la suspension pour impayé de l'association.",
+          "suspendedSince": "Collecte suspendue pour impayé depuis le {date}, par {curator}.",
+          "reasonLine": "Motif : {reason}",
+          "suspend": "Suspendre pour impayé",
+          "lift": "Lever la suspension",
+          "suspendTitle": "Suspendre la collecte pour impayé",
+          "suspendMessage": "Les dons aux campagnes de l'association sont refusés et aucune campagne ne peut être publiée tant que dure la suspension ; les campagnes gardent leur statut. Le délai de 15 jours après le préavis n'est pas vérifié par l'application. Aucun e-mail n'est envoyé à l'association. La suspension est levée automatiquement dès qu'aucune facture n'est plus « À régler par virement ».",
+          "suspendConfirm": "Suspendre la collecte",
+          "liftTitle": "Lever la suspension pour impayé",
+          "liftMessage": "La collecte des dons et la publication des campagnes sont rétablies, même si des factures restent « À régler par virement » (par exemple après un échéancier). Aucun e-mail n'est envoyé à l'association.",
+          "liftConfirm": "Lever la suspension",
+          "reason": "Motif (obligatoire)",
+          "reasonHint": "{count} / {max} caractères. Conservé au journal de conformité, jamais envoyé à l'association.",
+          "reasonRequired": "Indiquez le motif.",
+          "reasonTooLong": "Le motif ne doit pas dépasser {max} caractères.",
+          "invalidReason": "Motif refusé : il est obligatoire et ne doit pas dépasser {max} caractères."
+        }
       }
     },
     "freezeScreen": {
@@ -1575,7 +1596,8 @@
             "blockedByCampaign": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une campagne est publiée ou en pause.",
             "blockedByInvoice": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une facture reste à régler."
           },
-          "revokeHint": "Révocation possible quand aucune campagne n'est publiée ou en pause et qu'aucune facture n'est due."
+          "revokeHint": "Révocation possible quand aucune campagne n'est publiée ou en pause et qu'aucune facture n'est due.",
+          "nonPaymentSuspended": "Collecte de vos campagnes suspendue pour impayé depuis le {date}. Réglez les factures « À régler par virement » pour la rétablir."
         },
         "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },
@@ -2013,7 +2035,8 @@
           "view": "Voir le mandat de prélèvement",
           "lapsed": "Mandat de prélèvement caduc depuis le {date}. Signez-en un nouveau avant de publier votre prochaine campagne.",
           "loading": "Chargement du mandat de prélèvement…",
-          "loadError": "Impossible de charger votre mandat de prélèvement. Réessayez dans quelques instants."
+          "loadError": "Impossible de charger votre mandat de prélèvement. Réessayez dans quelques instants.",
+          "nonPaymentSuspended": "Collecte de vos campagnes suspendue pour impayé depuis le {date}. Réglez les factures « À régler par virement » pour la rétablir."
         },
         "invoices": {
           "title": "Vos factures",
@@ -2670,7 +2693,9 @@
           "mandateMissing": "Mandat fiscal non signé — requis pour publier",
           "directDebitMissing": "Mandat de prélèvement non signé — requis pour publier",
           "directDebitLapsed": "Mandat de prélèvement caduc (aucun prélèvement depuis 36 mois) — à renouveler pour publier",
-          "signDirectDebit": "Signer"
+          "signDirectDebit": "Signer",
+          "billingSuspended": "Collecte suspendue pour impayé — aucune publication tant que les factures « À régler par virement » ne sont pas réglées",
+          "viewBilling": "Voir la facturation"
         },
         "add": "Ajouter",
         "cgu": {

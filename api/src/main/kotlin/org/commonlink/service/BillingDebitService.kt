@@ -65,6 +65,7 @@ data class BillingDebitPassReport(
     val changes: Map<BillingDebitChange, Int>,
     val markedPaid: Int,
     val failed: Int,
+    val suspensionsLifted: Int = 0,
 )
 
 /**
@@ -87,8 +88,12 @@ data class BillingDebitPassReport(
  * 5. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
  * 6. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto (no
  *    automatic end of the mandate afterwards: Julian, 15/12, option 2);
- * 7. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
- *    connection ends the pass.
+ * 7. the suspensions for non-payment lifted when no invoice of their association is « à régler par virement » any more
+ *    ([BillingSuspensionService.liftIfNothingDue], billing sprint part 2, point 4: database only, so it runs even when
+ *    the Qonto connection was lost during the steps above; not when the debits are off or Qonto is not usable at the
+ *    start of the pass), each alerted to finances@;
+ * 8. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
+ *    connection ends the Qonto steps.
  *
  * **Creation** of a `SENT` invoice's debit, on its announced date as is (C75), from the
  * [BillingPeriod.DEBIT_CREATION_BUSINESS_DAYS]th business day before it to the
@@ -135,6 +140,7 @@ class BillingDebitService(
     private val revocationService: BillingRevocationService,
     private val mandateNoticeService: DirectDebitMandateNoticeService,
     private val newMandateStore: BillingNewMandateStore,
+    private val suspensionService: BillingSuspensionService,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val alerts: TechnicalAlertService,
@@ -243,6 +249,7 @@ class BillingDebitService(
         var notices = 0
         var markedPaid = 0
         var failed = 0
+        var suspensionsLifted = 0
         try {
             invoiceRepository.findToUnmarkPaid().forEach { invoice ->
                 if (!runOne(invoice.id) { if (follower.unmarkPaid(invoice, pass.accessToken)) markedUnpaid++ }) failed++
@@ -283,16 +290,21 @@ class BillingDebitService(
         } catch (ex: QontoUnauthorizedException) {
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
+        // Database only: after the Qonto steps (a transfer seen or a new mandate taken up may have settled the last invoice
+        // due), and even when the connection was lost in them.
+        suspensionService.suspendedAssociationIds().forEach { associationId ->
+            if (!runOne(associationId) { if (suspensionService.liftIfNothingDue(associationId)) suspensionsLifted++ }) failed++
+        }
         val report = BillingDebitPassReport(
             markedUnpaid, bankRevocations, revocations, takenUp, mandateNotices, transfers, contestCancels, reminders, notices, creations,
-            changes, markedPaid, failed,
+            changes, markedPaid, failed, suspensionsLifted,
         )
         log.info(
             "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} invoices taken up on a new mandate, " +
                 "{} mandate e-mails, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
-                "{} marked paid, {} failed",
+                "{} marked paid, {} suspensions lifted, {} failed",
             markedUnpaid, bankRevocations, revocations, takenUp, mandateNotices, transfers, contestCancels, reminders, notices, creations,
-            changes, markedPaid, failed,
+            changes, markedPaid, suspensionsLifted, failed,
         )
         return report
     }

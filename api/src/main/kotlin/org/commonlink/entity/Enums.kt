@@ -553,6 +553,11 @@ enum class CampaignReviewRefusalReason {
      */
     DIRECT_DEBIT_MANDATE_MISSING,
     CGU_NOT_ACCEPTED,
+    /**
+     * The association's collection is suspended for non-payment by a curator (billing sprint part 2, point 4, F9):
+     * no publication until it is lifted, whatever the mandate. Journal payload only, no database CHECK.
+     */
+    BILLING_SUSPENDED,
 }
 
 /**

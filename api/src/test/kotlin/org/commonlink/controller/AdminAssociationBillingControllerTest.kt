@@ -63,6 +63,7 @@ class AdminAssociationBillingControllerTest {
         status = BillingInvoiceStatus.SENT, settlementProblem = null, transferReason = null, presentation = 1,
         announcedSettlement = BillingInvoiceSettlement.DIRECT_DEBIT, announcedSettlementDate = LocalDate.of(2027, 1, 15),
         paidAt = null, contestedAt = contestedAt, lastDebitStatus = null, lastDebitCollectionDate = null,
+        toPayByTransfer = false, toPayByTransferSince = null,
     )
 
     @Test
@@ -95,6 +96,7 @@ class AdminAssociationBillingControllerTest {
             .andExpect(jsonPath("$[0].periodMonth").value("2026-12"))
             .andExpect(jsonPath("$[0].status").value("SENT"))
             .andExpect(jsonPath("$[0].presentation").value(1))
+            .andExpect(jsonPath("$[0].toPayByTransfer").value(false))
 
         every { service.list(associationId) } throws NotFoundException("Association not found")
         mockMvc.perform(get(base).with(curator)).andExpect(status().isNotFound)

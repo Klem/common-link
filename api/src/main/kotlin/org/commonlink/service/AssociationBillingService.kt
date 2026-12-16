@@ -23,6 +23,7 @@ import org.commonlink.repository.BillingInvoiceDonationRepository
 import org.commonlink.repository.BillingInvoiceLineRepository
 import org.commonlink.repository.BillingInvoiceNoticeRepository
 import org.commonlink.repository.BillingInvoiceRepository
+import org.commonlink.repository.BillingSuspensionRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.util.PageParams
 import org.springframework.data.domain.Page
@@ -58,6 +59,7 @@ class AssociationBillingService(
     private val monthlyInvoiceService: MonthlyInvoiceService,
     private val properties: BillingProperties,
     private val transferDueReader: BillingTransferDueReader,
+    private val suspensionRepository: BillingSuspensionRepository,
 ) {
     /** Clock of "today" and of the current month; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -180,7 +182,9 @@ class AssociationBillingService(
      * invoiced (the 1st of the next month), the day it is debited (the 15th of the next month) when the invoice e-mail
      * would announce a debit ([MonthlyInvoiceDeliverer.announcesDebit], so the screen never contradicts the e-mail; Klem,
      * 15/12/2026), and whether an invoice is to pay by
-     * transfer ([BillingTransferDueReader.hasInvoiceToPayByTransfer], the rule the « Mandat de prélèvement » tab reads too).
+     * transfer ([BillingTransferDueReader.hasInvoiceToPayByTransfer], the rule the « Mandat de prélèvement » tab reads too),
+     * and the Paris date since which the collection is suspended for non-payment (banner B4c, billing sprint part 2,
+     * point 4; the suspension in force, as [DirectDebitMandateStandingService.standing] reads it).
      *
      * @throws NotFoundException when the user has no association profile.
      */
@@ -210,6 +214,8 @@ class AssociationBillingService(
             nextInvoiceDate = next.atDay(1),
             nextDebitDate = if (debitAnnounced) debitDate else null,
             hasInvoiceToPayByTransfer = toPayByTransfer,
+            nonPaymentSuspendedOn = suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId)
+                ?.let { BillingPeriod.dayOf(it.suspendedAt) },
         )
     }
 

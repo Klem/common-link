@@ -152,6 +152,9 @@ function formatDay(day: string | null, locale: string): string {
  * « Nouveau mandat de prélèvement à signer » for a replacement and for a new signature after a revocation; « Annuler
  * cette demande » (Q6). One block order in every state (Klem, 16/12): status banner, mandate details, action row, then
  * the signer form; an action row outside a card keeps a card's bottom margin (`sdd-actions block`).
+ *
+ * Billing sprint part 2, point 4: while a curator suspends the collection for non-payment (`nonPaymentSuspendedOn`),
+ * banner B4c comes first in every state, in the J3 alert's style; nothing is shown at its lifting.
  */
 export function DirectDebitMandateTab({
   state,
@@ -576,6 +579,19 @@ export function DirectDebitMandateTab({
     </>
   );
 
+  // Banner B4c (billing sprint part 2, point 4): suspended for non-payment, in every state, in the place and style of
+  // the J3 alert; nothing at the lifting.
+  const nonPaymentBanner = state.nonPaymentSuspendedOn && (
+    <div className="card no-hover warn">
+      <div className="card-b">
+        <div className="pp-row missing" role="alert">
+          <div className="pp-row-ic">!</div>
+          <div className="pp-row-lbl">{t('nonPaymentSuspended', { date: formatDay(state.nonPaymentSuspendedOn, locale) })}</div>
+        </div>
+      </div>
+    </div>
+  );
+
   let body;
   switch (state.state) {
     case DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS:
@@ -598,6 +614,7 @@ export function DirectDebitMandateTab({
 
   return (
     <>
+      {nonPaymentBanner}
       {body}
       {revokeOpen && (
         <div className="ov on" onClick={() => setRevokeOpen(false)}>

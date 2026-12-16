@@ -141,6 +141,7 @@ const state = (tab: DirectDebitMandateTabState): DirectDebitMandateStateDto => (
   revocationBlockedBy: null,
   revokedByAssociation: false,
   invoicesToPayByTransfer: false,
+  nonPaymentSuspendedOn: null,
 });
 
 function renderPage(canCollect: boolean) {

@@ -2,8 +2,14 @@
 
 import { useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { contestAdminInvoice, resumeAdminInvoice } from '@/lib/api/adminBilling';
+import {
+  contestAdminInvoice,
+  liftAdminSuspension,
+  resumeAdminInvoice,
+  suspendAdminAssociation,
+} from '@/lib/api/adminBilling';
 import { useAdminInvoices } from '@/hooks/admin/useAdminInvoices';
+import { useAdminBillingSuspension } from '@/hooks/admin/useAdminBillingSuspension';
 import { useToastStore } from '@/stores/toastStore';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { formatDay, formatEur, monthYearLabel } from '@/components/billing/billingFormat';
@@ -11,7 +17,10 @@ import {
   AdminBillingInvoiceStatus,
   AdminInvoiceAction,
   AdminInvoiceSortKey,
+  AdminSuspensionAction,
+  BILLING_SUSPENSION_REASON_MAX_LENGTH,
   adminInvoiceActionOf,
+  adminSuspensionActionOf,
   defaultAdminInvoiceSortDirection,
   type AdminBillingInvoiceDto,
 } from '@/types/adminBilling';
@@ -25,18 +34,46 @@ interface Props {
 const httpStatusOf = (err: unknown): number | undefined =>
   (err as { response?: { status?: number } } | null)?.response?.status;
 
+/** Error of the reason field of a suspension or its lifting (value = i18n key under `curator.dossier.billing.suspension`). */
+const SuspensionReasonError = {
+  REQUIRED: 'reasonRequired',
+  TOO_LONG: 'reasonTooLong',
+} as const;
+type SuspensionReasonError = typeof SuspensionReasonError[keyof typeof SuspensionReasonError];
+
+/** Validation mirrored from `BillingSuspensionService` (rule 8): required after trim, at most 500 characters. */
+const suspensionReasonError = (reason: string): SuspensionReasonError | null => {
+  const trimmed = reason.trim();
+  if (trimmed.length === 0) return SuspensionReasonError.REQUIRED;
+  if (trimmed.length > BILLING_SUSPENSION_REASON_MAX_LENGTH) return SuspensionReasonError.TOO_LONG;
+  return null;
+};
+
 /**
  * Curator card « Factures CommonLink » of an association (billing sprint part 2, point 3): its invoices on the table
  * standard (`cm-table`; Mois and Montant TTC sorted client-side over the whole list the API returns), the internal status
  * with its reason in plain words, the date announced, the contestation, and per row « Contestation en cours » or
  * « Reprendre » behind a confirmation. After a contestation whose debit already left for the bank, a notice says so. A
- * 409 (the invoice changed meanwhile) → toast and the list read again. Loads independently by `associationId`; point 4
- * (suspension for non-payment) will add its actions here.
+ * 409 (the invoice changed meanwhile) → toast and the list read again. Loads independently by `associationId`.
+ *
+ * Point 4 (suspension for non-payment, F9): per invoice « à régler par virement », since when (B4a: the 15 days are
+ * the curator's call); the suspension in force (since when, by whom, why); « Suspendre pour impayé » while an invoice
+ * is « à régler par virement » and nothing is suspended, « Lever la suspension » while suspended, each behind a dialog
+ * with a required reason (same limits as the API: 422 otherwise). A 409 (the situation changed meanwhile) → toast and
+ * both reads again.
  */
 export function AdminInvoicesCard({ associationId }: Props) {
   const t = useTranslations('curator.dossier.billing');
   const locale = useLocale();
-  const { invoices, isLoading, loadFailed, reload } = useAdminInvoices(associationId);
+  // The suspension is read after each load of the list (never in parallel): `reload` reads both again.
+  const { invoices, isLoading, loadFailed, loadsFinished, reload } = useAdminInvoices(associationId);
+  const { suspension, loadFailed: suspensionLoadFailed, setSuspension } = useAdminBillingSuspension(associationId, loadsFinished);
+  const [suspensionPending, setSuspensionPending] = useState<AdminSuspensionAction | null>(null);
+  const [suspensionReason, setSuspensionReason] = useState('');
+  const [showReasonError, setShowReasonError] = useState(false);
+  /** The API refused the reason (422) although it passed the checks here. */
+  const [reasonRejected, setReasonRejected] = useState(false);
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
   const [sortKey, setSortKey] = useState<AdminInvoiceSortKey>(AdminInvoiceSortKey.PERIOD);
   const [sortDirection, setSortDirection] = useState<SortDirection>(
     defaultAdminInvoiceSortDirection[AdminInvoiceSortKey.PERIOD],
@@ -117,6 +154,50 @@ export function AdminInvoicesCard({ associationId }: Props) {
     }
   };
 
+  const openSuspensionDialog = (action: AdminSuspensionAction) => {
+    setSuspensionReason('');
+    setShowReasonError(false);
+    setReasonRejected(false);
+    setSuspensionPending(action);
+  };
+
+  const reasonError = suspensionReasonError(suspensionReason);
+
+  /** Suspends or lifts with the reason given, once it passes the same checks as the API. */
+  const confirmSuspension = async () => {
+    if (!suspensionPending) return;
+    if (reasonError) {
+      setShowReasonError(true);
+      return;
+    }
+    const action = suspensionPending;
+    setReasonRejected(false);
+    setSuspensionBusy(true);
+    const { addToast } = useToastStore.getState();
+    try {
+      const reason = suspensionReason.trim();
+      const state = action === AdminSuspensionAction.SUSPEND
+        ? await suspendAdminAssociation(associationId, reason)
+        : await liftAdminSuspension(associationId, reason);
+      setSuspension(state);
+      setSuspensionPending(null);
+    } catch (err) {
+      const status = httpStatusOf(err);
+      if (status === 422) {
+        setReasonRejected(true);
+      } else if (status === 409) {
+        setSuspensionPending(null);
+        addToast('warning', 'errors.billingSuspensionChanged');
+        reload();
+      } else {
+        setSuspensionPending(null);
+        addToast('error', 'errors.serverError');
+      }
+    } finally {
+      setSuspensionBusy(false);
+    }
+  };
+
   /** Sortable header: `<th aria-sort>` around the `th-sort` button, whose label says what a click does. */
   function sortHeader(key: AdminInvoiceSortKey, label: string, className?: string) {
     const active = sortKey === key;
@@ -177,6 +258,9 @@ export function AdminInvoicesCard({ associationId }: Props) {
                   <td>
                     {t(`status.${invoice.status}`)}
                     {reason && <p className="form-hint">{reason}</p>}
+                    {invoice.toPayByTransfer && invoice.toPayByTransferSince && (
+                      <p className="form-hint">{t('toPayByTransferSince', { date: instantDay(invoice.toPayByTransferSince) })}</p>
+                    )}
                   </td>
                   <td>{announcedOf(invoice)}</td>
                   <td>{invoice.contestedAt ? t('contestedOn', { date: instantDay(invoice.contestedAt) }) : '—'}</td>
@@ -206,9 +290,41 @@ export function AdminInvoicesCard({ associationId }: Props) {
     ? { number: numberOf(pending.invoice), month: monthOf(pending.invoice), amount: formatEur(pending.invoice.totalAmount, locale) }
     : {};
 
+  const suspensionAction = suspension ? adminSuspensionActionOf(suspension) : null;
+  const suspensionBlock = (
+    <>
+      {suspensionLoadFailed && <p className="form-error" role="alert">{t('suspension.error')}</p>}
+      {suspension?.suspended && suspension.suspendedAt && (
+        <div className="alert alert-warning mb-3" role="status">
+          <div>
+            {t('suspension.suspendedSince', {
+              date: instantDay(suspension.suspendedAt),
+              curator: suspension.suspendedByEmail ?? '—',
+            })}
+            {suspension.reason && <p className="form-hint">{t('suspension.reasonLine', { reason: suspension.reason })}</p>}
+          </div>
+        </div>
+      )}
+      {suspensionAction && (
+        <p>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={suspensionBusy}
+            onClick={() => openSuspensionDialog(suspensionAction)}
+          >
+            {t(`suspension.${suspensionAction}`)}
+          </button>
+        </p>
+      )}
+    </>
+  );
+
   return (
     <div className="cm-card">
       <div className="cm-card-title">{t('title')}</div>
+
+      {suspensionBlock}
 
       {debitsAlreadySent.map((invoice) => (
         <div key={invoice.id} className="alert alert-warning mb-3" role="status">
@@ -227,6 +343,39 @@ export function AdminInvoicesCard({ associationId }: Props) {
         onConfirm={() => { if (pending) void run(pending.invoice, pending.action); }}
         onCancel={() => setPending(null)}
       />
+
+      <ConfirmDialog
+        isOpen={suspensionPending !== null}
+        title={suspensionPending ? t(`suspension.${suspensionPending}Title`) : ''}
+        message={suspensionPending ? t(`suspension.${suspensionPending}Message`) : ''}
+        confirmLabel={suspensionPending ? t(`suspension.${suspensionPending}Confirm`) : undefined}
+        confirmDisabled={suspensionBusy}
+        variant="default"
+        onConfirm={() => { void confirmSuspension(); }}
+        onCancel={() => setSuspensionPending(null)}
+      >
+        <label className="cm-label" htmlFor="billing-suspension-reason">{t('suspension.reason')}</label>
+        <textarea
+          id="billing-suspension-reason"
+          className="cm-fi"
+          rows={3}
+          value={suspensionReason}
+          maxLength={BILLING_SUSPENSION_REASON_MAX_LENGTH}
+          onChange={(e) => setSuspensionReason(e.target.value)}
+          aria-invalid={showReasonError && reasonError !== null}
+          aria-describedby="billing-suspension-reason-hint"
+          disabled={suspensionBusy}
+        />
+        <p id="billing-suspension-reason-hint" className="form-hint">
+          {t('suspension.reasonHint', { count: suspensionReason.trim().length, max: BILLING_SUSPENSION_REASON_MAX_LENGTH })}
+        </p>
+        {showReasonError && reasonError && (
+          <p className="form-error" role="alert">{t(`suspension.${reasonError}`, { max: BILLING_SUSPENSION_REASON_MAX_LENGTH })}</p>
+        )}
+        {reasonRejected && !reasonError && (
+          <p className="form-error" role="alert">{t('suspension.invalidReason', { max: BILLING_SUSPENSION_REASON_MAX_LENGTH })}</p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

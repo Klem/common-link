@@ -66,6 +66,7 @@ const SUMMARY: AssociationBillingSummaryDto = {
   nextInvoiceDate: '2027-04-01',
   nextDebitDate: '2027-04-15',
   hasInvoiceToPayByTransfer: false,
+  nonPaymentSuspendedOn: null,
 };
 
 const MANDATE: DirectDebitMandateStateDto = {
@@ -91,6 +92,7 @@ const MANDATE: DirectDebitMandateStateDto = {
   revocationBlockedBy: null,
   revokedByAssociation: false,
   invoicesToPayByTransfer: false,
+  nonPaymentSuspendedOn: null,
 };
 
 const row = (overrides: Partial<AssociationInvoiceSummaryDto>): AssociationInvoiceSummaryDto => ({
@@ -326,6 +328,31 @@ describe('Billing page — « Comment vous payez »', () => {
     )).toHaveClass('pay-lead');
     expect(within(panel).getByRole('link', { name: 'Signer un nouveau mandat de prélèvement' }))
       .toHaveAttribute('href', '/fr/dashboard/association/profile?tab=debitMandate&sign=1');
+  });
+
+  it('suspended for non-payment (B4c): the alert first, above the active mandate', async () => {
+    mockSummary.mockResolvedValue({ ...SUMMARY, hasInvoiceToPayByTransfer: true, nonPaymentSuspendedOn: '2027-02-05' });
+    mockMandate.mockResolvedValue({ ...MANDATE, nonPaymentSuspendedOn: '2027-02-05' });
+    renderPage();
+    const panel = payPanel();
+
+    const alert = await within(panel).findByText(
+      'Collecte de vos campagnes suspendue pour impayé depuis le 05/02/2027. '
+      + 'Réglez les factures « À régler par virement » pour la rétablir.',
+    );
+    expect(alert).toHaveClass('pay-alert');
+    expect(await within(panel).findByText('Prélèvement le 15 de chaque mois.')).toBeInTheDocument();
+    expect(alert.compareDocumentPosition(within(panel).getByText('Prélèvement le 15 de chaque mois.')))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('not suspended for non-payment: no B4c alert', async () => {
+    renderPage();
+    const panel = payPanel();
+
+    expect(await within(panel).findByText('Prélèvement le 15 de chaque mois.')).toBeInTheDocument();
+    await waitFor(() => expect(mockSummary).toHaveBeenCalled());
+    expect(within(panel).queryByText(/suspendue pour impayé/)).not.toBeInTheDocument();
   });
 
   it('revoked otherwise (J3) with no invoice due: no transfer sentence', async () => {

@@ -806,7 +806,14 @@ class CampaignService(
         }
         // To be mirrored by PrePublishModal.tsx in SEPA mandate sprint S6.2 (rule 8): CommonLink's invoices are paid by
         // direct debit, so every publication needs a signed mandate that has not lapsed.
-        if (!directDebitMandateStandingService.standing(associationId).canPublish) {
+        // A suspension for non-payment (billing sprint part 2, point 4) blocks it too, journaled under its own reason: the
+        // mandate may well be in force then. Mirrored by PrePublishModal.tsx (nonPaymentSuspendedOn).
+        val standing = directDebitMandateStandingService.standing(associationId)
+        if (standing.suspendedForNonPayment) {
+            logRefusal(campaign, associationId, CampaignReviewRefusalReason.BILLING_SUSPENDED)
+            throw UnprocessableEntityException("Collection is suspended for non-payment: no campaign can go live")
+        }
+        if (!standing.canPublish) {
             logRefusal(campaign, associationId, CampaignReviewRefusalReason.DIRECT_DEBIT_MANDATE_MISSING)
             throw UnprocessableEntityException("An active direct debit mandate is required before going live")
         }

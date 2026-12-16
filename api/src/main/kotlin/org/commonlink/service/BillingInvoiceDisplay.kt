@@ -9,6 +9,7 @@ import org.commonlink.entity.BillingInvoiceNoticeKind
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceStatus
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -98,6 +99,18 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
                 BillingInvoiceStatus.SETTLEMENT_FAILED -> invoice.settlementProblem in TRANSFER_SETTLEMENT_PROBLEMS
                 else -> false
             }
+        }
+
+        /**
+         * Since when [invoice] is « à régler par virement » (billing sprint part 2, point 4, B4a; shown on the curator
+         * card): null unless [isToPayByTransfer]; a transfer invoice (`SENT`) since its e-mail ([BillingInvoice.sentAt]);
+         * otherwise since it entered `TRANSFER_DUE` or `SETTLEMENT_FAILED` ([BillingInvoice.toPayByTransferSince], null
+         * when that happened before V124).
+         */
+        fun toPayByTransferSince(invoice: BillingInvoice): Instant? = when {
+            !isToPayByTransfer(invoice) -> null
+            invoice.status == BillingInvoiceStatus.SENT -> invoice.sentAt
+            else -> invoice.toPayByTransferSince
         }
 
         /**

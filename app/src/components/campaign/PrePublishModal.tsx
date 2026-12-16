@@ -151,6 +151,9 @@ export function PrePublishModal({
   // DIRECT_DEBIT_MANDATE_MISSING, the server's `canPublish` = tab state ACTIVE — rule 8). Null while loading or when
   // the read failed: the row then stays neutral. Read after the fiscal mandate, never in parallel with it.
   const [directDebitState, setDirectDebitState] = useState<DirectDebitMandateTabState | null>(null);
+  // Suspension for non-payment (billing sprint part 2, point 4): publishing is refused while it lasts, whatever the
+  // mandate (`CampaignService.preparePublish`: BILLING_SUSPENDED — rule 8). Read with the mandate state.
+  const [nonPaymentSuspended, setNonPaymentSuspended] = useState(false);
   useEffect(() => {
     let cancelled = false;
     getMandateState()
@@ -162,7 +165,10 @@ export function PrePublishModal({
       .catch(() => undefined)
       .then(() => (cancelled ? undefined : getDirectDebitMandateState()))
       .then((state) => {
-        if (!cancelled && state) setDirectDebitState(state.state);
+        if (!cancelled && state) {
+          setDirectDebitState(state.state);
+          setNonPaymentSuspended(state.nonPaymentSuspendedOn !== null);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -216,7 +222,7 @@ export function PrePublishModal({
   const bankReady = bankResolved && bankStatus === BankSetupStatus.COMPLETED;
   const kybReady = verificationStatus === VerificationStatus.VERIFIED;
   const receiptsReady = mandateSigned === true && receiptMissing !== null && receiptMissing.length === 0;
-  const directDebitReady = directDebitState === DirectDebitMandateTabState.ACTIVE;
+  const directDebitReady = directDebitState === DirectDebitMandateTabState.ACTIVE && !nonPaymentSuspended;
   const accountComplete = bankReady && kybReady && receiptsReady && directDebitReady;
 
   const handlePublish = async () => {
@@ -376,7 +382,16 @@ export function PrePublishModal({
                     </Link>
                   </div>
                 )}
-                {directDebitState !== null && !directDebitReady && (
+                {nonPaymentSuspended && (
+                  <div className="pp-row missing">
+                    <div className="pp-row-ic">!</div>
+                    <div className="pp-row-lbl">{t('account.billingSuspended')}</div>
+                    <Link className="pp-row-link" href={`/${locale}${ROUTES.ASSOCIATION_BILLING}`}>
+                      {t('account.viewBilling')}
+                    </Link>
+                  </div>
+                )}
+                {directDebitState !== null && directDebitState !== DirectDebitMandateTabState.ACTIVE && (
                   <div className="pp-row missing">
                     <div className="pp-row-ic">!</div>
                     <div className="pp-row-lbl">

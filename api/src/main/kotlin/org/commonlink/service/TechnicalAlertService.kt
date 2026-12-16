@@ -297,6 +297,13 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
     /** An unexpected failure on one debit or reminder (F5); retried at the next pass. */
     BILLING_DEBIT_STEP_FAILED("Prélèvement de facture : échec inattendu", "ERROR"),
 
+    /**
+     * The debit pass lifted a suspension for non-payment because no invoice is « à régler par virement » any more
+     * (billing sprint part 2, point 4, F9): collection and publication are restored; no e-mail is sent to the
+     * association (B4b). Copied to finances@.
+     */
+    BILLING_SUSPENSION_LIFTED("Suspension pour impayé levée automatiquement", "WARN", finance = true),
+
     /** The whole debit pass failed (F5); retried at the next sweep. */
     BILLING_DEBIT_PASS_FAILED("Prélèvement de facture : passage en échec", "ERROR"),
 }

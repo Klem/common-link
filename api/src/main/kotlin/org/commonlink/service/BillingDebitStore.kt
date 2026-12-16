@@ -148,6 +148,7 @@ class BillingDebitStore(
         val invoice = invoiceRepository.findForUpdate(invoiceId)?.takeIf { it.status == BillingInvoiceStatus.SENT } ?: return false
         invoice.status = BillingInvoiceStatus.SETTLEMENT_FAILED
         invoice.settlementProblem = problem
+        invoice.toPayByTransferSince = now
         invoice.updatedAt = now
         return true
     }
@@ -485,7 +486,7 @@ class BillingDebitStore(
         invoice.updatedAt = now
         when (failure) {
             BillingDebitFailure.OUR_SIDE, BillingDebitFailure.QONTO_DECLINED -> retry(invoice, debit.id, noticeRepository, now)
-            BillingDebitFailure.UNAUTHORIZED_REFUND -> toManual(invoice, BillingInvoiceSettlementProblem.DEBIT_REVERSED)
+            BillingDebitFailure.UNAUTHORIZED_REFUND -> toManual(invoice, BillingInvoiceSettlementProblem.DEBIT_REVERSED, now)
             BillingDebitFailure.REVOCATION -> toTransfer(invoice, debit, BillingInvoiceTransferReason.MANDATE_REVOKED, notice = false, now)
             BillingDebitFailure.REFUSED -> nextPresentation(invoice, debit, BillingInvoiceNoticeKind.REFUSED, now)
             BillingDebitFailure.REFUNDED ->
@@ -498,10 +499,11 @@ class BillingDebitStore(
         return BillingDebitApplied(change, markedAtQonto, failure, invoice.status, invoice.presentation.toInt(), invoice.transferReason)
     }
 
-    /** [invoice] handled by hand for [problem]. */
-    private fun toManual(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem) {
+    /** [invoice] handled by hand for [problem] from [now] (the date the curator card reads, V124). */
+    private fun toManual(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem, now: Instant) {
         invoice.status = BillingInvoiceStatus.SETTLEMENT_FAILED
         invoice.settlementProblem = problem
+        invoice.toPayByTransferSince = now
     }
 
     /**
@@ -520,11 +522,12 @@ class BillingDebitStore(
         insertNotice(invoice, debit, noticeKind, now)
     }
 
-    /** [invoice] to be paid by transfer for [reason]; e-mail 6 queued when [notice]. */
+    /** [invoice] to be paid by transfer for [reason] from [now] (V124); e-mail 6 queued when [notice]. */
     private fun toTransfer(invoice: BillingInvoice, debit: BillingDebit, reason: BillingInvoiceTransferReason, notice: Boolean, now: Instant) {
         invoice.status = BillingInvoiceStatus.TRANSFER_DUE
         invoice.transferReason = reason
         invoice.settlementProblem = null
+        invoice.toPayByTransferSince = now
         if (notice) insertNotice(invoice, debit, BillingInvoiceNoticeKind.TRANSFER, now)
     }
 

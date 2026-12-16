@@ -17,6 +17,11 @@ interface Props {
    * shown only then.
    */
   hasInvoiceToPayByTransfer: boolean;
+  /**
+   * Day since which a curator suspended the collection for non-payment (billing sprint part 2, point 4): banner B4c at
+   * the top of the panel, whatever the mandate state; null when not suspended (nothing shown at the lifting).
+   */
+  nonPaymentSuspendedOn: string | null;
 }
 
 /** Settings, tab « Mandat de prélèvement ». */
@@ -36,8 +41,11 @@ function day(value: string | null, locale: string): string {
  * - REVOKED by the association's button (Q4): neutral information; otherwise (bank, writing, J3) the alert, the sentence
  *   on invoices due by transfer while one is, then « Signer un nouveau mandat de prélèvement » (signer form opened).
  * - NONE, SIGNATURE_IN_PROGRESS, LAPSED (absent from the mockup, approved texts): a sentence and a link to the tab.
+ *
+ * While the collection is suspended for non-payment, banner B4c (`pay-alert`, the alert of the revocation J3) comes
+ * first, above any of these.
  */
-export function BillingPaymentPanel({ mandate, isLoading, loadFailed, hasInvoiceToPayByTransfer }: Props) {
+export function BillingPaymentPanel({ mandate, isLoading, loadFailed, hasInvoiceToPayByTransfer, nonPaymentSuspendedOn }: Props) {
   const t = useTranslations('dashboard.association.billing.pay');
   const locale = useLocale();
   const href = (path: string) => `/${locale}${path}`;
@@ -117,6 +125,9 @@ export function BillingPaymentPanel({ mandate, isLoading, loadFailed, hasInvoice
   return (
     <section className="panel" aria-labelledby="billing-pay-title">
       <h2 id="billing-pay-title">{t('title')}</h2>
+      {nonPaymentSuspendedOn && (
+        <p className="pay-alert" role="alert">{t('nonPaymentSuspended', { date: formatDay(nonPaymentSuspendedOn, locale) })}</p>
+      )}
       {body}
     </section>
   );

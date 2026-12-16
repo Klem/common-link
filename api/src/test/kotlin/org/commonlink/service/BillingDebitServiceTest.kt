@@ -57,6 +57,7 @@ class BillingDebitServiceTest {
     private val revocations = mockk<BillingRevocationService>(relaxed = true)
     private val mandateNotices = mockk<DirectDebitMandateNoticeService>(relaxed = true)
     private val newMandates = mockk<BillingNewMandateStore>()
+    private val suspensions = mockk<BillingSuspensionService>(relaxed = true)
     private val qontoContext = mockk<BillingQontoContext>(relaxed = true)
     private val gateway = mockk<QontoGateway>()
     private val alerts = mockk<TechnicalAlertService>(relaxed = true)
@@ -71,7 +72,7 @@ class BillingDebitServiceTest {
 
     private fun service(enabled: Boolean = true, at: Instant = now) = BillingDebitService(
         invoiceRepository, debitRepository, mandateRepository, profileRepository, mandateService, store, follower, reminders,
-        notices, transfers, contests, revocations, mandateNotices, newMandates, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
+        notices, transfers, contests, revocations, mandateNotices, newMandates, suspensions, qontoContext, gateway, alerts, BillingProperties(debit = BillingProperties.Debit(enabled = enabled)),
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     /** A `SENT` invoice announced as a debit on [collectionDate], whose e-mail left on 01/01/2027 at 02:00 in Paris. */
@@ -177,6 +178,62 @@ class BillingDebitServiceTest {
             invoiceRepository.findToDebit(any())
             invoiceRepository.findToMarkPaid()
         }
+    }
+
+    /** An empty pass: Qonto usable, nothing to do in any Qonto step. */
+    private fun emptyPass() {
+        every { qontoContext.open() } returns pass
+        every { invoiceRepository.findToUnmarkPaid() } returns emptyList()
+        every { mandateRepository.findRevokedToApply(any()) } returns emptyList()
+        every { mandateRepository.findApprovedDueToAnnounce() } returns emptyList()
+        every { invoiceRepository.findToCheckAtQonto(any()) } returns emptyList()
+        every { invoiceRepository.findContestedDebiting() } returns emptyList()
+        every { reminders.sendDue() } returns 0
+        every { invoiceRepository.findToDebit(any()) } returns emptyList()
+        every { debitRepository.findRequestedToResume(any()) } returns emptyList()
+        every { debitRepository.findToFollow(any(), any(), any()) } returns emptyList()
+        every { invoiceRepository.findToMarkPaid() } returns emptyList()
+    }
+
+    @Test
+    fun `suspensions for non-payment (point 4) - each one in force offered to the automatic lifting after the Qonto steps, counted, a failure alerted and the others go on`() {
+        emptyPass()
+        val lifted = UUID.randomUUID()
+        val stillDue = UUID.randomUUID()
+        val broken = UUID.randomUUID()
+        every { suspensions.suspendedAssociationIds() } returns listOf(lifted, stillDue, broken)
+        every { suspensions.liftIfNothingDue(lifted) } returns true
+        every { suspensions.liftIfNothingDue(stillDue) } returns false
+        every { suspensions.liftIfNothingDue(broken) } throws IllegalStateException("boom")
+
+        val report = service().runPending()!!
+
+        assertEquals(1, report.suspensionsLifted)
+        assertEquals(1, report.failed)
+        verify(ordering = io.mockk.Ordering.ORDERED) {
+            invoiceRepository.findToMarkPaid()
+            suspensions.liftIfNothingDue(lifted)
+            suspensions.liftIfNothingDue(stillDue)
+            suspensions.liftIfNothingDue(broken)
+        }
+        verify { alerts.reportForSubject(TechnicalAlertKind.BILLING_DEBIT_STEP_FAILED, any(), any()) }
+    }
+
+    @Test
+    fun `suspensions for non-payment (point 4) - still offered to the lifting when Qonto refuses the token during the pass`() {
+        emptyPass()
+        every { invoiceRepository.findToUnmarkPaid() } throws org.commonlink.exception.QontoUnauthorizedException("list invoices", 401)
+        val suspended = UUID.randomUUID()
+        every { suspensions.suspendedAssociationIds() } returns listOf(suspended)
+        every { suspensions.liftIfNothingDue(suspended) } returns true
+
+        assertEquals(1, service().runPending()!!.suspensionsLifted)
+    }
+
+    @Test
+    fun `suspensions for non-payment (point 4) - not offered when the debits are off`() {
+        assertNull(service(enabled = false).runPending())
+        verify(exactly = 0) { suspensions.suspendedAssociationIds() }
     }
 
     @Test

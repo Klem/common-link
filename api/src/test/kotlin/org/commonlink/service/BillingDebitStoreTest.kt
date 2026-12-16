@@ -181,8 +181,23 @@ class BillingDebitStoreTest {
         assertEquals(BillingDebitFailure.UNAUTHORIZED_REFUND, applied.failure)
         assertEquals(BillingInvoiceStatus.SETTLEMENT_FAILED, invoice.status)
         assertEquals(BillingInvoiceSettlementProblem.DEBIT_REVERSED, invoice.settlementProblem)
+        assertEquals(now, invoice.toPayByTransferSince)
         assertEquals(1.toShort(), invoice.presentation)
         verify(exactly = 0) { noticeRepository.save(any()) }
+    }
+
+    @Test
+    fun `refused by the bank on the postponed presentation - TRANSFER_DUE POSTPONEMENT_FAILED, dated for the curator card (V124)`() {
+        val invoice = invoice(BillingInvoiceStatus.DEBITING, presentation = 3)
+        val debit = debit(invoice, BillingDebitStatus.SCHEDULED)
+
+        store.applyCollection(debit.id, collection("rejected", group = "insufficient_funds", code = "AM04"), now)
+
+        assertEquals(BillingInvoiceStatus.TRANSFER_DUE, invoice.status)
+        assertEquals(org.commonlink.entity.BillingInvoiceTransferReason.POSTPONEMENT_FAILED, invoice.transferReason)
+        assertEquals(now, invoice.toPayByTransferSince)
+        assertEquals(now, BillingInvoiceDisplay.toPayByTransferSince(invoice))
+        assertEquals(BillingInvoiceNoticeKind.TRANSFER, saved.single().kind)
     }
 
     @Test

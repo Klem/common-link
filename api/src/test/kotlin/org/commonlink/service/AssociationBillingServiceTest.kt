@@ -25,6 +25,7 @@ import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.BillableDonationDetailRow
 import org.commonlink.repository.BillingDebitRepository
+import org.commonlink.repository.BillingSuspensionRepository
 import org.commonlink.repository.BillingInvoiceDocumentRepository
 import org.commonlink.repository.BillingInvoiceDonationRepository
 import org.commonlink.repository.BillingInvoiceLineRepository
@@ -68,12 +69,15 @@ class AssociationBillingServiceTest {
     private val noticeRepository = mockk<BillingInvoiceNoticeRepository>()
     private val mandateRepository = mockk<DirectDebitMandateRepository>()
     private val monthlyInvoiceService = mockk<MonthlyInvoiceService>()
+    private val suspensionRepository = mockk<BillingSuspensionRepository> {
+        every { findFirstByAssociationIdAndLiftedAtIsNull(any()) } returns null
+    }
     private val transfer = BillingProperties.Transfer(iban = "FR7616958000010000000000000", bic = "QNTOFRP1XXX")
 
     private fun service(properties: BillingProperties = BillingProperties(transfer = transfer)) = AssociationBillingService(
         profileRepository, invoiceRepository, lineRepository, documentRepository, invoiceDonationRepository,
         debitRepository, noticeRepository, mandateRepository, monthlyInvoiceService, properties,
-        BillingTransferDueReader(invoiceRepository),
+        BillingTransferDueReader(invoiceRepository), suspensionRepository,
     ).apply { clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** 10 January 2027, 10:00 Paris. */

@@ -90,6 +90,9 @@ data class DirectDebitMandatePendingRequest(
  *   15/12), not the J3 alert. False without such a revoked mandate.
  * @param invoicesToPayByTransfer Whether an invoice is « À régler par virement » ([org.commonlink.service.BillingTransferDueReader]):
  *   the J3 sentence on invoices is shown only then.
+ * @param nonPaymentSuspendedOn Paris date since which a curator suspended the collection for non-payment (billing sprint
+ *   part 2, point 4): the tab and the Billing screen show banner B4c while set; null when not suspended. Independent of
+ *   [state] and [collectSuspended], which read the revocation only.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -114,4 +117,5 @@ data class DirectDebitMandateStateResponse(
     val revocationBlockedBy: DirectDebitMandateRevocationBlocker?,
     val revokedByAssociation: Boolean,
     val invoicesToPayByTransfer: Boolean,
+    val nonPaymentSuspendedOn: LocalDate? = null,
 )

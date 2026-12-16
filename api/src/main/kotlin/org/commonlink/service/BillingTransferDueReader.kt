@@ -1,5 +1,6 @@
 package org.commonlink.service
 
+import org.commonlink.entity.BillingInvoice
 import org.commonlink.repository.BillingInvoiceRepository
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -20,8 +21,16 @@ class BillingTransferDueReader(
      * on its candidates ([BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES]), a dozen rows a year at most.
      */
     @Transactional(readOnly = true)
-    fun hasInvoiceToPayByTransfer(associationId: UUID): Boolean =
+    fun hasInvoiceToPayByTransfer(associationId: UUID): Boolean = invoicesToPayByTransfer(associationId).isNotEmpty()
+
+    /**
+     * The uncontested invoices of association [associationId] to pay by transfer, by the rule of
+     * [hasInvoiceToPayByTransfer]: the invoices a suspension for non-payment is decided on (billing sprint part 2, point
+     * 4), named in its compliance journal entry.
+     */
+    @Transactional(readOnly = true)
+    fun invoicesToPayByTransfer(associationId: UUID): List<BillingInvoice> =
         invoiceRepository
             .findByAssociationIdAndStatusInAndContestedAtIsNull(associationId, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES)
-            .any { BillingInvoiceDisplay.isToPayByTransfer(it) }
+            .filter { BillingInvoiceDisplay.isToPayByTransfer(it) }
 }

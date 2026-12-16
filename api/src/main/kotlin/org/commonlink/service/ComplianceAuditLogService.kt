@@ -205,6 +205,21 @@ class ComplianceAuditLogService(
          * the association's user.
          */
         const val RECEIPT_SIGNATURE_ATTESTED = "RECEIPT_SIGNATURE_ATTESTED"
+
+        /**
+         * A curator suspended an association's donation collection for non-payment (billing sprint part 2, point 4, F9;
+         * [org.commonlink.service.BillingSuspensionStore.suspend]). Subject ASSOCIATION. Payload `{suspensionId, reason,
+         * invoices: [{id, number, toPayByTransferSince}]}` (the invoices « à régler par virement » at that instant);
+         * actor = the curator.
+         */
+        const val BILLING_SUSPENSION_DECIDED = "BILLING_SUSPENSION_DECIDED"
+
+        /**
+         * A suspension for non-payment was lifted ([org.commonlink.service.BillingSuspensionStore]). Subject ASSOCIATION.
+         * Payload `{suspensionId, cause, reason}`: cause `MANUAL` (actor = the curator, with their reason) or `AUTOMATIC`
+         * (the debit pass found no invoice « à régler par virement » any more; no actor, reason null).
+         */
+        const val BILLING_SUSPENSION_LIFTED = "BILLING_SUSPENSION_LIFTED"
     }
 
     /**

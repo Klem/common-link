@@ -116,6 +116,52 @@ export interface AdminBillingInvoiceDto {
   contestedAt: string | null;
   lastDebitStatus: AdminBillingDebitStatus | null;
   lastDebitCollectionDate: string | null;
+  /** The association reads « À régler par virement » for it (`BillingInvoiceDisplay.isToPayByTransfer`; contested: false). */
+  toPayByTransfer: boolean;
+  /** Since when it is « À régler par virement » (instant); null when it is not, or when not recorded (before V124). */
+  toPayByTransferSince: string | null;
+}
+
+/**
+ * Maximum length of a curator's reason to suspend or lift a suspension for non-payment, after trim (mirror of
+ * `BillingSuspensionService.REASON_MAX_LENGTH`; longer → 422).
+ */
+export const BILLING_SUSPENSION_REASON_MAX_LENGTH = 500;
+
+/**
+ * Suspension for non-payment of an association (billing sprint part 2, point 4), `GET`, `POST` and `DELETE
+ * /api/admin/associations/{associationId}/billing/suspension` (`AdminBillingSuspensionDto`).
+ */
+export interface AdminBillingSuspensionDto {
+  /** The collection is suspended for non-payment. */
+  suspended: boolean;
+  /** When the suspension in force was decided (instant); null when not suspended. */
+  suspendedAt: string | null;
+  /** E-mail of the curator who decided it; null when not suspended or unknown. */
+  suspendedByEmail: string | null;
+  /** The curator's reason; null when not suspended. */
+  reason: string | null;
+  /** An invoice is « À régler par virement »: the condition of a suspension (409 otherwise). */
+  hasInvoiceToPayByTransfer: boolean;
+}
+
+/** The suspension action the card offers (value = i18n key under `curator.dossier.billing.suspension`). */
+export const AdminSuspensionAction = {
+  /** « Suspendre pour impayé ». */
+  SUSPEND: 'suspend',
+  /** « Lever la suspension ». */
+  LIFT: 'lift',
+} as const;
+export type AdminSuspensionAction = typeof AdminSuspensionAction[keyof typeof AdminSuspensionAction];
+
+/**
+ * The suspension action of [suspension], mirror of `BillingSuspensionStore` in the API: suspended → lift it; not
+ * suspended and an invoice « À régler par virement » → suspend; otherwise none (409 `BILLING_NOTHING_TO_PAY_BY_TRANSFER`).
+ */
+export function adminSuspensionActionOf(suspension: AdminBillingSuspensionDto): AdminSuspensionAction | null {
+  if (suspension.suspended) return AdminSuspensionAction.LIFT;
+  if (suspension.hasInvoiceToPayByTransfer) return AdminSuspensionAction.SUSPEND;
+  return null;
 }
 
 /**

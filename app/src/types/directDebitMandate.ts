@@ -106,6 +106,12 @@ export interface DirectDebitMandateStateDto {
   revokedByAssociation: boolean;
   /** An invoice is « À régler par virement »: the J3 sentence on invoices is shown only then. */
   invoicesToPayByTransfer: boolean;
+  /**
+   * Day (`yyyy-MM-dd`, Paris) since which a curator suspended the collection for non-payment (billing sprint part 2,
+   * point 4): banner B4c in the tab and on the Billing screen, publication blocked; null when not suspended.
+   * Independent of `state` and `collectSuspended`, which are about a revocation only.
+   */
+  nonPaymentSuspendedOn: string | null;
 }
 
 /** Body of `POST …/signature` and `POST …/replacement`. */

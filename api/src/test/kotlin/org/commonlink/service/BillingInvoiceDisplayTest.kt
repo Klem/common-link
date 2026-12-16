@@ -279,4 +279,39 @@ class BillingInvoiceDisplayTest {
         assertFalse(BillingInvoiceDisplay.isToPayByTransfer(invoice(BillingInvoiceStatus.SENT, settlement = null)))
         BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES.forEach { assertTrue(it in BillingInvoiceDisplay.VISIBLE_STATUSES) }
     }
+
+    @Test
+    fun `toPayByTransferSince - the recorded entry, the e-mail of a transfer invoice, null otherwise (B4a)`() {
+        val entered = Instant.parse("2027-01-20T10:00:00Z")
+        val sent = Instant.parse("2027-01-01T01:00:00Z")
+
+        assertEquals(entered, BillingInvoiceDisplay.toPayByTransferSince(invoice(BillingInvoiceStatus.TRANSFER_DUE).apply { toPayByTransferSince = entered }))
+        assertNull(BillingInvoiceDisplay.toPayByTransferSince(invoice(BillingInvoiceStatus.TRANSFER_DUE)), "entered before V124")
+        assertEquals(
+            entered,
+            BillingInvoiceDisplay.toPayByTransferSince(
+                invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply {
+                    settlementProblem = BillingInvoiceSettlementProblem.DEBIT_REVERSED
+                    toPayByTransferSince = entered
+                },
+            ),
+        )
+        assertEquals(
+            sent,
+            BillingInvoiceDisplay.toPayByTransferSince(
+                invoice(BillingInvoiceStatus.SENT, BillingInvoiceSettlement.TRANSFER).apply { sentAt = sent; toPayByTransferSince = entered },
+            ),
+        )
+        // Not « à régler par virement »: no date, whatever is recorded.
+        assertNull(BillingInvoiceDisplay.toPayByTransferSince(invoice(BillingInvoiceStatus.TRANSFER_DUE).apply { toPayByTransferSince = entered; contestedAt = now }))
+        assertNull(
+            BillingInvoiceDisplay.toPayByTransferSince(
+                invoice(BillingInvoiceStatus.SETTLEMENT_FAILED).apply {
+                    settlementProblem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
+                    toPayByTransferSince = entered
+                },
+            ),
+        )
+        assertNull(BillingInvoiceDisplay.toPayByTransferSince(invoice(BillingInvoiceStatus.PAID).apply { toPayByTransferSince = entered }))
+    }
 }

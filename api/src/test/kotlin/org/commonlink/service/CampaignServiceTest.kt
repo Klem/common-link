@@ -109,6 +109,9 @@ class CampaignServiceTest {
     @Autowired
     private lateinit var directDebitMandateRepository: DirectDebitMandateRepository
 
+    @Autowired
+    private lateinit var billingSuspensionRepository: org.commonlink.repository.BillingSuspensionRepository
+
     private lateinit var userId: UUID
     private lateinit var otherUserId: UUID
 
@@ -1436,6 +1439,35 @@ class CampaignServiceTest {
         val history = complianceAuditLogService.findCampaignReviewHistory(campaign.id)
         assertEquals(1, history.size)
         assertTrue(history.single().payload.contains("DIRECT_DEBIT_MANDATE_MISSING"))
+        assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
+    }
+
+    /**
+     * A suspension for non-payment (billing sprint part 2, point 4) blocks the publication even with a mandate in force,
+     * journaled under its own reason (not DIRECT_DEBIT_MANDATE_MISSING); the campaign keeps its status.
+     */
+    @Test
+    fun `publish - a suspension for non-payment is refused and journaled with BILLING_SUSPENDED`() {
+        linkMollie(userId)
+        val assoc = associationProfileRepository.findByUserId(userId).get()
+        billingSuspensionRepository.save(
+            org.commonlink.entity.BillingSuspension(
+                associationId = assoc.id!!, suspendedAt = java.time.Instant.now(), suspendedBy = otherUserId, reason = "Impayé",
+            ),
+        )
+        val campaign = campaignService.createCampaign(
+            userId, CreateCampaignRequest(name = "Suspended for non-payment", goal = BigDecimal("10000"))
+        )
+        makePublishable(userId, campaign.id)
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.updateCampaign(userId, campaign.id, UpdateCampaignRequest(status = CampaignStatus.LIVE, cguAccepted = true, cguVersion = "test", privacyAccepted = true, privacyVersion = "test"))
+        }
+
+        assertEquals("Collection is suspended for non-payment: no campaign can go live", ex.message)
+        val payload = complianceAuditLogService.findCampaignReviewHistory(campaign.id).single().payload
+        assertTrue(payload.contains("BILLING_SUSPENDED"))
+        assertFalse(payload.contains("DIRECT_DEBIT_MANDATE_MISSING"))
         assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
     }
 

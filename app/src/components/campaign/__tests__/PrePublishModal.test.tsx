@@ -36,8 +36,8 @@ vi.mock('@/lib/api/directDebitMandate', () => ({
 }));
 
 /** SEPA direct debit mandate state whose only relevant field here is the tab state. */
-function directDebitState(state: DirectDebitMandateTabState): DirectDebitMandateStateDto {
-  return { state } as DirectDebitMandateStateDto;
+function directDebitState(state: DirectDebitMandateTabState, nonPaymentSuspendedOn: string | null = null): DirectDebitMandateStateDto {
+  return { state, nonPaymentSuspendedOn } as DirectDebitMandateStateDto;
 }
 
 /** Mandate state whose only relevant field here is the list of missing receipt prerequisites. */
@@ -168,6 +168,18 @@ describe('PrePublishModal — account status', () => {
       'href',
       '/fr/dashboard/association/profile?tab=debitMandate',
     );
+    expect(screen.queryByText('account.complete')).not.toBeInTheDocument();
+  });
+
+  /** Mirror of the BILLING_SUSPENDED publish refusal (billing sprint part 2, point 4, rule 8). */
+  it('flags a suspension for non-payment even with a mandate in force, linking to the Billing screen', async () => {
+    vi.mocked(getDirectDebitMandateState).mockResolvedValue(directDebitState(DirectDebitMandateTabState.ACTIVE, '2027-02-01'));
+    renderWith();
+
+    const row = (await screen.findByText('account.billingSuspended')).closest('.pp-row');
+    expect(row).toHaveClass('missing');
+    expect(screen.getByText('account.viewBilling')).toHaveAttribute('href', '/fr/dashboard/association/billing');
+    expect(screen.queryByText('account.directDebitMissing')).not.toBeInTheDocument();
     expect(screen.queryByText('account.complete')).not.toBeInTheDocument();
   });
 

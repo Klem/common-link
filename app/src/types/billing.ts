@@ -154,6 +154,8 @@ export interface AssociationBillingSummaryDto {
   /** The 15th of the next month when a direct debit mandate is in force for it; null otherwise. */
   nextDebitDate: string | null;
   hasInvoiceToPayByTransfer: boolean;
+  /** Day (`yyyy-MM-dd`, Paris) since which the collection is suspended for non-payment (banner B4c); null otherwise. */
+  nonPaymentSuspendedOn: string | null;
 }
 
 /** Query of `GET /invoices`. */

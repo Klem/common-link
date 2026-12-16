@@ -200,4 +200,9 @@ data class AssociationBillingSummaryDto(
     val nextDebitDate: LocalDate?,
     @field:Schema(description = "Whether an invoice is to pay by transfer (displayStatus TO_PAY_BY_TRANSFER)")
     val hasInvoiceToPayByTransfer: Boolean,
+    @field:Schema(
+        description = "Paris date since which the collection is suspended for non-payment (banner of the Billing screen); " +
+            "null when not suspended",
+    )
+    val nonPaymentSuspendedOn: LocalDate? = null,
 )
