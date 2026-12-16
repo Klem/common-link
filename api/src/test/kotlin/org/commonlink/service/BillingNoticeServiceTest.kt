@@ -210,7 +210,8 @@ class BillingNoticeServiceTest {
             store.markSent(notice.id, date, any())
         }
         verify(exactly = 0) { debitRepository.findById(any()) }
-        verify(exactly = 0) { invoiceRepository.findAnnouncedOn(any(), any(), any()) }
+        // On the 15th, the month invoice debited the same day is looked up (« avec votre facture de … »): none here.
+        verify { invoiceRepository.findAnnouncedOn(associationId, date, invoice.id) }
     }
 
     @Test

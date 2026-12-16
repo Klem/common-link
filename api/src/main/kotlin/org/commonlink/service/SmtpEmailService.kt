@@ -573,11 +573,14 @@ class SmtpEmailService(
                 "<p>Nous présenterons à nouveau le prélèvement <strong>le $date</strong>, $account $mandate.</p>",
                 contest,
             )
-            BillingInvoiceNoticeKind.RETRY -> listOf(
-                "<p>Le prélèvement de $amount pour $invoice n'a pas pu être présenté, pour une raison qui ne dépend pas de vous.</p>",
-                "<p>Nous le présenterons <strong>le $date</strong>, pour le même montant, $account $mandate. Vous n'avez rien à faire.</p>",
-                contest,
-            )
+            BillingInvoiceNoticeKind.RETRY -> {
+                val alongside = email.alongsideMonth?.let { ", avec votre facture de ${MonthlyInvoiceTexts.month(it)}" } ?: ""
+                listOf(
+                    "<p>Le prélèvement de $amount pour $invoice n'a pas pu être présenté, pour une raison qui ne dépend pas de vous.</p>",
+                    "<p>Nous le présenterons <strong>le $date</strong>, pour le même montant, $account $mandate$alongside. Vous n'avez rien à faire.</p>",
+                    contest,
+                )
+            }
             BillingInvoiceNoticeKind.TRANSFER -> error("a transfer is asked by sendTransferDue")
             BillingInvoiceNoticeKind.POSTPONED -> {
                 val alongside = email.alongsideMonth?.let { ", avec votre facture de ${MonthlyInvoiceTexts.month(it)}" } ?: ""

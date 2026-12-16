@@ -1,5 +1,6 @@
 package org.commonlink.service
 
+import org.junit.jupiter.api.Assertions.assertNull
 import org.commonlink.dto.BillingInvoiceDisplayStatus
 import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingDebitStatus
@@ -147,6 +148,27 @@ class BillingInvoiceDisplayTest {
         assertEquals(display(BillingInvoiceDisplayStatus.REFUNDED),
             BillingInvoiceDisplay.of(invoice, debit(invoice, BillingDebitStatus.REVERSED), emptyList(), debitDate))
         assertEquals(display(BillingInvoiceDisplayStatus.REFUSED), BillingInvoiceDisplay.of(invoice, null, emptyList(), debitDate))
+    }
+
+    @Test
+    fun `early transfer deadline - only after e-mail 5 for the announced date, until that day, never contested`() {
+        val invoice = invoice(BillingInvoiceStatus.SENT)
+        val deadline = BillingPeriod.transferDeadlineOf(debitDate)
+        val postponed = notice(invoice, BillingInvoiceNoticeKind.POSTPONED)
+        assertEquals(deadline, BillingInvoiceDisplay.earlyTransferDeadline(invoice, listOf(postponed), deadline))
+        assertNull(BillingInvoiceDisplay.earlyTransferDeadline(invoice, listOf(postponed), deadline.plusDays(1)))
+        listOf(
+            listOf(notice(invoice, BillingInvoiceNoticeKind.RETRY)),
+            listOf(notice(invoice, BillingInvoiceNoticeKind.REFUSED)),
+            listOf(notice(invoice, BillingInvoiceNoticeKind.POSTPONED, date = LocalDate.of(2026, 12, 15))),
+            listOf(notice(invoice, BillingInvoiceNoticeKind.POSTPONED, sent = false)),
+            emptyList(),
+        ).forEach { notices ->
+            assertNull(BillingInvoiceDisplay.earlyTransferDeadline(invoice, notices, beforeDebit.minusDays(5)), notices.map { it.kind }.toString())
+        }
+        assertNull(BillingInvoiceDisplay.earlyTransferDeadline(invoice(BillingInvoiceStatus.DEBITING), listOf(postponed), beforeDebit.minusDays(5)))
+        val contested = invoice(BillingInvoiceStatus.SENT).apply { contestedAt = now }
+        assertNull(BillingInvoiceDisplay.earlyTransferDeadline(contested, listOf(notice(contested, BillingInvoiceNoticeKind.POSTPONED)), beforeDebit.minusDays(5)))
     }
 
     @Test

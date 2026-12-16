@@ -2017,7 +2017,9 @@
           "copy": "Copy",
           "copyIbanAria": "Copy the IBAN",
           "copyReferenceAria": "Copy the transfer reference",
-          "transferNote": "The invoice number is the transfer reference."
+          "transferNote": "The invoice number is the transfer reference.",
+          "transferEarly": "Pay earlier by bank transfer",
+          "transferEarlyNote": "Make the transfer by {date} at the latest. After that date, the direct debit goes ahead anyway, and we refund your transfer."
         }
       }
     },

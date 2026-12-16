@@ -117,7 +117,9 @@ class AssociationBillingService(
     /**
      * Invoice [invoiceId] of the association of user [userId], with its lines and the donations each line billed
      * (grouped by the Paris month of their collection, [BillingPeriod.rowsBySourceMonth], like the pass that made the
-     * lines), and CommonLink's bank details when it is to pay by transfer and they are configured.
+     * lines), and CommonLink's bank details when they are configured and the invoice is to pay by transfer, or was
+     * postponed by e-mail 5 and may still be paid early by transfer ([BillingInvoiceDisplay.earlyTransferDeadline],
+     * the deadline then sent with them).
      *
      * @throws NotFoundException when the user has no association profile, or the invoice is not one it sees.
      */
@@ -137,9 +139,10 @@ class AssociationBillingService(
                 donations = donationsByMonth[line.sourceMonth].orEmpty().map { it.toDto() },
             )
         }
+        val earlyDeadline = BillingInvoiceDisplay.earlyTransferDeadline(invoice, notices, today())
         val transfer = properties.transfer.takeIf {
-            display.status == BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER && it.configured
-        }?.let { AssociationInvoiceTransferDto(TRANSFER_BENEFICIARY, it.iban, it.bic, invoice.qontoInvoiceNumber) }
+            it.configured && (display.status == BillingInvoiceDisplayStatus.TO_PAY_BY_TRANSFER || earlyDeadline != null)
+        }?.let { AssociationInvoiceTransferDto(TRANSFER_BENEFICIARY, it.iban, it.bic, invoice.qontoInvoiceNumber, earlyDeadline) }
         return AssociationInvoiceDetailDto(
             id = invoice.id,
             number = invoice.qontoInvoiceNumber,

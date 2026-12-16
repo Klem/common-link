@@ -48,6 +48,23 @@ data class BillingInvoiceDisplay(val status: BillingInvoiceDisplayStatus, val da
             BillingInvoiceStatus.SETTLEMENT_FAILED,
         )
 
+        /**
+         * The last day [invoice] may still be paid early by transfer, when its debit was postponed by e-mail 5 (a sent
+         * `POSTPONED` notice for its announced date, which gave the association this very deadline,
+         * [BillingPeriod.transferDeadlineOf]) and that day is not past on [today]; null otherwise (a `RETRY` announces no
+         * transfer). The Billing screen then shows « Régler plus tôt par virement » with our bank details (Klem,
+         * 16/12/2026, so that the screen holds what e-mail 5 promises; maquette 6, J4).
+         *
+         * @param notices The invoice's notices, as for [of].
+         */
+        fun earlyTransferDeadline(invoice: BillingInvoice, notices: List<BillingInvoiceNotice>, today: LocalDate): LocalDate? {
+            if (invoice.status != BillingInvoiceStatus.SENT || invoice.contestedAt != null) return null
+            val date = invoice.announcedSettlementDate ?: return null
+            val notice = notices.lastOrNull { it.sentAt != null && it.canceledAt == null && it.collectionDate == date }
+            if (notice?.kind != BillingInvoiceNoticeKind.POSTPONED) return null
+            return BillingPeriod.transferDeadlineOf(date).takeIf { !today.isAfter(it) }
+        }
+
         /** Debit statuses of a debit not sent to the bank yet. */
         private val NOT_SENT_DEBITS = setOf(BillingDebitStatus.REQUESTED, BillingDebitStatus.SCHEDULED)
 

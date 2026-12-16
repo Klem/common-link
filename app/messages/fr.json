@@ -2017,7 +2017,9 @@
           "copy": "Copier",
           "copyIbanAria": "Copier l'IBAN",
           "copyReferenceAria": "Copier la référence du virement",
-          "transferNote": "Le numéro de la facture sert de référence du virement."
+          "transferNote": "Le numéro de la facture sert de référence du virement.",
+          "transferEarly": "Régler plus tôt par virement",
+          "transferEarlyNote": "Virement à faire au plus tard le {date}. Après cette date, le prélèvement part quand même, et nous vous remboursons le virement."
         }
       }
     },

@@ -9,7 +9,7 @@ import {
   type AssociationInvoiceLineDto,
 } from '@/types/billing';
 import { BillingDonationsTable } from './BillingDonationsTable';
-import { firstDayOfMonth, formatEur, formatRate, lastDayOfMonth, monthYear } from './billingFormat';
+import { firstDayOfMonth, formatDay, formatEur, formatRate, lastDayOfMonth, monthYear } from './billingFormat';
 
 interface Props {
   invoice: AssociationInvoiceDetailDto;
@@ -32,9 +32,10 @@ async function copy(text: string, successKey: string): Promise<void> {
  * Detail of an open invoice row (maquette 6, `invoiceTable` + `donsTable` + `transferBlock`): the invoice as on the
  * Qonto PDF (one row per line, then VAT and total), then each line's donations. Lines in the API's order.
  *
- * Right column only when it has content (decision A1, no « Suivi du règlement » nor « Régler plus tôt par virement »):
- * the contested note, and the folded « Régler par virement » bank details when the API sends them. Otherwise the
- * single-column layout (`.detail.single`).
+ * Right column only when it has content (decision A1, no « Suivi du règlement »): the contested note, and the folded
+ * bank details when the API sends them — « Régler par virement », or « Régler plus tôt par virement » with its deadline
+ * for an invoice postponed by e-mail 5 (Klem, 16/12/2026; maquette 6, J4). Otherwise the single-column layout
+ * (`.detail.single`).
  */
 export function InvoiceDetail({ invoice }: Props) {
   const t = useTranslations('dashboard.association.billing.detail');
@@ -106,7 +107,7 @@ export function InvoiceDetail({ invoice }: Props) {
           {contested && <p className="detail-note">{t('contested')}</p>}
           {transfer && (
             <details className="how">
-              <summary>{t('transfer')}</summary>
+              <summary>{transfer.deadline ? t('transferEarly') : t('transfer')}</summary>
               <dl className="kv">
                 <dt>{t('beneficiary')}</dt>
                 <dd>{transfer.beneficiary}</dd>
@@ -142,6 +143,9 @@ export function InvoiceDetail({ invoice }: Props) {
                 </dd>
               </dl>
               <p className="how-note">{t('transferNote')}</p>
+              {transfer.deadline && (
+                <p className="how-note">{t('transferEarlyNote', { date: formatDay(transfer.deadline, locale) })}</p>
+              )}
             </details>
           )}
         </div>

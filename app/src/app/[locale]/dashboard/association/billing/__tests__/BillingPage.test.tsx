@@ -537,6 +537,26 @@ describe('Billing page — « Vos factures »', () => {
     expect(writeText).toHaveBeenLastCalledWith('F-2027-002');
   });
 
+  it('detail postponed by e-mail 5: « Régler plus tôt par virement » with its deadline', async () => {
+    mockDetail.mockImplementation((id: string) => Promise.resolve(id === 'inv-feb' ? {
+      ...FEB_DETAIL,
+      displayStatus: BillingInvoiceDisplayStatus.POSTPONED,
+      transfer: { beneficiary: 'CommonLink', iban: 'FR76 1234 5678 9012', bic: 'QNTOFRP1XXX', reference: 'F-2027-004', deadline: '2027-03-08' },
+    } : JAN_DETAIL));
+    renderPage();
+    const feb = await within(invoicesCard()).findByRole('button', { name: 'Février 2027' });
+
+    fireEvent.click(feb);
+    const detail = document.getElementById(feb.getAttribute('aria-controls') as string) as HTMLElement;
+
+    expect((await within(detail).findByText('Régler plus tôt par virement')).tagName).toBe('SUMMARY');
+    expect(within(detail).queryByText('Régler par virement')).not.toBeInTheDocument();
+    expect(within(detail).getByText(
+      'Virement à faire au plus tard le 08/03/2027. Après cette date, le prélèvement part quand même, et nous vous remboursons le virement.',
+    )).toHaveClass('how-note');
+    expect(detail.querySelector('.detail')).not.toHaveClass('single');
+  });
+
   it('detail without transfer nor contestation: a single column', async () => {
     renderPage();
     const feb = await within(invoicesCard()).findByRole('button', { name: 'Février 2027' });

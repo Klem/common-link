@@ -238,7 +238,11 @@ class BillingNoticeService(
             uniqueMandateReference = mandate.uniqueMandateReference!!,
             asksForAnotherAccount = failedDebit != null &&
                 BillingDebitFailureClassifier.asksForAnotherAccount(failedDebit.statusReasonCode, failedDebit.statusReasonGroup),
-            alongsideMonth = if (postponed) invoiceRepository.findAnnouncedOn(invoice.associationId, date, invoice.id).firstOrNull()?.periodMonth else null,
+            alongsideMonth = if (postponed || notice.kind == BillingInvoiceNoticeKind.RETRY) {
+                invoiceRepository.findAnnouncedOn(invoice.associationId, date, invoice.id).firstOrNull()?.periodMonth
+            } else {
+                null
+            },
             transferDeadline = if (postponed) BillingPeriod.transferDeadlineOf(date) else null,
             invoicesPageUrl = if (postponed) frontendUrl.trimEnd('/') + properties.invoiceIssue.invoicesPagePath else null,
         )

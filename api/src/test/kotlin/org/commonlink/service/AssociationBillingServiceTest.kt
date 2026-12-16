@@ -1,5 +1,7 @@
 package org.commonlink.service
 
+import org.commonlink.entity.BillingInvoiceNoticeKind
+import org.commonlink.entity.BillingInvoiceNotice
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -259,6 +261,36 @@ class AssociationBillingServiceTest {
         assertEquals("F-2027-001", transfer.reference)
 
         assertNull(service(BillingProperties()).invoice(userId, invoice.id).transfer)
+    }
+
+    @Test
+    fun `detail - early transfer block on an invoice postponed by e-mail 5 until its deadline, never after a RETRY`() {
+        val invoice = invoice().apply { announcedSettlementDate = LocalDate.of(2027, 2, 15) }
+        detailFixture(invoice)
+        every { lineRepository.findByInvoiceIdOrderBySourceMonthAsc(invoice.id) } returns emptyList()
+        every { invoiceDonationRepository.findInvoiceDonations(invoice.id) } returns emptyList()
+        fun sentNotice(kind: BillingInvoiceNoticeKind) = BillingInvoiceNotice(
+            id = UUID.randomUUID(), invoiceId = invoice.id, debitId = UUID.randomUUID(), kind = kind, presentation = 3,
+            collectionDate = LocalDate.of(2027, 2, 15), sentAt = now, createdAt = now, updatedAt = now,
+        )
+        val deadline = BillingPeriod.transferDeadlineOf(LocalDate.of(2027, 2, 15))
+
+        every { noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id)) } returns
+            listOf(sentNotice(BillingInvoiceNoticeKind.POSTPONED))
+        val early = service().invoice(userId, invoice.id)
+        assertEquals(BillingInvoiceDisplayStatus.POSTPONED, early.displayStatus)
+        assertEquals(deadline, early.transfer!!.deadline)
+        assertEquals("FR7616958000010000000000000", early.transfer!!.iban)
+        assertNull(service(BillingProperties()).invoice(userId, invoice.id).transfer)
+        // The deadline passed: the debit is created, no transfer offered any more.
+        val late = service().apply { clock = Clock.fixed(deadline.plusDays(1).atStartOfDay(ZoneOffset.UTC).plusHours(12).toInstant(), ZoneOffset.UTC) }
+        assertNull(late.invoice(userId, invoice.id).transfer)
+
+        every { noticeRepository.findByInvoiceIdInAndCanceledAtIsNullOrderByCreatedAtAsc(listOf(invoice.id)) } returns
+            listOf(sentNotice(BillingInvoiceNoticeKind.RETRY))
+        val retry = service().invoice(userId, invoice.id)
+        assertEquals(BillingInvoiceDisplayStatus.POSTPONED, retry.displayStatus)
+        assertNull(retry.transfer)
     }
 
     @Test

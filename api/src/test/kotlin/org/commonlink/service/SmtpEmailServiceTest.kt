@@ -654,6 +654,21 @@ class SmtpEmailServiceTest {
     }
 
     @Test
+    fun `retry on the day another invoice is debited - « avec votre facture de … » after the mandate (Klem, 16-12)`() {
+        val html = htmlOf(sentWith { it.sendDebitNotice(notice(BillingInvoiceNoticeKind.RETRY, alongside = YearMonth.of(2027, 1))) })
+
+        assertTrue(
+            html.contains(
+                "<p>Nous le présenterons <strong>le mardi 26 janvier 2027</strong>, pour le même montant, sur le compte " +
+                    "$associationMaskedIban (mandat de prélèvement RUM 01M908RXWQY8Z6F7X5V9H5W0SC), avec votre facture de " +
+                    "janvier 2027. Vous n'avez rien à faire.</p>",
+            ),
+            html,
+        )
+        assertVocabulary(html, "retry body alongside")
+    }
+
+    @Test
     fun `transfer due after the postponement failed - Julian's e-mail 6 A word for word, our IBAN, reference in bold`() {
         val message = sentWith { it.sendTransferDue(transferDue()) }
         val html = htmlOf(message)

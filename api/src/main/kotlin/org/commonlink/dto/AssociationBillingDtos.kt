@@ -117,7 +117,10 @@ data class AssociationInvoiceLineDto(
     val donations: List<AssociationBilledDonationDto>,
 )
 
-/** CommonLink's bank details for an invoice to pay by transfer. */
+/**
+ * CommonLink's bank details for an invoice to pay by transfer (« Régler par virement »), or one postponed by e-mail 5
+ * that may still be paid early by transfer until [deadline] (« Régler plus tôt par virement »).
+ */
 @Schema(description = "Bank details to pay an invoice by transfer")
 data class AssociationInvoiceTransferDto(
     val beneficiary: String,
@@ -125,6 +128,9 @@ data class AssociationInvoiceTransferDto(
     val bic: String,
     @field:Schema(description = "Reference to put on the transfer: the invoice number")
     val reference: String?,
+    @field:Schema(description = "Early transfer only: last day to pay by transfer before the postponed debit is created; " +
+        "null for an invoice to pay by transfer")
+    val deadline: LocalDate? = null,
 )
 
 /** One invoice of the connected association, with its lines and their donations (billing sprint F8). */
@@ -150,7 +156,8 @@ data class AssociationInvoiceDetailDto(
     val totalAmount: BigDecimal,
     @field:Schema(description = "Lines, oldest source month first (late lines before the month line)")
     val lines: List<AssociationInvoiceLineDto>,
-    @field:Schema(description = "Bank details, only when displayStatus is TO_PAY_BY_TRANSFER and they are configured")
+    @field:Schema(description = "Bank details when they are configured: displayStatus TO_PAY_BY_TRANSFER, or POSTPONED by " +
+        "e-mail 5 until its transfer deadline (deadline set)")
     val transfer: AssociationInvoiceTransferDto?,
 )
 

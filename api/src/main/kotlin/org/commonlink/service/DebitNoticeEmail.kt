@@ -24,7 +24,8 @@ import java.time.YearMonth
  * @param maskedIban The account debited, masked ([org.commonlink.util.IbanMask]).
  * @param uniqueMandateReference RUM of the mandate debited.
  * @param asksForAnotherAccount E-mail 3 only: the bank says the account can no longer be debited (AC01, AC04, AG01).
- * @param alongsideMonth E-mail 5 only: the month of another invoice debited the same day, when one is announced.
+ * @param alongsideMonth E-mail 5 and the `RETRY` e-mail only: the month of another invoice debited the same day, when
+ *   one is announced (« avec votre facture de … »).
  * @param transferDeadline E-mail 5 only: the last day for a transfer ([BillingPeriod.transferDeadlineOf]).
  * @param invoicesPageUrl E-mail 5 only: the Billing screen, where the invoice's transfer details are.
  */

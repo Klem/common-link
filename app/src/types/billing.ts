@@ -97,13 +97,18 @@ export interface AssociationInvoiceLineDto {
   donations: AssociationBilledDonationDto[];
 }
 
-/** CommonLink's bank details, only for an invoice to pay by transfer. */
+/**
+ * CommonLink's bank details: an invoice to pay by transfer (« Régler par virement »), or one postponed by e-mail 5
+ * that may still be paid early by transfer until [deadline] (« Régler plus tôt par virement »).
+ */
 export interface AssociationInvoiceTransferDto {
   beneficiary: string;
   iban: string;
   bic: string;
   /** The invoice number, to put on the transfer. */
   reference: string | null;
+  /** Early transfer only: last day (`yyyy-MM-dd`) before the postponed debit is created; null otherwise. */
+  deadline?: string | null;
 }
 
 /** `GET /invoices/{id}`: the invoice with its lines and their donations. */
