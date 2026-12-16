@@ -101,10 +101,14 @@ class CampaignService(
      * REVERT_TO_DRAFT is only allowed when [Campaign.raised] is zero, mirroring the
      * contract's `CampaignHasDonations` revert guard.
      *
+     * Any move to [CampaignStatus.LIVE] is refused while the association's donation collection is suspended
+     * ([requireCollectNotSuspended]): the campaign would be online with every donation refused.
+     *
      * @param id UUID of the campaign.
      * @param target The target [CampaignStatus].
      * @throws org.commonlink.exception.NotFoundException if the campaign does not exist.
-     * @throws UnprocessableEntityException if the transition is invalid or REVERT_TO_DRAFT on funded campaign.
+     * @throws UnprocessableEntityException if the transition is invalid, REVERT_TO_DRAFT on funded campaign, or LIVE
+     *   while the collection is suspended.
      */
     @Transactional
     fun adminTransition(id: UUID, target: CampaignStatus) {
@@ -119,6 +123,7 @@ class CampaignService(
             }
         } else {
             validateStatusTransition(campaign.status, target)
+            if (target == CampaignStatus.LIVE) requireCollectNotSuspended(campaign.association.id!!)
         }
         campaign.status = target
         campaignRepository.save(campaign)
@@ -192,7 +197,8 @@ class CampaignService(
      * Partially updates a campaign — only non-null fields in [req] are applied.
      *
      * Status transitions are validated: DRAFT→LIVE and LIVE→ENDED are allowed;
-     * backwards transitions (e.g. ENDED→LIVE) are rejected with a 422.
+     * backwards transitions (e.g. ENDED→LIVE) are rejected with a 422. DRAFT→LIVE goes through every publication
+     * check ([preparePublish]); PAUSED→LIVE only through [requireCollectNotSuspended].
      *
      * @param userId UUID of the authenticated association user.
      * @param campaignId UUID of the campaign to update.
@@ -200,8 +206,9 @@ class CampaignService(
      * @return Updated [CampaignDto].
      * @throws UserNotFoundException if no association profile exists for this user.
      * @throws NotFoundException if the campaign is not found under this association.
-     * @throws UnprocessableEntityException if the requested status transition is invalid, or the
-     *   submitted place of action is malformed or unknown.
+     * @throws UnprocessableEntityException if the requested status transition is invalid, a publication check fails, a
+     *   paused campaign is resumed while the collection is suspended, or the submitted place of action is malformed or
+     *   unknown.
      * @throws org.commonlink.exception.BadGatewayException if a French place of action cannot be
      *   checked because geo.api.gouv.fr is unreachable (only when [UpdateCampaignRequest.actionPlace] is set).
      */
@@ -241,6 +248,9 @@ class CampaignService(
                         LegalDocumentType.PRIVACY to PublishTermsAcceptance(req.privacyAccepted, req.privacyVersion),
                     ),
                 )
+            }
+            if (previousStatus == CampaignStatus.PAUSED && req.status == CampaignStatus.LIVE) {
+                requireCollectNotSuspended(associationId)
             }
             if (req.status == CampaignStatus.REVERT_REQUESTED && campaign.raised > BigDecimal.ZERO) {
                 throw UnprocessableEntityException("Cannot revert to draft: campaign has raised ${campaign.raised}")
@@ -835,6 +845,27 @@ class CampaignService(
         campaign.budgetHash = budgetHasher.hash(campaign)
         complianceAuditLogService.appendCampaignReviewRetained(campaign.id!!, associationId)
         logger.debug("Publish prepared: campaignId={}, budgetHash={}", campaign.id, campaign.budgetHash)
+    }
+
+    /**
+     * Refuses to put a campaign of association [associationId] back online (resume after a pause, or any admin move to
+     * LIVE) while its donation collection is suspended: for non-payment (billing sprint part 2, point 4) or by a
+     * revocation of the direct debit mandate. Online, every donation would be refused. Same messages as [preparePublish].
+     *
+     * Deliberately narrower than [preparePublish]: a lapsed mandate does not block, since a lapse never stops a live
+     * campaign from collecting (decisions 12 and 25). Nothing is journaled: resuming a campaign already retained is not
+     * a project review, and `CAMPAIGN_REVIEW_REFUSED` feeds the count of refused projects in the annual ACPR report.
+     *
+     * @throws UnprocessableEntityException while the collection is suspended.
+     */
+    private fun requireCollectNotSuspended(associationId: UUID) {
+        val standing = directDebitMandateStandingService.standing(associationId)
+        if (standing.suspendedForNonPayment) {
+            throw UnprocessableEntityException("Collection is suspended for non-payment: no campaign can go live")
+        }
+        if (standing.suspendedByRevocation) {
+            throw UnprocessableEntityException("An active direct debit mandate is required before going live")
+        }
     }
 
     /**
