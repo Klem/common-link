@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  cancelDirectDebitMandateRequest,
   directDebitMandateFailureOf,
   downloadDirectDebitMandatePdf,
   getDirectDebitMandateState,
@@ -44,7 +45,9 @@ interface UseDirectDebitMandateReturn {
   sign: (kind: DirectDebitMandateSignatureKind, request: DirectDebitMandateSignatureRequest) => Promise<DirectDebitMandateActionResult>;
   /** "Reprendre la signature": reopens the pending signing page, same rule as {@link sign} for the tab. */
   resume: () => Promise<DirectDebitMandateActionResult>;
-  /** Revokes the mandate at Qonto; the new state is applied on success. */
+  /** « Annuler cette demande » (Q6): cancels the request awaiting its signature; the new state is applied on success. */
+  cancelRequest: () => Promise<DirectDebitMandateActionResult>;
+  /** Revokes the mandate at Qonto; the new state is applied on success, with a neutral notification (Q4). */
   revoke: () => Promise<DirectDebitMandateActionResult>;
   /** Downloads the PDF of the mandate shown; a failure is toasted. */
   downloadPdf: () => Promise<void>;
@@ -146,10 +149,23 @@ export function useDirectDebitMandate(): UseDirectDebitMandateReturn {
 
   const resume = useCallback(() => openSigning(resumeDirectDebitMandateSignature), [openSigning]);
 
+  const cancelRequest = useCallback(async (): Promise<DirectDebitMandateActionResult> => {
+    try {
+      apply(await cancelDirectDebitMandateRequest());
+      return { ok: true };
+    } catch (error) {
+      const failure = directDebitMandateFailureOf(error);
+      if (failure.status === 409) await refresh();
+      return { ok: false, failure };
+    }
+  }, [apply, refresh]);
+
+  // Q4 (15/12): the button is offered only when nothing is published nor due, so nothing is suspended in practice:
+  // a neutral notification, « Mandat de prélèvement révoqué. ».
   const revoke = useCallback(async (): Promise<DirectDebitMandateActionResult> => {
     try {
       apply(await revokeDirectDebitMandate());
-      addToast('warning', 'directDebitMandateRevoked');
+      addToast('info', 'directDebitMandateRevoked');
       return { ok: true };
     } catch (error) {
       const failure = directDebitMandateFailureOf(error);
@@ -166,5 +182,5 @@ export function useDirectDebitMandate(): UseDirectDebitMandateReturn {
     }
   }, [addToast]);
 
-  return { state, isLoading, loadFailed, refresh, sign, resume, revoke, downloadPdf };
+  return { state, isLoading, loadFailed, refresh, sign, resume, cancelRequest, revoke, downloadPdf };
 }

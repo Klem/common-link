@@ -37,6 +37,8 @@ export const DirectDebitMandateErrorCode = {
   REVOCATION_BLOCKED_BY_CAMPAIGN: 'REVOCATION_BLOCKED_BY_CAMPAIGN',
   /** Revocation refused while a signed mandate must stay in force: an invoice is not paid, or a donation is still to bill. */
   REVOCATION_BLOCKED_BY_INVOICE: 'REVOCATION_BLOCKED_BY_INVOICE',
+  /** « Annuler cette demande » with no request awaiting its signature: it was signed, expired or canceled meanwhile (Q6). */
+  NO_PENDING_REQUEST: 'NO_PENDING_REQUEST',
   /** Answered by the Qonto connection check shared with the curator endpoints (`QontoErrorCode` in the API). */
   QONTO_NOT_CONFIGURED: 'QONTO_NOT_CONFIGURED',
 } as const;
@@ -97,6 +99,13 @@ export interface DirectDebitMandateStateDto {
   revocable: boolean;
   /** What keeps the signed mandate in force; null without a signed mandate or when nothing does. */
   revocationBlockedBy: DirectDebitMandateRevocationBlocker | null;
+  /**
+   * The revoked mandate suspending the collection was revoked with the « Révoquer » button: neutral information
+   * (Q4, 15/12) instead of the J3 alert, in the tab and on the Billing screen.
+   */
+  revokedByAssociation: boolean;
+  /** An invoice is « À régler par virement »: the J3 sentence on invoices is shown only then. */
+  invoicesToPayByTransfer: boolean;
 }
 
 /** Body of `POST …/signature` and `POST …/replacement`. */

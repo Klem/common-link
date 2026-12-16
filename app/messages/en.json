@@ -524,7 +524,7 @@
     "donorsExportError": "Could not download the donor list. Please try again.",
     "directDebitMandateSigned": "Direct debit mandate signed. A PDF copy is sent to you by e-mail.",
     "directDebitMandateReplaced": "New direct debit mandate signed, the previous one is revoked. A PDF copy is sent to you by e-mail.",
-    "directDebitMandateRevoked": "Direct debit mandate revoked. Collection is suspended."
+    "directDebitMandateRevoked": "Direct debit mandate revoked."
   },
   "compliance": {
     "alerts": {
@@ -1437,7 +1437,7 @@
               "required": "Enter the place of signature."
             },
             "tooLong": "{max} characters at most.",
-            "authorised": "I am authorised to approve direct debits on the account of the association {name}.",
+            "authorised": "I am authorised to approve direct debits on the account of {name}.",
             "authorisedRequired": "Tick this box to sign the direct debit mandate.",
             "submit": "Sign the direct debit mandate",
             "opening": "Opening the Qonto page…",
@@ -1447,14 +1447,15 @@
           },
           "signing": {
             "title": "Signature in progress on the Qonto page",
-            "replacingTitle": "New direct debit mandate awaiting signature",
+            "replacingTitle": "New direct debit mandate to sign",
             "text": "Finish signing on the Qonto page opened in another tab.",
             "replacingText": "The current direct debit mandate stays active until the new one is signed, then it is revoked.",
             "update": "This tab updates as soon as Qonto confirms the signature.",
             "requested": "Requested on {date} at {time} by {name}, {role}.",
             "suspended": "Collection for your campaigns stays suspended until this signature.",
             "resume": "Resume the signature",
-            "resumeNote": "Reopens the Qonto page in a new tab."
+            "resumeNote": "Reopens the Qonto page in a new tab.",
+            "cancelRequest": "Cancel this request"
           },
           "active": {
             "title": "Active direct debit mandate",
@@ -1478,7 +1479,7 @@
             "lapsedSince": "Lapsed since",
             "revokedOn": "Revoked on"
           },
-          "pdf": "Download the direct debit mandate (PDF)",
+          "pdf": "Direct debit mandate summary (PDF)",
           "change": "Change account",
           "revoke": "Revoke the direct debit mandate",
           "lapsed": {
@@ -1488,12 +1489,14 @@
           },
           "revoked": {
             "warning": "Direct debit mandate revoked on {date}. Collection for your campaigns is suspended.",
-            "invoices": "Invoices already issued remain due and are paid by bank transfer.",
+            "invoices": "Invoices due are paid by bank transfer. Bank details are in the detail of each invoice.",
             "signNew": "Sign a new direct debit mandate",
-            "title": "Revoked direct debit mandate"
+            "title": "Revoked direct debit mandate",
+            "byAssociation": "Direct debit mandate revoked on {date}. Sign a new one before publishing a campaign."
           },
           "revokeModal": {
             "title": "Revoke the direct debit mandate?",
+            "text": "You will have to sign a new direct debit mandate before publishing a campaign.",
             "cancel": "Cancel",
             "confirm": "Confirm the revocation",
             "close": "Close"
@@ -1507,7 +1510,8 @@
             "generic": "Something went wrong. Please try again in a moment.",
             "blockedByCampaign": "The direct debit mandate cannot be revoked while a campaign is published or paused.",
             "blockedByInvoice": "The direct debit mandate cannot be revoked while an invoice remains to be paid."
-          }
+          },
+          "revokeHint": "Revocation is possible when no campaign is published or paused and no invoice is due."
         },
         "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },

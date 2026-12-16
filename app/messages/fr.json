@@ -524,7 +524,7 @@
     "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez.",
     "directDebitMandateSigned": "Mandat de prélèvement signé. Une copie PDF vous est envoyée par e-mail.",
     "directDebitMandateReplaced": "Nouveau mandat de prélèvement signé, l'ancien est révoqué. Une copie PDF vous est envoyée par e-mail.",
-    "directDebitMandateRevoked": "Mandat de prélèvement révoqué. La collecte est suspendue."
+    "directDebitMandateRevoked": "Mandat de prélèvement révoqué."
   },
   "compliance": {
     "alerts": {
@@ -1437,7 +1437,7 @@
               "required": "Indiquez le lieu de signature."
             },
             "tooLong": "{max} caractères au plus.",
-            "authorised": "Je suis habilité(e) à autoriser les prélèvements sur le compte de l'association {name}.",
+            "authorised": "Je suis habilité(e) à autoriser les prélèvements sur le compte de {name}.",
             "authorisedRequired": "Cochez cette case pour signer le mandat de prélèvement.",
             "submit": "Signer le mandat de prélèvement",
             "opening": "Ouverture de la page Qonto…",
@@ -1447,14 +1447,15 @@
           },
           "signing": {
             "title": "Signature en cours sur la page Qonto",
-            "replacingTitle": "Nouveau mandat de prélèvement en attente de signature",
+            "replacingTitle": "Nouveau mandat de prélèvement à signer",
             "text": "Terminez la signature sur la page Qonto ouverte dans un autre onglet.",
             "replacingText": "Le mandat de prélèvement actuel reste actif jusqu'à la signature du nouveau, puis il est révoqué.",
             "update": "Cet onglet se met à jour dès que Qonto nous confirme la signature.",
             "requested": "Demandée le {date} à {time} par {name}, {role}.",
             "suspended": "La collecte de vos campagnes reste suspendue jusqu'à cette signature.",
             "resume": "Reprendre la signature",
-            "resumeNote": "Rouvre la page Qonto dans un nouvel onglet."
+            "resumeNote": "Rouvre la page Qonto dans un nouvel onglet.",
+            "cancelRequest": "Annuler cette demande"
           },
           "active": {
             "title": "Mandat de prélèvement actif",
@@ -1478,7 +1479,7 @@
             "lapsedSince": "Caduc depuis le",
             "revokedOn": "Révoqué le"
           },
-          "pdf": "Télécharger le mandat de prélèvement (PDF)",
+          "pdf": "Récapitulatif du mandat de prélèvement (PDF)",
           "change": "Changer de compte",
           "revoke": "Révoquer le mandat de prélèvement",
           "lapsed": {
@@ -1488,12 +1489,14 @@
           },
           "revoked": {
             "warning": "Mandat de prélèvement révoqué le {date}. La collecte de vos campagnes est suspendue.",
-            "invoices": "Les factures déjà émises restent dues et se règlent par virement.",
+            "invoices": "Les factures dues se règlent par virement. Coordonnées dans le détail de chaque facture.",
             "signNew": "Signer un nouveau mandat de prélèvement",
-            "title": "Mandat de prélèvement révoqué"
+            "title": "Mandat de prélèvement révoqué",
+            "byAssociation": "Mandat de prélèvement révoqué le {date}. Signez-en un nouveau avant de publier une campagne."
           },
           "revokeModal": {
             "title": "Révoquer le mandat de prélèvement ?",
+            "text": "Vous devrez signer un nouveau mandat de prélèvement avant de publier une campagne.",
             "cancel": "Annuler",
             "confirm": "Confirmer la révocation",
             "close": "Fermer"
@@ -1507,7 +1510,8 @@
             "generic": "Une erreur est survenue. Réessayez dans quelques instants.",
             "blockedByCampaign": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une campagne est publiée ou en pause.",
             "blockedByInvoice": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une facture reste à régler."
-          }
+          },
+          "revokeHint": "Révocation possible quand aucune campagne n'est publiée ou en pause et qu'aucune facture n'est due."
         },
         "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },

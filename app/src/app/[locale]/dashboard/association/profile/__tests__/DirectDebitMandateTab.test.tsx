@@ -36,6 +36,8 @@ const base: DirectDebitMandateStateDto = {
   creditorIdentifier: 'FR77ZZZ8B4614',
   revocable: true,
   revocationBlockedBy: null,
+  revokedByAssociation: false,
+  invoicesToPayByTransfer: false,
 };
 
 const signed: Partial<DirectDebitMandateStateDto> = {
@@ -60,11 +62,20 @@ const refused = (status: number | null, code: string | null): DirectDebitMandate
 type TabProps = React.ComponentProps<typeof DirectDebitMandateTab>;
 let onSign: Mock<TabProps['onSign']>;
 let onResume: Mock<TabProps['onResume']>;
+let onCancelRequest: Mock<TabProps['onCancelRequest']>;
 let onRevoke: Mock<TabProps['onRevoke']>;
 let onDownloadPdf: Mock<TabProps['onDownloadPdf']>;
 
-function renderTab(state: Partial<DirectDebitMandateStateDto> | null, extra: { isLoading?: boolean; loadFailed?: boolean } = {}) {
-  return render(
+interface TabExtra {
+  isLoading?: boolean;
+  loadFailed?: boolean;
+  openSignerForm?: boolean;
+  onSignerFormOpened?: () => void;
+}
+
+/** The tab with [state] over the `base` state (a new element for each `rerender`, the hook's new state). */
+function tab(state: Partial<DirectDebitMandateStateDto> | null, extra: TabExtra = {}) {
+  return (
     <DirectDebitMandateTab
       state={state === null ? null : { ...base, ...state }}
       isLoading={extra.isLoading ?? false}
@@ -73,10 +84,17 @@ function renderTab(state: Partial<DirectDebitMandateStateDto> | null, extra: { i
       headOfficeCity="Paris"
       onSign={onSign}
       onResume={onResume}
+      onCancelRequest={onCancelRequest}
       onRevoke={onRevoke}
       onDownloadPdf={onDownloadPdf}
-    />,
+      openSignerForm={extra.openSignerForm}
+      onSignerFormOpened={extra.onSignerFormOpened}
+    />
   );
+}
+
+function renderTab(state: Partial<DirectDebitMandateStateDto> | null, extra: TabExtra = {}) {
+  return render(tab(state, extra));
 }
 
 const submitButton = () => screen.getByRole('button', { name: /signer\.(submit|opening)/ });
@@ -92,6 +110,7 @@ function fillForm(name = 'Marie Galante', role = 'Trésorière', place = 'Paris'
 beforeEach(() => {
   onSign = vi.fn<TabProps['onSign']>().mockResolvedValue(ok);
   onResume = vi.fn<TabProps['onResume']>().mockResolvedValue(ok);
+  onCancelRequest = vi.fn<TabProps['onCancelRequest']>().mockResolvedValue(ok);
   onRevoke = vi.fn<TabProps['onRevoke']>().mockResolvedValue(ok);
   onDownloadPdf = vi.fn<TabProps['onDownloadPdf']>();
 });
@@ -104,7 +123,7 @@ describe('DirectDebitMandateTab — loading', () => {
     rerender(
       <DirectDebitMandateTab
         state={null} isLoading={false} loadFailed associationName="A" headOfficeCity=""
-        onSign={onSign} onResume={onResume} onRevoke={onRevoke} onDownloadPdf={onDownloadPdf}
+        onSign={onSign} onResume={onResume} onCancelRequest={onCancelRequest} onRevoke={onRevoke} onDownloadPdf={onDownloadPdf}
       />,
     );
     expect(screen.getByText('loadError')).toBeInTheDocument();
@@ -212,10 +231,22 @@ describe('DirectDebitMandateTab — signature in progress', () => {
     await waitFor(() => expect(onResume).toHaveBeenCalledTimes(1));
   });
 
-  it('says the collection stays suspended when the new signature follows a revocation', () => {
-    renderTab({ state: DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, pendingRequest: pending, collectSuspended: true });
+  it('says the collection stays suspended when the new signature follows a revocation, titled « à signer »', () => {
+    renderTab({ state: DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, ...signed, revokedOn: '2027-03-05', pendingRequest: pending, collectSuspended: true });
 
     expect(screen.getByText('signing.suspended')).toBeInTheDocument();
+    expect(screen.getByText(/signing\.replacingTitle/)).toBeInTheDocument();
+    expect(screen.queryByText(/signing\.title/)).not.toBeInTheDocument();
+  });
+
+  it('says nothing of the collection after a revocation by the button (Q4)', () => {
+    renderTab({
+      state: DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, ...signed, revokedOn: '2027-03-05', pendingRequest: pending,
+      collectSuspended: true, revokedByAssociation: true,
+    });
+
+    expect(screen.queryByText('signing.suspended')).not.toBeInTheDocument();
+    expect(screen.getByText(/signing\.replacingTitle/)).toBeInTheDocument();
   });
 
   it('opens the signer card again, box unticked, when the link expired', async () => {
@@ -239,6 +270,61 @@ describe('DirectDebitMandateTab — signature in progress', () => {
     fireEvent.click(screen.getByText('signing.resume'));
 
     expect(await screen.findByText('errors.qontoDown')).toBeInTheDocument();
+  });
+});
+
+describe('DirectDebitMandateTab — « Annuler cette demande » (Q6)', () => {
+  it('a first signature: back to the signer card with empty fields', async () => {
+    const first = { state: DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, pendingRequest: pending, lastSignerName: 'Marie Galante', lastSignerRole: 'Trésorière' };
+    const { rerender } = renderTab(first);
+
+    fireEvent.click(screen.getByText('signing.cancelRequest'));
+    await waitFor(() => expect(onCancelRequest).toHaveBeenCalledTimes(1));
+    rerender(tab({ ...first, state: DirectDebitMandateTabState.NONE, pendingRequest: null }));
+
+    expect(screen.getByText('signer.title')).toBeInTheDocument();
+    expect(screen.getByLabelText(/signer\.name\.label/)).toHaveValue('');
+    expect(screen.getByLabelText(/signer\.role\.label/)).toHaveValue('');
+    expect(screen.getByLabelText(/signer\.place\.label/)).toHaveValue('Paris');
+  });
+
+  it('a new signature after a revocation: back to the revoked mandate, its form open and prefilled', async () => {
+    const renewing = { state: DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, ...signed, revokedOn: '2027-03-05', pendingRequest: pending, collectSuspended: true };
+    const { rerender } = renderTab(renewing);
+
+    fireEvent.click(screen.getByText('signing.cancelRequest'));
+    await waitFor(() => expect(onCancelRequest).toHaveBeenCalledTimes(1));
+    rerender(tab({ ...renewing, state: DirectDebitMandateTabState.REVOKED, pendingRequest: null }));
+
+    expect(screen.getByText('revoked.title')).toBeInTheDocument();
+    expect(screen.queryByText('revoked.signNew')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/signer\.name\.label/)).toHaveValue('Marie Galante');
+  });
+
+  it('a replacement: back to the active mandate with « Changer de compte » open', async () => {
+    const replacing = { state: DirectDebitMandateTabState.ACTIVE, ...signed, replacementInProgress: true, pendingRequest: pending };
+    const { rerender } = renderTab(replacing);
+
+    fireEvent.click(screen.getByText('signing.cancelRequest'));
+    await waitFor(() => expect(onCancelRequest).toHaveBeenCalledTimes(1));
+    rerender(tab({ ...replacing, replacementInProgress: false, pendingRequest: null }));
+
+    expect(screen.getByText('signer.changeTitle')).toBeInTheDocument();
+    expect(screen.getByLabelText(/signer\.name\.label/)).toHaveValue('Marie Galante');
+  });
+
+  it.each([
+    [409, 'NO_PENDING_REQUEST', 'errors.stateChanged'],
+    [422, 'MANDATE_NOT_CANCELABLE', 'errors.notCancelable'],
+    [502, 'QONTO_UNAVAILABLE', 'errors.qontoDown'],
+  ])('explains a refusal (%s %s) in the signing card', async (status, code, message) => {
+    onCancelRequest.mockResolvedValue(refused(status, code));
+    renderTab({ state: DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS, pendingRequest: pending });
+
+    fireEvent.click(screen.getByText('signing.cancelRequest'));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText('signing.resume')).toBeInTheDocument();
   });
 });
 
@@ -319,8 +405,11 @@ describe('DirectDebitMandateTab — lapsed', () => {
 });
 
 describe('DirectDebitMandateTab — revoked', () => {
-  it('says the collection is suspended, invoices paid by transfer, and shows the revoked mandate with its PDF', () => {
-    renderTab({ state: DirectDebitMandateTabState.REVOKED, ...signed, lapsesOn: null, revokedOn: '2027-02-03', collectSuspended: true });
+  it('J3: says the collection is suspended, invoices paid by transfer while one is due, and shows the revoked mandate with its PDF', () => {
+    renderTab({
+      state: DirectDebitMandateTabState.REVOKED, ...signed, lapsesOn: null, revokedOn: '2027-02-03', collectSuspended: true,
+      invoicesToPayByTransfer: true,
+    });
 
     expect(screen.getByText('revoked.warning {"date":"03/02/2027"}')).toBeInTheDocument();
     expect(screen.getByText('revoked.invoices')).toBeInTheDocument();
@@ -328,6 +417,55 @@ describe('DirectDebitMandateTab — revoked', () => {
     expect(screen.getByText('RUM-4X7K')).toBeInTheDocument();
     fireEvent.click(screen.getByText(/^📥 pdf$/));
     expect(onDownloadPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('J3 without an invoice due: no sentence on invoices', () => {
+    renderTab({ state: DirectDebitMandateTabState.REVOKED, ...signed, revokedOn: '2027-02-03', collectSuspended: true });
+
+    expect(screen.getByText('revoked.warning {"date":"03/02/2027"}')).toBeInTheDocument();
+    expect(screen.queryByText('revoked.invoices')).not.toBeInTheDocument();
+  });
+
+  it('Q4: revoked by the button, neutral information and no alert', () => {
+    const { container } = renderTab({
+      state: DirectDebitMandateTabState.REVOKED, ...signed, revokedOn: '2027-03-05', collectSuspended: true, revokedByAssociation: true,
+    });
+
+    expect(screen.getByText('revoked.byAssociation {"date":"05/03/2027"}')).toBeInTheDocument();
+    expect(container.querySelector('.alert-info')).not.toBeNull();
+    expect(container.querySelector('.card.warn')).toBeNull();
+    expect(screen.queryByText(/revoked\.warning/)).not.toBeInTheDocument();
+    expect(screen.getByText('revoked.signNew')).toBeInTheDocument();
+  });
+
+  it('one block order: banner, details, PDF row (a card margin below), then the form', () => {
+    const { container } = renderTab({ state: DirectDebitMandateTabState.REVOKED, ...signed, revokedOn: '2027-02-03', collectSuspended: true });
+
+    fireEvent.click(screen.getByText('revoked.signNew'));
+
+    const blocks = Array.from(container.children).map((el) => el.className);
+    expect(blocks).toEqual(['card no-hover warn', 'card no-hover', 'sdd-actions block', 'card no-hover']);
+    expect(screen.getByText('signer.title')).toBeInTheDocument();
+  });
+
+  it('opens the signer form from the Billing screen (`?sign=1`) once the state is read', () => {
+    const opened = vi.fn();
+    renderTab(
+      { state: DirectDebitMandateTabState.REVOKED, ...signed, revokedOn: '2027-02-03', collectSuspended: true },
+      { openSignerForm: true, onSignerFormOpened: opened },
+    );
+
+    expect(screen.getByText('signer.title')).toBeInTheDocument();
+    expect(screen.queryByText('revoked.signNew')).not.toBeInTheDocument();
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores `?sign=1` in any other state', () => {
+    const opened = vi.fn();
+    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed }, { openSignerForm: true, onSignerFormOpened: opened });
+
+    expect(screen.queryByText('signer.changeTitle')).not.toBeInTheDocument();
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 
   it('opens the signer card for a new signature, never a replacement', async () => {
@@ -349,6 +487,7 @@ describe('DirectDebitMandateTab — revocation window', () => {
     fireEvent.click(screen.getByText('revoke'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('revokeModal.title')).toBeInTheDocument();
+    expect(screen.getByText('revokeModal.text')).toBeInTheDocument();
     expect(screen.queryByText('revokeModal.suspend')).not.toBeInTheDocument();
     expect(screen.queryByText('revoked.invoices')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('revokeModal.confirm'));
@@ -382,10 +521,11 @@ describe('DirectDebitMandateTab — revocation window', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('hides the button, with no text in its place, when the API would refuse the revocation', () => {
+  it('replaces the button by the grey line of the revocation window when the API would refuse the revocation', () => {
     renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed, revocable: false, revocationBlockedBy: 'CAMPAIGN' });
 
     expect(screen.queryByText('revoke')).not.toBeInTheDocument();
+    expect(screen.getByText('revokeHint')).toBeInTheDocument();
     expect(screen.queryByText(/stop/i)).not.toBeInTheDocument();
     expect(screen.getByText('change')).toBeInTheDocument();
   });

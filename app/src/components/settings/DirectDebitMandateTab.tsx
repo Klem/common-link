@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { DirectDebitMandateActionResult } from '@/hooks/dashboard/useDirectDebitMandate';
 import {
@@ -51,6 +51,7 @@ const STATE_CHANGED_CODES: ReadonlySet<string> = new Set([
   DirectDebitMandateErrorCode.MANDATE_ALREADY_ACTIVE,
   DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS,
   DirectDebitMandateErrorCode.NO_ACTIVE_MANDATE,
+  DirectDebitMandateErrorCode.NO_PENDING_REQUEST,
 ]);
 
 interface Draft {
@@ -75,8 +76,16 @@ interface DirectDebitMandateTabProps {
   onSign: (kind: DirectDebitMandateSignatureKind, request: DirectDebitMandateSignatureRequest) => Promise<DirectDebitMandateActionResult>;
   /** "Reprendre la signature", called synchronously from the click. */
   onResume: () => Promise<DirectDebitMandateActionResult>;
+  /** « Annuler cette demande » (Q6): cancels the request awaiting its signature. */
+  onCancelRequest: () => Promise<DirectDebitMandateActionResult>;
   onRevoke: () => Promise<DirectDebitMandateActionResult>;
   onDownloadPdf: () => void;
+  /**
+   * Opens the signer form of a revoked mandate once the state is read (« Signer un nouveau mandat de prélèvement » of
+   * the Billing screen, `?sign=1`); ignored in any other state. `onSignerFormOpened` is called once it was handled.
+   */
+  openSignerForm?: boolean;
+  onSignerFormOpened?: () => void;
 }
 
 /** Label of the settings tab badge: i18n key under `tabs.debitMandateBadge`. */
@@ -137,6 +146,12 @@ function formatDay(day: string | null, locale: string): string {
  * signature: a persistent banner is kept for problems only (Klem, 15/12; the invoices due are announced by e-mail). The
  * "Pour arrêter" text and the closure message are not shown: the association cannot close a campaign on screen yet
  * (Klem, 15/12).
+ *
+ * Maquette 7 of 16/12 (Julian's answers of 15/12): a grey line instead of a hidden « Révoquer » button; a revocation by
+ * the button shows neutral information (Q4), any other one the J3 alert with the invoice sentence only while one is due;
+ * « Nouveau mandat de prélèvement à signer » for a replacement and for a new signature after a revocation; « Annuler
+ * cette demande » (Q6). One block order in every state (Klem, 16/12): status banner, mandate details, action row, then
+ * the signer form; an action row outside a card keeps a card's bottom margin (`sdd-actions block`).
  */
 export function DirectDebitMandateTab({
   state,
@@ -146,8 +161,11 @@ export function DirectDebitMandateTab({
   headOfficeCity,
   onSign,
   onResume,
+  onCancelRequest,
   onRevoke,
   onDownloadPdf,
+  openSignerForm = false,
+  onSignerFormOpened,
 }: DirectDebitMandateTabProps) {
   const t = useTranslations('dashboard.association.profile.directDebit');
   const locale = useLocale();
@@ -157,10 +175,19 @@ export function DirectDebitMandateTab({
   const [formError, setFormError] = useState<string | null>(null);
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<SignerField | 'authorised', string>>>({});
-  const [resumeError, setResumeError] = useState<string | null>(null);
+  /** Refusal of « Reprendre la signature » or « Annuler cette demande », shown in the signing card. */
+  const [signingError, setSigningError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [revokeOpen, setRevokeOpen] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState(false);
+
+  // `?sign=1` from the Billing screen: the signer form of a revoked mandate, opened once the state is known.
+  useEffect(() => {
+    if (!openSignerForm || !state) return;
+    if (state.state === DirectDebitMandateTabState.REVOKED) setFormOpen(true);
+    onSignerFormOpened?.();
+  }, [openSignerForm, state, onSignerFormOpened]);
 
   if (isLoading || !state) {
     return (
@@ -170,10 +197,13 @@ export function DirectDebitMandateTab({
     );
   }
 
-  /** Empty for a first signature; prefilled with the last signer declared afterwards. The place starts at the head office's city. */
-  const freshDraft = (): Draft => ({
-    name: state.lastSignerName ?? '',
-    role: state.lastSignerRole ?? '',
+  /**
+   * Prefilled with the last signer declared, empty before a first signature (or with [empty], after a first request
+   * was canceled, maquette 7). The place starts at the head office's city.
+   */
+  const freshDraft = (empty = false): Draft => ({
+    name: empty ? '' : state.lastSignerName ?? '',
+    role: empty ? '' : state.lastSignerRole ?? '',
     place: headOfficeCity,
     authorised: false,
     touched: {},
@@ -257,14 +287,36 @@ export function DirectDebitMandateTab({
   };
 
   const resume = async () => {
-    setResumeError(null);
+    setSigningError(null);
     const result = await onResume();
     if (result.ok) return;
     if (result.failure.code === DirectDebitMandateErrorCode.SIGNATURE_LINK_EXPIRED) {
       openForm(t('signer.linkExpired'));
     } else {
-      setResumeError(failureMessage(result.failure));
+      setSigningError(failureMessage(result.failure));
     }
+  };
+
+  /**
+   * « Annuler cette demande » (Q6): back to the signer form. A first signature gets empty fields (its form is the
+   * default view); a replacement goes back to the active mandate, a new signature after a revocation to the revoked
+   * one, each with its form open and prefilled.
+   */
+  const cancelRequest = async () => {
+    const firstSignature = !state.replacementInProgress && state.revokedOn === null;
+    setSigningError(null);
+    setCancelling(true);
+    const result = await onCancelRequest();
+    setCancelling(false);
+    if (!result.ok) {
+      setSigningError(failureMessage(result.failure));
+      return;
+    }
+    setDraft(firstSignature ? freshDraft(true) : null);
+    setFieldErrors({});
+    setFormError(null);
+    setFormNotice(null);
+    setFormOpen(!firstSignature);
   };
 
   const confirmRevoke = async () => {
@@ -355,10 +407,12 @@ export function DirectDebitMandateTab({
   );
 
   const pending = state.pendingRequest;
+  // A new mandate to sign (replacement, or new signature after a revocation): « …à signer » (15/12); the very first one:
+  // « Signature en cours sur la page Qonto ».
   const signingCard = (replacing: boolean) => (
     <div className="acc-card partial">
       <div className="acc-card-head"><div>
-        <div className="acc-card-title">⏳ {replacing ? t('signing.replacingTitle') : t('signing.title')}</div>
+        <div className="acc-card-title">⏳ {replacing || state.revokedOn !== null ? t('signing.replacingTitle') : t('signing.title')}</div>
         <div className="acc-card-sub">
           {replacing ? t('signing.replacingText') : t('signing.text')} {t('signing.update')}
         </div>
@@ -373,14 +427,18 @@ export function DirectDebitMandateTab({
           })}
         </p>
       )}
-      {!replacing && state.collectSuspended && <p className="sdd-req">{t('signing.suspended')}</p>}
-      {resumeError && (
-        <div className="alert alert-warning" role="alert"><span className="alert-icon" aria-hidden="true">⚠️</span><div>{resumeError}</div></div>
+      {/* Q4: after a revocation by the button nothing was published nor due, so nothing to say about the collection. */}
+      {!replacing && state.collectSuspended && !state.revokedByAssociation && <p className="sdd-req">{t('signing.suspended')}</p>}
+      {signingError && (
+        <div className="alert alert-warning" role="alert"><span className="alert-icon" aria-hidden="true">⚠️</span><div>{signingError}</div></div>
       )}
       <div className="sdd-actions">
         <button type="button" className="btn btn-primary btn-sm" onClick={resume}>{t('signing.resume')}</button>
         <span className="sdd-note">{t('signing.resumeNote')}</span>
       </div>
+      <p className="sdd-req">
+        <button type="button" className="sdd-cancel" disabled={cancelling} onClick={cancelRequest}>{t('signing.cancelRequest')}</button>
+      </p>
     </div>
   );
 
@@ -423,12 +481,12 @@ export function DirectDebitMandateTab({
           ])}
         </div>
       </div>
-      <div className="sdd-actions">
+      <div className="sdd-actions block">
         {pdfButton}
         {!state.replacementInProgress && (
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => openForm()}>{t('change')}</button>
         )}
-        {state.revocable && (
+        {state.revocable ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm btn-danger-ghost push"
@@ -436,6 +494,8 @@ export function DirectDebitMandateTab({
           >
             {t('revoke')}
           </button>
+        ) : (
+          <span className="sdd-hint push">{t('revokeHint')}</span>
         )}
       </div>
     </>
@@ -461,27 +521,43 @@ export function DirectDebitMandateTab({
           ])}
         </div>
       </div>
-      {pdfButton && <div className="sdd-actions">{pdfButton}</div>}
+      {pdfButton && <div className="sdd-actions block">{pdfButton}</div>}
       {/* A replacement already awaits its signature: its card instead of the form (S6.2 arbitrage 4). */}
       {state.replacementInProgress && !formOpen ? signingCard(true) : signerCard(formOpen && state.replacementInProgress)}
     </>
   );
 
+  const signNewButton = !formOpen && (
+    <button type="button" className="btn btn-primary btn-sm" onClick={() => openForm()}>{t('revoked.signNew')}</button>
+  );
+  // Revoked by the button (nothing published nor due): neutral information (Q4). Otherwise J3, the invoice sentence
+  // only while one is to pay by transfer.
+  const revokedBanner = state.revokedByAssociation ? (
+    <div className="card no-hover">
+      <div className="card-b">
+        <div className="alert alert-info">
+          <span className="alert-icon" aria-hidden="true">ℹ️</span>
+          <div>{t('revoked.byAssociation', { date: formatDay(state.revokedOn, locale) })}</div>
+        </div>
+        {signNewButton}
+      </div>
+    </div>
+  ) : (
+    <div className="card no-hover warn">
+      <div className="card-b">
+        <div className="pp-row missing">
+          <div className="pp-row-ic">!</div>
+          <div className="pp-row-lbl">{t('revoked.warning', { date: formatDay(state.revokedOn, locale) })}</div>
+        </div>
+        {state.invoicesToPayByTransfer && <p className="sdd-req">{t('revoked.invoices')}</p>}
+        {signNewButton}
+      </div>
+    </div>
+  );
+
   const revokedView = (
     <>
-      <div className="card no-hover warn">
-        <div className="card-b">
-          <div className="pp-row missing">
-            <div className="pp-row-ic">!</div>
-            <div className="pp-row-lbl">{t('revoked.warning', { date: formatDay(state.revokedOn, locale) })}</div>
-          </div>
-          <p className="sdd-req">{t('revoked.invoices')}</p>
-          {!formOpen && (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => openForm()}>{t('revoked.signNew')}</button>
-          )}
-        </div>
-      </div>
-      {formOpen && signerCard(true)}
+      {revokedBanner}
       {state.uniqueMandateReference && (
         <div className="card no-hover">
           <div className="card-h"><h3>{t('revoked.title')}</h3></div>
@@ -495,7 +571,8 @@ export function DirectDebitMandateTab({
           </div>
         </div>
       )}
-      {pdfButton && <div className="sdd-actions">{pdfButton}</div>}
+      {pdfButton && <div className="sdd-actions block">{pdfButton}</div>}
+      {formOpen && signerCard(true)}
     </>
   );
 
@@ -536,6 +613,7 @@ export function DirectDebitMandateTab({
               <button type="button" className="mod-x" aria-label={t('revokeModal.close')} onClick={() => setRevokeOpen(false)}>✕</button>
             </div>
             <div className="mod-b">
+              <p className="sdd-mod-p last">{t('revokeModal.text')}</p>
               {revokeError && (
                 <div className="alert alert-warning" role="alert"><span className="alert-icon" aria-hidden="true">⚠️</span><div>{revokeError}</div></div>
               )}

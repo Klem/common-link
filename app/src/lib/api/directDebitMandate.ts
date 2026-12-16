@@ -49,6 +49,14 @@ export const resumeDirectDebitMandateSignature = (): Promise<DirectDebitMandateS
   api.post<DirectDebitMandateSignatureResponse>(`${BASE}/signature/resume`, undefined, SILENT).then((r) => r.data);
 
 /**
+ * « Annuler cette demande » (Q6): cancels at Qonto the mandate awaiting its signature and returns the new state; the
+ * signed mandate, if any, stays in force. 409 `NO_PENDING_REQUEST` when nothing awaits a signature any more.
+ * `POST /api/association/direct-debit-mandate/signature/cancellation`
+ */
+export const cancelDirectDebitMandateRequest = (): Promise<DirectDebitMandateStateDto> =>
+  api.post<DirectDebitMandateStateDto>(`${BASE}/signature/cancellation`, undefined, SILENT).then((r) => r.data);
+
+/**
  * Revokes the mandate at Qonto (the one awaiting its signature, then the signed one) and returns the new state.
  * `POST /api/association/direct-debit-mandate/revocation`
  */

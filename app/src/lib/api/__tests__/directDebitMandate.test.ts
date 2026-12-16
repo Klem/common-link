@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AxiosError, AxiosHeaders } from 'axios';
 import {
+  cancelDirectDebitMandateRequest,
   directDebitMandateFailureOf,
   downloadDirectDebitMandatePdf,
   getDirectDebitMandateState,
@@ -60,6 +61,13 @@ describe('directDebitMandate API — routes, every call silent (the tab explains
 
     await expect(revokeDirectDebitMandate()).resolves.toEqual({ state: 'REVOKED' });
     expect(mockPost).toHaveBeenCalledWith(`${BASE}/revocation`, undefined, SILENT);
+  });
+
+  it('cancels the request awaiting its signature and returns the new state', async () => {
+    mockPost.mockResolvedValue({ data: { state: 'NONE' } });
+
+    await expect(cancelDirectDebitMandateRequest()).resolves.toEqual({ state: 'NONE' });
+    expect(mockPost).toHaveBeenCalledWith(`${BASE}/signature/cancellation`, undefined, SILENT);
   });
 });
 
