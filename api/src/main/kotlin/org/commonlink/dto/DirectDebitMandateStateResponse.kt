@@ -85,6 +85,11 @@ data class DirectDebitMandatePendingRequest(
  * @param revocable Whether `POST .../revocation` would be accepted (F6 bis): a mandate to revoke or cancel, and nothing
  *   keeping a signed one in force.
  * @param revocationBlockedBy What keeps the signed mandate in force; null without a signed mandate or when nothing does.
+ * @param revokedByAssociation Whether the revoked mandate suspending the collection was revoked with the « Révoquer »
+ *   button (end reason `REVOKED_BY_ASSOCIATION`): the tab and the Billing screen then show neutral information (Q4,
+ *   15/12), not the J3 alert. False without such a revoked mandate.
+ * @param invoicesToPayByTransfer Whether an invoice is « À régler par virement » ([org.commonlink.service.BillingTransferDueReader]):
+ *   the J3 sentence on invoices is shown only then.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -107,4 +112,6 @@ data class DirectDebitMandateStateResponse(
     val creditorIdentifier: String,
     val revocable: Boolean,
     val revocationBlockedBy: DirectDebitMandateRevocationBlocker?,
+    val revokedByAssociation: Boolean,
+    val invoicesToPayByTransfer: Boolean,
 )

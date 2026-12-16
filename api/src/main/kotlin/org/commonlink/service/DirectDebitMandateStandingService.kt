@@ -5,6 +5,7 @@ import org.commonlink.dto.DirectDebitMandatePendingRequest
 import org.commonlink.dto.DirectDebitMandateStateResponse
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
@@ -76,6 +77,7 @@ class DirectDebitMandateStandingService(
     private val documentRepository: DirectDebitMandateDocumentRepository,
     private val creditor: SepaCreditorProperties,
     private val revocationGuard: DirectDebitMandateRevocationGuard,
+    private val transferDueReader: BillingTransferDueReader,
 ) {
     /** Clock of the lapse; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -155,8 +157,10 @@ class DirectDebitMandateStandingService(
     /**
      * The state of the "Mandat de prélèvement" tab for the association of user [userId]: the mandate shown
      * ([DirectDebitMandateStanding.shown]), the request awaiting its signature, the last signer declared (to prefill
-     * the form), CommonLink as creditor (the same source as the PDF), and whether it can be revoked
-     * ([DirectDebitMandateRevocationGuard], read only with a signed mandate).
+     * the form), CommonLink as creditor (the same source as the PDF), whether it can be revoked
+     * ([DirectDebitMandateRevocationGuard], read only with a signed mandate), who revoked the mandate suspending the
+     * collection (the « Révoquer » button or not, Q4), and whether an invoice is to pay by transfer
+     * ([BillingTransferDueReader], sentence J3).
      *
      * @throws UserNotFoundException when [userId] has no association profile (404).
      */
@@ -197,6 +201,8 @@ class DirectDebitMandateStandingService(
             creditorIdentifier = creditor.ics,
             revocable = (active != null || inFlight != null) && blocker == null,
             revocationBlockedBy = blocker,
+            revokedByAssociation = standing.revoked?.endReason == DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION,
+            invoicesToPayByTransfer = transferDueReader.hasInvoiceToPayByTransfer(profile.id!!),
         )
     }
 }

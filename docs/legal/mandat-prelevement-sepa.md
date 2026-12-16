@@ -70,10 +70,13 @@ l'adresse de sa page de signature, qui s'ouvre dans un nouvel onglet. Qonto reç
 saisi sur la page de Qonto ; la plateforme ne le demande pas.
 
 **Une demande à la fois.** Une association n'a jamais plus d'un mandat en cours de signature. Pendant
-la signature, l'écran ne propose que « Reprendre la signature », qui rouvre la page de Qonto du mandat
+la signature, l'écran propose « Reprendre la signature », qui rouvre la page de Qonto du mandat
 en attente, après relecture chez Qonto, sans jamais créer de nouveau mandat ; si Qonto ne propose plus
 ce lien (lien expiré, mandat refusé ou annulé), le mandat en attente est clos et l'écran propose une
-nouvelle demande, préremplie. Une nouvelle demande envoyée au serveur sans passer par l'écran est
+nouvelle demande, préremplie. Non encore déployé (16 décembre 2026) : il propose aussi « Annuler cette
+demande », qui annule chez Qonto le mandat en attente de signature et ramène au formulaire du signataire ;
+un mandat de prélèvement signé reste en vigueur, et l'annulation d'un mandat jamais signé n'est pas une
+révocation (aucune suspension de la collecte, aucun effet sur les factures). Une nouvelle demande envoyée au serveur sans passer par l'écran est
 traitée ainsi : refusée si la précédente est encore en cours de création chez Qonto (moins de
 5 minutes) ; si le mandat en attente est relu chez Qonto avec le même compte, le même nom, la même
 fonction et le même lieu, son lien est rendu à nouveau ; sinon, il est annulé chez Qonto et remplacé

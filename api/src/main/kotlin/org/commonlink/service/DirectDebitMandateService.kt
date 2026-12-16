@@ -183,6 +183,47 @@ class DirectDebitMandateService(
     }
 
     /**
+     * « Annuler cette demande » (Q6, Julian 15/12): cancels at Qonto the mandate of the association of user [userId]
+     * awaiting its signature (a first signature, a new one after a revocation, or a replacement). The signed mandate,
+     * if any, is not touched: it stays in force. Never refused by the revocation guard: nothing signed ends.
+     *
+     * A mandate never signed gets no end reason ([DirectDebitMandateStateApplier] writes one only on leaving `APPROVED`
+     * or `REPLACED`; the reason passed is only requested): it never counts as a revocation, so no billing effect (no
+     * e-mail 7, no invoice moved to transfer) and no suspension of the collection.
+     *
+     * @throws UserNotFoundException when [userId] has no association profile (404).
+     * @throws DirectDebitMandateConflictException `NO_PENDING_REQUEST` when no mandate awaits its signature, or
+     *   `SIGNATURE_ALREADY_IN_PROGRESS` while the request is still being created at Qonto (409).
+     * @throws DirectDebitMandateNotCancelableException when Qonto refuses (422 `MANDATE_NOT_CANCELABLE`).
+     * @throws QontoNotConfiguredException when Qonto is not connected (503).
+     * @throws DirectDebitMandateUpstreamException when Qonto refuses otherwise, does not answer, or still shows the
+     *   mandate awaiting its signature (502).
+     */
+    fun cancelRequest(userId: UUID) {
+        val profile = profileRepository.findByUserId(userId)
+            .orElseThrow { UserNotFoundException("Association profile not found for user $userId") }
+        val associationId = profile.id!!
+        val inFlight = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, IN_FLIGHT)
+            ?: throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.NO_PENDING_REQUEST,
+                "No direct debit mandate awaits its signature",
+            )
+        if (inFlight.status == DirectDebitMandateStatus.REQUESTED) {
+            throw DirectDebitMandateConflictException(
+                DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS,
+                "A direct debit mandate signature request is being created",
+            )
+        }
+        try {
+            requireCanceled(cancel(inFlight.id!!, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION))
+        } catch (ex: DirectDebitMandateVanishedException) {
+            // Unknown at Qonto: closed by the re-read (UNRECOGNISED), nothing left to cancel.
+            if (!ex.closed) throw ex
+        }
+        log.info("Direct debit mandate signature request of association {} canceled", associationId)
+    }
+
+    /**
      * Ends the replacement of mandate [mandateId] (`REPLACED`): re-reads it at Qonto, and cancels it there when Qonto
      * still shows it signed. Its re-read moves it out of `REPLACED` (`CANCELED`, or `EXPIRED`, `DECLINED`,
      * `UNRECOGNISED` when Qonto closed it otherwise). Run after the commit of the replacement ([onReplaced]) and by the

@@ -193,7 +193,8 @@ class DirectDebitMandateControllerTest {
         pendingRequest = DirectDebitMandatePendingRequest(Instant.parse("2026-12-20T10:00:00Z"), "Marie Dupont", "Trésorière"),
         lastSignerName = "Marie Dupont", lastSignerRole = "Trésorière", creditorName = "CommonLink SAS",
         creditorIdentifier = "FR77ZZZ8B4614", revocable = false,
-        revocationBlockedBy = DirectDebitMandateRevocationBlocker.CAMPAIGN,
+        revocationBlockedBy = DirectDebitMandateRevocationBlocker.CAMPAIGN, revokedByAssociation = false,
+        invoicesToPayByTransfer = true,
     )
 
     @Test
@@ -227,6 +228,8 @@ class DirectDebitMandateControllerTest {
             .andExpect(jsonPath("$.pendingRequest.signerName").value("Marie Dupont"))
             .andExpect(jsonPath("$.lastSignerRole").value("Trésorière"))
             .andExpect(jsonPath("$.creditorIdentifier").value("FR77ZZZ8B4614"))
+            .andExpect(jsonPath("$.revokedByAssociation").value(false))
+            .andExpect(jsonPath("$.invoicesToPayByTransfer").value(true))
 
         every { standingService.stateFor(userId) } throws UserNotFoundException("no profile")
         mockMvc.perform(get(basePath).with(user(userId.toString()).roles("ASSOCIATION"))).andExpect(status().isNotFound)
@@ -294,6 +297,50 @@ class DirectDebitMandateControllerTest {
 
         every { mandateService.revoke(userId) } throws UserNotFoundException("no profile")
         mockMvc.perform(post(revocationPath).with(user(userId.toString()).roles("ASSOCIATION"))).andExpect(status().isNotFound)
+    }
+
+    // ── Q6: « Annuler cette demande » ─────────────────────────────────────────────────────────────────────────
+
+    private val cancellationPath = "$basePath/signature/cancellation"
+
+    @Test
+    fun `cancel request - 401 without JWT, 403 for every other role`() {
+        mockMvc.perform(post(cancellationPath)).andExpect(status().isUnauthorized)
+        listOf("DONOR", "CURATOR", "ADMIN", "COMPLIANCE_OFFICER").forEach { role ->
+            mockMvc.perform(post(cancellationPath).with(user(userId.toString()).roles(role))).andExpect(status().isForbidden)
+        }
+        verify(exactly = 0) { mandateService.cancelRequest(any()) }
+    }
+
+    @Test
+    fun `cancel request - 200 with the new state of the connected user's association`() {
+        every { mandateService.cancelRequest(userId) } returns Unit
+        every { standingService.stateFor(userId) } returns activeState.copy(pendingRequest = null)
+
+        mockMvc.perform(post(cancellationPath).with(user(userId.toString()).roles("ASSOCIATION")))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.state").value("ACTIVE"))
+            .andExpect(jsonPath("$.pendingRequest").doesNotExist())
+
+        verify(exactly = 1) { mandateService.cancelRequest(userId) }
+    }
+
+    @Test
+    fun `cancel request - each refusal answers its status and code`() {
+        listOf(
+            Triple(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.NO_PENDING_REQUEST, "x"), 409, "NO_PENDING_REQUEST"),
+            Triple(DirectDebitMandateConflictException(DirectDebitMandateErrorCode.SIGNATURE_ALREADY_IN_PROGRESS, "x"), 409, "SIGNATURE_ALREADY_IN_PROGRESS"),
+            Triple(DirectDebitMandateNotCancelableException("not now"), 422, "MANDATE_NOT_CANCELABLE"),
+            Triple(DirectDebitMandateUpstreamException("down"), 502, "QONTO_UNAVAILABLE"),
+            Triple(QontoNotConfiguredException(), 503, "QONTO_NOT_CONFIGURED"),
+            Triple(UserNotFoundException("no profile"), 404, null),
+        ).forEach { (ex, expected, code) ->
+            every { mandateService.cancelRequest(userId) } throws ex
+            val result = mockMvc.perform(post(cancellationPath).with(user(userId.toString()).roles("ASSOCIATION")))
+                .andExpect(status().`is`(expected))
+            if (code != null) result.andExpect(jsonPath("$.code").value(code))
+        }
+        verify(exactly = 0) { standingService.stateFor(any()) }
     }
 
     // ── S6.2: resume ─────────────────────────────────────────────────────────────────────────────────────────────

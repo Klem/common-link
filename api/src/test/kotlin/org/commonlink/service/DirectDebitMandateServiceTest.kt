@@ -350,6 +350,58 @@ class DirectDebitMandateServiceTest {
     }
 
     @Test
+    fun `cancel request - no association profile is a 404, nothing awaiting its signature a 409 NO_PENDING_REQUEST`() {
+        every { profileRepository.findByUserId(userId) } returns Optional.empty()
+        assertThrows<UserNotFoundException> { service.cancelRequest(userId) }
+
+        association(inFlight = null, active = associationMandate(APPROVED, "q-a"))
+        val ex = assertThrows<DirectDebitMandateConflictException> { service.cancelRequest(userId) }
+        assertEquals("NO_PENDING_REQUEST", ex.errorCode)
+        assertEquals(HttpStatus.CONFLICT, ex.httpStatus)
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+    }
+
+    @Test
+    fun `cancel request - a request being created at Qonto is a 409 SIGNATURE_ALREADY_IN_PROGRESS, nothing canceled`() {
+        association(inFlight = associationMandate(REQUESTED, qontoMandateId = null), active = null)
+
+        val ex = assertThrows<DirectDebitMandateConflictException> { service.cancelRequest(userId) }
+
+        assertEquals("SIGNATURE_ALREADY_IN_PROGRESS", ex.errorCode)
+        verify(exactly = 0) { sync.cancel(any(), any(), any()) }
+    }
+
+    @Test
+    fun `cancel request - only the mandate awaiting its signature is canceled, the signed one stays, no guard read`() {
+        val pending = associationMandate(PENDING_SIGNATURE, "q-p")
+        val active = associationMandate(APPROVED, "q-a")
+        association(inFlight = pending, active = active)
+        every { revocationGuard.blockerOf(any()) } returns DirectDebitMandateRevocationBlocker.INVOICE
+        every { sync.cancel(pending.id!!, "q-p", "at") } returns canceled(pending)
+
+        service.cancelRequest(userId)
+
+        verify(exactly = 1) { sync.cancel(pending.id!!, "q-p", "at") }
+        verify(exactly = 0) { sync.cancel(active.id!!, any(), any()) }
+        verify(exactly = 0) { revocationGuard.blockerOf(any()) }
+    }
+
+    @Test
+    fun `cancel request - Qonto refusing is the 422, still pending a 502, unknown at Qonto and closed is done`() {
+        val pending = associationMandate(PENDING_SIGNATURE, "q-p")
+        association(inFlight = pending, active = null)
+
+        every { sync.cancel(pending.id!!, "q-p", "at") } throws DirectDebitMandateNotCancelableException("no")
+        assertEquals("MANDATE_NOT_CANCELABLE", assertThrows<DirectDebitMandateNotCancelableException> { service.cancelRequest(userId) }.errorCode)
+
+        every { sync.cancel(pending.id!!, "q-p", "at") } returns DirectDebitMandateTransition(pending.id!!, PENDING_SIGNATURE, PENDING_SIGNATURE)
+        assertThrows<DirectDebitMandateUpstreamException> { service.cancelRequest(userId) }
+
+        every { sync.cancel(pending.id!!, "q-p", "at") } throws DirectDebitMandateVanishedException(true, "gone")
+        service.cancelRequest(userId)
+    }
+
+    @Test
     fun `finish replacement - a mandate Qonto already closed is not canceled again`() {
         given(mandate(REPLACED))
         every { sync.reRead(mandateId, "q-1", "at") } returns

@@ -70,6 +70,7 @@ class AssociationBillingServiceTest {
     private fun service(properties: BillingProperties = BillingProperties(transfer = transfer)) = AssociationBillingService(
         profileRepository, invoiceRepository, lineRepository, documentRepository, invoiceDonationRepository,
         debitRepository, noticeRepository, mandateRepository, monthlyInvoiceService, properties,
+        BillingTransferDueReader(invoiceRepository),
     ).apply { clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** 10 January 2027, 10:00 Paris. */

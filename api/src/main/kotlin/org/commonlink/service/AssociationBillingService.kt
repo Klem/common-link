@@ -57,6 +57,7 @@ class AssociationBillingService(
     private val mandateRepository: DirectDebitMandateRepository,
     private val monthlyInvoiceService: MonthlyInvoiceService,
     private val properties: BillingProperties,
+    private val transferDueReader: BillingTransferDueReader,
 ) {
     /** Clock of "today" and of the current month; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
@@ -176,7 +177,7 @@ class AssociationBillingService(
      * invoiced (the 1st of the next month), the day it is debited (the 15th of the next month) when the invoice e-mail
      * would announce a debit ([MonthlyInvoiceDeliverer.announcesDebit], so the screen never contradicts the e-mail; Klem,
      * 15/12/2026), and whether an invoice is to pay by
-     * transfer ([BillingInvoiceDisplay.isToPayByTransfer] on the candidates, a dozen rows a year at most).
+     * transfer ([BillingTransferDueReader.hasInvoiceToPayByTransfer], the rule the « Mandat de prélèvement » tab reads too).
      *
      * @throws NotFoundException when the user has no association profile.
      */
@@ -189,9 +190,7 @@ class AssociationBillingService(
         val debitAnnounced = MonthlyInvoiceDeliverer.announcesDebit(
             mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)),
         )
-        val toPayByTransfer = invoiceRepository
-            .findByAssociationIdAndStatusInAndContestedAtIsNull(associationId, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES)
-            .any { BillingInvoiceDisplay.isToPayByTransfer(it) }
+        val toPayByTransfer = transferDueReader.hasInvoiceToPayByTransfer(associationId)
         val estimate = monthlyInvoiceService.estimateWithDonations(associationId, now)?.let { details ->
             AssociationBillingEstimateDto(
                 base = details.estimate.base,

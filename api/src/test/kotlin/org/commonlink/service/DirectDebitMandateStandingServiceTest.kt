@@ -44,8 +44,9 @@ class DirectDebitMandateStandingServiceTest {
     private val documentRepository = mockk<DirectDebitMandateDocumentRepository>()
     private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
     private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
+    private val transferDueReader = mockk<BillingTransferDueReader> { every { hasInvoiceToPayByTransfer(any()) } returns false }
     private val service = DirectDebitMandateStandingService(
-        mandateRepository, profileRepository, documentRepository, creditor, revocationGuard,
+        mandateRepository, profileRepository, documentRepository, creditor, revocationGuard, transferDueReader,
     )
 
     private val associationId = UUID.randomUUID()
@@ -293,6 +294,41 @@ class DirectDebitMandateStandingServiceTest {
         assertEquals(on("2027-02-04"), state.revokedOn)
         assertNull(state.lapsesOn)
         assertTrue(state.pdfAvailable)
+    }
+
+    @Test
+    fun `state - revoked by the button or otherwise (Q4), invoices to pay by transfer read by the shared rule (J3)`() {
+        givenMandates(mandate(CANCELED, revokedAt = Instant.parse("2027-03-05T10:00:00Z"), endReason = DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION))
+        val byButton = service.stateFor(userId)
+        assertEquals(DirectDebitMandateTabState.REVOKED, byButton.state)
+        assertTrue(byButton.revokedByAssociation)
+        assertFalse(byButton.invoicesToPayByTransfer)
+
+        every { transferDueReader.hasInvoiceToPayByTransfer(associationId) } returns true
+        listOf(DirectDebitMandateEndReason.CANCELED_OUTSIDE, DirectDebitMandateEndReason.REVOKED_BY_BANK, null).forEach { reason ->
+            givenMandates(mandate(CANCELED, revokedAt = Instant.parse("2027-03-05T10:00:00Z"), endReason = reason))
+            val otherwise = service.stateFor(userId)
+            assertEquals(DirectDebitMandateTabState.REVOKED, otherwise.state)
+            assertFalse(otherwise.revokedByAssociation)
+            assertTrue(otherwise.invoicesToPayByTransfer)
+        }
+
+        givenMandates(mandate(APPROVED))
+        assertFalse(service.stateFor(userId).revokedByAssociation)
+    }
+
+    @Test
+    fun `state - a new signature after a revocation, canceled before its signature (Q6), is REVOKED again`() {
+        givenMandates(
+            mandate(CANCELED, signed = null, createdAt = Instant.parse("2027-03-06T10:00:00Z")),
+            mandate(CANCELED, revokedAt = Instant.parse("2027-03-05T10:00:00Z"), endReason = DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION),
+        )
+
+        val state = service.stateFor(userId)
+
+        assertEquals(DirectDebitMandateTabState.REVOKED, state.state)
+        assertTrue(state.revokedByAssociation)
+        assertNull(state.pendingRequest)
     }
 
     @Test

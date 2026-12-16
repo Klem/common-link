@@ -250,6 +250,42 @@ class DirectDebitMandateController(
         return ResponseEntity.ok(standingService.stateFor(userId))
     }
 
+    /**
+     * « Annuler cette demande » (Q6): cancels at Qonto the mandate awaiting its signature; the signed mandate, if any,
+     * stays in force. Returns the new state.
+     */
+    @PostMapping("/signature/cancellation")
+    @Operation(
+        summary = "Cancel the SEPA direct debit mandate request awaiting its signature",
+        description = "Cancels at Qonto the mandate awaiting its signature (first signature, new signature after a " +
+            "revocation, or replacement). The signed mandate, if any, stays in force; nothing is suspended and no " +
+            "invoice changes. The signer then declares again through POST /signature or POST /replacement.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "New state of the mandate"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
+        ApiResponse(
+            responseCode = "409",
+            description = "NO_PENDING_REQUEST: no mandate awaits its signature; SIGNATURE_ALREADY_IN_PROGRESS: the " +
+                "request is still being created at Qonto",
+            content = [Content()],
+        ),
+        ApiResponse(
+            responseCode = "422",
+            description = "MANDATE_NOT_CANCELABLE: Qonto refuses to cancel the mandate now",
+            content = [Content()],
+        ),
+        ApiResponse(responseCode = "502", description = "QONTO_UNAVAILABLE: Qonto refused or did not answer", content = [Content()]),
+        ApiResponse(responseCode = "503", description = "QONTO_NOT_CONFIGURED: Qonto not connected", content = [Content()]),
+    )
+    fun cancelRequest(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<DirectDebitMandateStateResponse> {
+        val userId = UUID.fromString(principal.username)
+        mandateService.cancelRequest(userId)
+        return ResponseEntity.ok(standingService.stateFor(userId))
+    }
+
     /** The PDF of the mandate the tab shows (signed, else revoked), as stored when it was signed: database only. */
     @GetMapping("/pdf", produces = [MediaType.APPLICATION_PDF_VALUE])
     @Operation(
