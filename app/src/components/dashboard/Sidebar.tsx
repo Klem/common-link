@@ -43,6 +43,7 @@ const ASSOCIATION_NAV_GROUPS: NavGroup[] = [
     items: [
       { icon: '📒', labelKey: 'nav.accounting', href: ROUTES.ASSOCIATION_ACCOUNTING },
       { icon: '👤', labelKey: 'nav.payees', href: ROUTES.ASSOCIATION_PAYEES },
+      { icon: '💶', labelKey: 'nav.billing', href: ROUTES.ASSOCIATION_BILLING },
     ],
   },
   {

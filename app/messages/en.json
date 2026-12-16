@@ -524,7 +524,10 @@
     "donorsExportError": "Could not download the donor list. Please try again.",
     "directDebitMandateSigned": "Direct debit mandate signed. A PDF copy is sent to you by e-mail.",
     "directDebitMandateReplaced": "New direct debit mandate signed, the previous one is revoked. A PDF copy is sent to you by e-mail.",
-    "directDebitMandateRevoked": "Direct debit mandate revoked."
+    "directDebitMandateRevoked": "Direct debit mandate revoked.",
+    "billingIbanCopied": "IBAN copied.",
+    "billingReferenceCopied": "Invoice number copied.",
+    "billingCopyFailed": "Could not copy. Select the text to copy it."
   },
   "compliance": {
     "alerts": {
@@ -1907,6 +1910,115 @@
             "text": "<strong>Operation date</strong>: the day of the donation, or of the execution of a payment. <strong>Payment date</strong>: the day the money reached your account (for a HelloAsso donation, the day HelloAsso transferred it) or left it. For a payment, both dates are the same. The BasiCompta file holds both; in your own format, add the « Payment date » column."
           }
         }
+      },
+      "billing": {
+        "title": "Billing",
+        "estimate": {
+          "title": "This month",
+          "period": "{month}, current month",
+          "unit": "excl. VAT, estimated",
+          "sub": "{total} incl. VAT on {base} of donations",
+          "none": "No donation collected this month.",
+          "nextNone": "No invoice on {month} 1 without a donation.",
+          "nextDebit": "Invoice on {invoiceMonth} 1, direct debit on {debitMonth} 15.",
+          "nextTransfer": "Invoice on {month} 1, to pay by bank transfer.",
+          "show": "{count, plural, one {Show this month's donation} other {Show this month's # donations}}",
+          "hide": "Hide the donations",
+          "donationsCaption": "Donations of the current month",
+          "loading": "Loading the estimate…",
+          "loadError": "The estimate of the month could not be loaded. Please try again in a few moments."
+        },
+        "pay": {
+          "title": "How you pay",
+          "activeLead": "Direct debit on the 15th of every month.",
+          "account": "Debited account",
+          "changeAccount": "Change account",
+          "how": "How does it work?",
+          "step1": "<strong>On the 1st of the month.</strong> You receive the previous month's invoice by e-mail, with the amount and the date of the direct debit.",
+          "step2": "<strong>5 days before.</strong> Reminder by e-mail.",
+          "step3": "<strong>On the 15th.</strong> Direct debit from your account.",
+          "step4": "<strong>Funds received.</strong> The invoice turns to \"Paid\".",
+          "refusedNote": "<strong>If your bank refuses:</strong> a new attempt announced by e-mail at least 10 days ahead, then postponed to the next direct debit.",
+          "mandate": "Direct debit mandate",
+          "signedOn": "Signed on {date}",
+          "rum": "Direct debit mandate reference (UMR)",
+          "revokedByAssociation": "Direct debit mandate revoked on {date}. Sign a new one before publishing a campaign.",
+          "revoked": "Direct debit mandate revoked on {date}. Donation collection for your campaigns is suspended.",
+          "revokedTransfer": "Invoices due are paid by bank transfer. Bank details in each invoice's detail.",
+          "signNew": "Sign a new direct debit mandate",
+          "noneLead": "No direct debit mandate signed. It is required to publish a campaign.",
+          "sign": "Sign the direct debit mandate",
+          "inProgressLead": "Direct debit mandate signature in progress on the Qonto page.",
+          "view": "View the direct debit mandate",
+          "lapsed": "Direct debit mandate lapsed since {date}. Sign a new one before publishing your next campaign.",
+          "loading": "Loading the direct debit mandate…",
+          "loadError": "Your direct debit mandate could not be loaded. Please try again in a few moments."
+        },
+        "invoices": {
+          "title": "Your invoices",
+          "caption": "Your monthly invoices",
+          "month": "Month",
+          "amount": "Amount incl. VAT",
+          "status": "Status",
+          "download": "Download",
+          "sortAscendingAria": "Sort by {column}, ascending",
+          "sortDescendingAria": "Sort by {column}, descending",
+          "loading": "Loading the invoices…",
+          "empty": "No invoice yet.",
+          "loadError": "Your invoices could not be loaded. Please try again in a few moments.",
+          "pdf": "PDF",
+          "pdfAria": "Download the invoice of {month} (PDF)",
+          "pagination": "Invoice pagination",
+          "previous": "Previous",
+          "next": "Next",
+          "pageOf": "Page {page} of {totalPages}"
+        },
+        "status": {
+          "DEBIT_SCHEDULED": "Direct debit scheduled on {date}",
+          "DEBIT_SENT": "Direct debit sent on {date}",
+          "SETTLED": "Paid on {date}",
+          "REFUSED_RETRY": "Refused, new attempt on {date}",
+          "REFUNDED_RETRY": "Refunded by your bank, new attempt on {date}",
+          "POSTPONED": "Postponed to the direct debit of {date}",
+          "REFUSED": "Refused",
+          "REFUNDED": "Refunded by your bank",
+          "CONTESTED": "Disputed",
+          "TO_PAY_BY_TRANSFER": "To pay by bank transfer"
+        },
+        "statusUndated": {
+          "DEBIT_SCHEDULED": "Direct debit scheduled",
+          "DEBIT_SENT": "Direct debit sent",
+          "SETTLED": "Paid",
+          "POSTPONED": "Postponed to the next direct debit"
+        },
+        "detail": {
+          "title": "Invoice no. {number}",
+          "loading": "Loading the invoice…",
+          "loadError": "The detail of this invoice could not be loaded. Please try again in a few moments.",
+          "designation": "Description",
+          "amount": "Amount",
+          "monthLine": "{rate} excl. VAT of the donations collected from {from} to {to} (base: {base})",
+          "lateLine": "Donations collected in {month} not invoiced until now (base: {base})",
+          "vat": "VAT ({rate})",
+          "total": "Total incl. VAT",
+          "monthDonations": "Donations of the month",
+          "lateDonations": "Donations of {month} not invoiced until now",
+          "date": "Date",
+          "campaign": "Campaign",
+          "donation": "Donation",
+          "donationsTotal": "Total of the donations (base)",
+          "contested": "We will not debit it before answering you.",
+          "transfer": "Pay by bank transfer",
+          "beneficiary": "Beneficiary",
+          "iban": "IBAN",
+          "bic": "BIC",
+          "transferAmount": "Amount",
+          "reference": "Reference",
+          "copy": "Copy",
+          "copyIbanAria": "Copy the IBAN",
+          "copyReferenceAria": "Copy the transfer reference",
+          "transferNote": "The invoice number is the transfer reference."
+        }
       }
     },
     "campaigns": {
@@ -2950,7 +3062,8 @@
       "payees": "Beneficiaries",
       "reporting": "Reporting",
       "settings": "Settings",
-      "accounting": "Accounting"
+      "accounting": "Accounting",
+      "billing": "Billing"
     },
     "payees": {
       "addPayee": "Add a beneficiary",

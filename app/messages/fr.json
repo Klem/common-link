@@ -524,7 +524,10 @@
     "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez.",
     "directDebitMandateSigned": "Mandat de prélèvement signé. Une copie PDF vous est envoyée par e-mail.",
     "directDebitMandateReplaced": "Nouveau mandat de prélèvement signé, l'ancien est révoqué. Une copie PDF vous est envoyée par e-mail.",
-    "directDebitMandateRevoked": "Mandat de prélèvement révoqué."
+    "directDebitMandateRevoked": "Mandat de prélèvement révoqué.",
+    "billingIbanCopied": "IBAN copié.",
+    "billingReferenceCopied": "Numéro de facture copié.",
+    "billingCopyFailed": "Copie impossible. Sélectionnez le texte pour le copier."
   },
   "compliance": {
     "alerts": {
@@ -1907,6 +1910,115 @@
             "text": "<strong>Date d’opération</strong> : le jour du don, ou de l’exécution d’un paiement. <strong>Date de paiement</strong> : le jour où l’argent est arrivé sur votre compte (pour un don HelloAsso, le jour où HelloAsso l’a viré) ou en est parti. Pour un paiement, les deux dates sont les mêmes. Le fichier BasiCompta contient les deux ; dans votre propre format, ajoutez la colonne « Date de paiement »."
           }
         }
+      },
+      "billing": {
+        "title": "Facturation",
+        "estimate": {
+          "title": "Ce mois-ci",
+          "period": "{month}, mois en cours",
+          "unit": "HT estimés",
+          "sub": "{total} TTC sur {base} de dons",
+          "none": "Aucun don encaissé ce mois-ci.",
+          "nextNone": "Pas de facture le 1er {month} sans don.",
+          "nextDebit": "Facture le 1er {invoiceMonth}, prélèvement le 15 {debitMonth}.",
+          "nextTransfer": "Facture le 1er {month}, à régler par virement.",
+          "show": "{count, plural, one {Voir le don du mois} other {Voir les # dons du mois}}",
+          "hide": "Masquer les dons",
+          "donationsCaption": "Dons du mois en cours",
+          "loading": "Chargement de l'estimation…",
+          "loadError": "Impossible de charger l'estimation du mois. Réessayez dans quelques instants."
+        },
+        "pay": {
+          "title": "Comment vous payez",
+          "activeLead": "Prélèvement le 15 de chaque mois.",
+          "account": "Compte prélevé",
+          "changeAccount": "Changer de compte",
+          "how": "Comment ça marche ?",
+          "step1": "<strong>Le 1er du mois.</strong> Vous recevez par e-mail la facture du mois précédent, avec le montant et la date du prélèvement.",
+          "step2": "<strong>5 jours avant.</strong> Rappel par e-mail.",
+          "step3": "<strong>Le 15.</strong> Prélèvement sur votre compte.",
+          "step4": "<strong>Fonds arrivés.</strong> La facture passe à « Réglée ».",
+          "refusedNote": "<strong>Si votre banque refuse :</strong> nouvelle tentative annoncée par e-mail au moins 10 jours avant, puis report au prélèvement suivant.",
+          "mandate": "Mandat de prélèvement",
+          "signedOn": "Signé le {date}",
+          "rum": "Référence du mandat de prélèvement (RUM)",
+          "revokedByAssociation": "Mandat de prélèvement révoqué le {date}. Signez-en un nouveau avant de publier une campagne.",
+          "revoked": "Mandat de prélèvement révoqué le {date}. La collecte de vos campagnes est suspendue.",
+          "revokedTransfer": "Les factures dues se règlent par virement. Coordonnées dans le détail de chaque facture.",
+          "signNew": "Signer un nouveau mandat de prélèvement",
+          "noneLead": "Aucun mandat de prélèvement signé. Il est nécessaire pour publier une campagne.",
+          "sign": "Signer le mandat de prélèvement",
+          "inProgressLead": "Signature du mandat de prélèvement en cours sur la page Qonto.",
+          "view": "Voir le mandat de prélèvement",
+          "lapsed": "Mandat de prélèvement caduc depuis le {date}. Signez-en un nouveau avant de publier votre prochaine campagne.",
+          "loading": "Chargement du mandat de prélèvement…",
+          "loadError": "Impossible de charger votre mandat de prélèvement. Réessayez dans quelques instants."
+        },
+        "invoices": {
+          "title": "Vos factures",
+          "caption": "Vos factures mensuelles",
+          "month": "Mois",
+          "amount": "Montant TTC",
+          "status": "Statut",
+          "download": "Télécharger",
+          "sortAscendingAria": "Trier par {column}, ordre croissant",
+          "sortDescendingAria": "Trier par {column}, ordre décroissant",
+          "loading": "Chargement des factures…",
+          "empty": "Aucune facture pour l'instant.",
+          "loadError": "Impossible de charger vos factures. Réessayez dans quelques instants.",
+          "pdf": "PDF",
+          "pdfAria": "Télécharger la facture de {month} (PDF)",
+          "pagination": "Pagination des factures",
+          "previous": "Précédent",
+          "next": "Suivant",
+          "pageOf": "Page {page} sur {totalPages}"
+        },
+        "status": {
+          "DEBIT_SCHEDULED": "Prélèvement prévu le {date}",
+          "DEBIT_SENT": "Prélèvement envoyé le {date}",
+          "SETTLED": "Réglée le {date}",
+          "REFUSED_RETRY": "Refusé, nouvelle tentative le {date}",
+          "REFUNDED_RETRY": "Remboursé par votre banque, nouvelle tentative le {date}",
+          "POSTPONED": "Reporté au prélèvement du {date}",
+          "REFUSED": "Refusé",
+          "REFUNDED": "Remboursé par votre banque",
+          "CONTESTED": "Contestée",
+          "TO_PAY_BY_TRANSFER": "À régler par virement"
+        },
+        "statusUndated": {
+          "DEBIT_SCHEDULED": "Prélèvement prévu",
+          "DEBIT_SENT": "Prélèvement envoyé",
+          "SETTLED": "Réglée",
+          "POSTPONED": "Reporté au prochain prélèvement"
+        },
+        "detail": {
+          "title": "Facture n° {number}",
+          "loading": "Chargement de la facture…",
+          "loadError": "Impossible de charger le détail de cette facture. Réessayez dans quelques instants.",
+          "designation": "Désignation",
+          "amount": "Montant",
+          "monthLine": "{rate} HT des dons encaissés du {from} au {to} (base : {base})",
+          "lateLine": "Dons encaissés en {month} non facturés jusqu'ici (base : {base})",
+          "vat": "TVA ({rate})",
+          "total": "Total TTC",
+          "monthDonations": "Dons du mois",
+          "lateDonations": "Dons de {month} non facturés jusqu'ici",
+          "date": "Date",
+          "campaign": "Campagne",
+          "donation": "Don",
+          "donationsTotal": "Total des dons (base)",
+          "contested": "Nous ne la prélèverons pas avant de vous avoir répondu.",
+          "transfer": "Régler par virement",
+          "beneficiary": "Bénéficiaire",
+          "iban": "IBAN",
+          "bic": "BIC",
+          "transferAmount": "Montant",
+          "reference": "Référence",
+          "copy": "Copier",
+          "copyIbanAria": "Copier l'IBAN",
+          "copyReferenceAria": "Copier la référence du virement",
+          "transferNote": "Le numéro de la facture sert de référence du virement."
+        }
       }
     },
     "campaigns": {
@@ -2950,7 +3062,8 @@
       "payees": "Bénéficiaires",
       "reporting": "Mon reporting",
       "settings": "Paramètres",
-      "accounting": "Comptabilité"
+      "accounting": "Comptabilité",
+      "billing": "Facturation"
     },
     "payees": {
       "addPayee": "Ajouter un bénéficiaire",
