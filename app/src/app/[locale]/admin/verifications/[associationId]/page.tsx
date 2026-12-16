@@ -14,6 +14,7 @@ import { VerificationDocumentRow } from '@/components/admin/VerificationDocument
 import { VerificationDecisionPanel } from '@/components/admin/VerificationDecisionPanel';
 import { RegistryPreCheckBanner } from '@/components/admin/RegistryPreCheckBanner';
 import { PaymentProviderPanel } from '@/components/admin/PaymentProviderPanel';
+import { AdminInvoicesCard } from '@/components/admin/billing/AdminInvoicesCard';
 import { FreezeScreenStatusBanner } from '@/components/admin/FreezeScreenStatusBanner';
 import { RiskLevelBadge } from '@/components/admin/RiskLevelBadge';
 import { VigilanceMeasuresPanel } from '@/components/admin/VigilanceMeasuresPanel';
@@ -209,6 +210,9 @@ export default function VerificationDetailPage({ params }: Props) {
 
       {/* Payment provider — current provider and curator change, loads independently */}
       <PaymentProviderPanel associationId={associationId} />
+
+      {/* CommonLink invoices — contestation by the curator, loads independently */}
+      <AdminInvoicesCard associationId={associationId} />
 
       {/* Required documents */}
       <section style={{ marginBottom: 32 }}>

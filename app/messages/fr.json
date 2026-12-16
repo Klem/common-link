@@ -5,7 +5,6 @@
       "approved": "Dossier approuvé.",
       "cancel": "Annuler",
       "confirmApprove": "Confirmer l'approbation ?",
-      "notPending": "Ce dossier n'est plus en attente — il a peut-être déjà été traité. Rechargement...",
       "reasonLabel": "Motif de rejet (obligatoire)",
       "reasonRequired": "Le motif de rejet est obligatoire.",
       "reasonTooLong": "Maximum 1000 caractères.",
@@ -443,7 +442,8 @@
       "serverError": "Une erreur est survenue. Veuillez réessayer.",
       "sessionExpired": "Votre session a expiré. Veuillez vous reconnecter.",
       "sirenAlreadyRegistered": "Ce SIREN est déjà rattaché à une autre association sur CommonLink. Contactez-nous si vous pensez qu'il s'agit d'une erreur.",
-      "sirenRnaMismatch": "D'après le registre des entreprises, ce SIREN appartient à une autre association que votre numéro RNA. Vérifiez-le, ou contactez-nous."
+      "sirenRnaMismatch": "D'après le registre des entreprises, ce SIREN appartient à une autre association que votre numéro RNA. Vérifiez-le, ou contactez-nous.",
+      "billingInvoiceChanged": "Cette facture a changé entre-temps : la liste a été rechargée."
     },
     "landingConfigSaved": "Landing page mise à jour.",
     "landingLogoSaved": "Logo enregistré.",
@@ -527,7 +527,8 @@
     "directDebitMandateRevoked": "Mandat de prélèvement révoqué.",
     "billingIbanCopied": "IBAN copié.",
     "billingReferenceCopied": "Numéro de facture copié.",
-    "billingCopyFailed": "Copie impossible. Sélectionnez le texte pour le copier."
+    "billingCopyFailed": "Copie impossible. Sélectionnez le texte pour le copier.",
+    "verificationNotPending": "Ce dossier n'est plus en attente — il a peut-être déjà été traité. Rechargement..."
   },
   "compliance": {
     "alerts": {
@@ -1039,6 +1040,66 @@
         "invalidReason": "Motif refusé : obligatoire, {max} caractères maximum.",
         "failed": "Le changement a échoué. Réessayez.",
         "targetOption": "{provider} — {readiness}"
+      },
+      "billing": {
+        "title": "Factures CommonLink",
+        "caption": "Factures mensuelles CommonLink de l'association",
+        "loading": "Chargement des factures…",
+        "error": "Impossible de charger les factures de l'association.",
+        "empty": "Aucune facture CommonLink pour cette association.",
+        "month": "Mois",
+        "number": "Numéro",
+        "amount": "Montant TTC",
+        "statusColumn": "Statut",
+        "announcedDate": "Date annoncée",
+        "contestation": "Contestation",
+        "actions": "Action",
+        "sortAscendingAria": "Trier par {column}, ordre croissant",
+        "sortDescendingAria": "Trier par {column}, ordre décroissant",
+        "contestedOn": "Contestée le {date}",
+        "status": {
+          "CALCULATED": "Calculée, pas encore émise",
+          "ISSUING": "En cours d'émission",
+          "ISSUED": "Émise, pas encore envoyée",
+          "SENT": "Envoyée",
+          "DEBITING": "Prélèvement en cours",
+          "NOTICE_DUE": "Nouvelle présentation à annoncer",
+          "TRANSFER_DUE": "À régler par virement",
+          "PAID": "Réglée",
+          "SETTLEMENT_FAILED": "Règlement en échec",
+          "BLOCKED": "Bloquée"
+        },
+        "transferReason": {
+          "POSTPONEMENT_FAILED": "Le prélèvement reporté a lui aussi échoué.",
+          "REFUND_WITHOUT_MANDATE": "Le prélèvement a été remboursé à l'association et aucun mandat de prélèvement n'est plus en vigueur.",
+          "MANDATE_REVOKED": "Le prélèvement a été rejeté : le mandat de prélèvement est révoqué ou bloqué.",
+          "NO_MANDATE_IN_FORCE": "Plus aucun mandat de prélèvement en vigueur au moment de la présentation suivante."
+        },
+        "settlementProblem": {
+          "NO_MANDATE_IN_FORCE": "Aucun mandat de prélèvement en vigueur à la date du prélèvement.",
+          "MANDATE_REPLACED": "Mandat de prélèvement signé après l'envoi de la facture : jamais annoncé, donc pas prélevé.",
+          "QONTO_INVOICE_NOT_PAYABLE": "La facture n'est plus payable chez Qonto (annulée).",
+          "DEBIT_REVERSED": "Le prélèvement a été remboursé à l'association comme non autorisé."
+        },
+        "announced": {
+          "DIRECT_DEBIT": "Prélèvement le {date}",
+          "TRANSFER": "Virement au plus tard le {date}"
+        },
+        "action": {
+          "contest": "Contestation en cours",
+          "contestAria": "Contestation en cours : facture de {month}",
+          "resume": "Reprendre",
+          "resumeAria": "Reprendre la facture de {month}"
+        },
+        "confirm": {
+          "contestTitle": "Marquer la facture comme contestée",
+          "contestMessage": "Facture n° {number} de {month}, {amount}. Tant que la contestation est en cours, rien n'est prélevé, rappelé ni annoncé à l'association pour cette facture. Un prélèvement programmé est annulé chez Qonto au prochain passage ; un prélèvement déjà parti vers la banque ne peut plus être arrêté.",
+          "contestConfirm": "Confirmer la contestation",
+          "resumeTitle": "Reprendre la facture",
+          "resumeMessage": "Facture n° {number} de {month}, {amount}. Le règlement reprend là où il en était. Si la date de rappel du prélèvement annoncé est passée, la facture est présentée de nouveau, pour le même montant, avec un e-mail à l'association.",
+          "resumeConfirm": "Reprendre la facture"
+        },
+        "debitAlreadySent": "Facture n° {number} de {month} contestée, mais son prélèvement était déjà parti vers la banque : il ne peut plus être arrêté. Si la contestation est fondée, l'association est remboursée par virement, à la main."
       }
     },
     "freezeScreen": {

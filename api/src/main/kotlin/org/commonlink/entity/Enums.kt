@@ -853,7 +853,7 @@ enum class QontoMandateResponseKind {
 enum class BillingInvoiceStatus {
     /**
      * Calculated by the pass of the 1st, not yet issued at Qonto; may wait for a condition ([BillingInvoice.issueProblem]).
-     * Shown nowhere.
+     * Shown to the curator only (the association's Billing screen hides it).
      */
     CALCULATED,
 

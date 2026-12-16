@@ -8,7 +8,7 @@
 | **Nature du document** | Fiche descriptive d'un dispositif mis en place, destinée à la commission juridique |
 | **Rattachement** | Aucun — la facturation porte sur la rémunération de CommonLink par l'association ; elle ne relève d'aucune des six responsabilités du dispositif LCB-FT |
 | **Date de rédaction** | 16 décembre 2026 |
-| **État** | **En production** (sprint facturation partie 1) : le calcul mensuel des factures (point 3), leur émission chez Qonto et leur envoi (point 4), le rappel 5 jours avant le prélèvement (point 5), le prélèvement et le suivi de son résultat (point 6) ; en production, tout prélèvement en échec et toute facture non prélevée se traitent **à la main** à partir d'une alerte (point 7.1). **Non encore déployés** (branche de la facturation partie 2, non fusionnée, code livré du 14 au 16 décembre 2026) : la nouvelle présentation, le report au 15 et le règlement par virement après un échec (points 7.2 à 7.5), le suivi des virements (point 8), la contestation par un curateur (point 9), l'écran Facturation de l'association (point 10). **Non livrés** : la suspension pour impayé, l'écran de contestation du curateur, l'historique du règlement de chaque facture (point 13) |
+| **État** | **En production** (sprint facturation partie 1) : le calcul mensuel des factures (point 3), leur émission chez Qonto et leur envoi (point 4), le rappel 5 jours avant le prélèvement (point 5), le prélèvement et le suivi de son résultat (point 6) ; en production, tout prélèvement en échec et toute facture non prélevée se traitent **à la main** à partir d'une alerte (point 7.1). **Non encore déployés** (branche de la facturation partie 2, non fusionnée, code livré du 14 au 16 décembre 2026) : la nouvelle présentation, le report au 15 et le règlement par virement après un échec (points 7.2 à 7.5), le suivi des virements (point 8), la contestation par un curateur, à l'écran de la fiche de l'association (point 9), l'écran Facturation de l'association (point 10). **Non livrés** : la suspension pour impayé, l'historique du règlement de chaque facture (point 13) |
 | **Rédacteur** | Équipe technique CommonLink |
 
 ---
@@ -36,7 +36,7 @@ Les classes citées appartiennent au serveur de la plateforme (`api/src/main/kot
 | CommonLink | Émetteur des factures et créancier des prélèvements (identifiant créancier SEPA `FR77ZZZ8B4614`). Ses e-mails sont envoyés par la plateforme, jamais par Qonto. |
 | Qonto | Banque de CommonLink. Numérote et conserve les factures (outil de facturation de Qonto), produit leur PDF, présente les prélèvements à la banque de l'association et reçoit les virements. La plateforme ne demande jamais à Qonto d'envoyer une facture par e-mail et crée chaque prélèvement sans notification au client (`notify_client` à faux, `QontoBillingTypes.kt`) ; qu'aucun e-mail de Qonto ne parvienne à l'association n'a pas été observé (point 13). |
 | L'équipe finances | Reçoit en copie, à l'adresse configurée (`APP_FINANCE_NOTIFICATION_EMAIL`, prévue pour finances@common-link.org), les alertes qui demandent un geste humain (point 11). Marque une facture payée dans Qonto quand un virement n'y est pas rattaché automatiquement. |
-| Le curateur | Relie l'organisation Qonto de CommonLink à la plateforme (« Connecter Qonto », fiche du mandat, point 2). Non encore déployé : peut contester une facture et lever la contestation par l'interface de programmation, sans écran (point 9). |
+| Le curateur | Relie l'organisation Qonto de CommonLink à la plateforme (« Connecter Qonto », fiche du mandat, point 2). Non encore déployé : peut contester une facture et lever la contestation depuis la carte « Factures CommonLink » de la fiche de l'association (point 9). |
 
 ## 3. Le calcul mensuel (en production)
 
@@ -296,9 +296,13 @@ Classes : `BillingContestService`, `BillingContestStore`, `AdminAssociationBilli
 
 L'association conteste le montant d'une facture en écrivant à finances@common-link.org (adresse donnée par les
 e-mails 3 et 4). La contestation est posée par un **curateur** (rôle curateur ou administrateur, vérifié par le
-serveur) par l'interface de programmation, sous `/api/admin/associations/{id}/billing/invoices/{invoiceId}/contest`
-et levée par `…/resume` ; la liste des factures d'une association est lue sous
-`/api/admin/associations/{id}/billing/invoices`. **Aucun écran ne les appelle** (point 13). Chaque contestation et
+serveur) depuis la carte « Factures CommonLink » de la fiche de l'association, dans l'espace de vérification : la
+liste des factures de l'association (mois, numéro, montant, statut et sa raison, date annoncée, contestation), avec
+par facture contestable un bouton « Contestation en cours », par facture contestée un bouton « Reprendre », chacun
+confirmé dans une fenêtre ; après une contestation dont le prélèvement était déjà parti vers la banque, la carte le
+signale. Ces boutons appellent `/api/admin/associations/{id}/billing/invoices/{invoiceId}/contest` et `…/resume` ;
+la liste est lue sous `/api/admin/associations/{id}/billing/invoices` ; la règle de ce qui peut être contesté est
+celle du serveur, qui refuse tout autre cas. Chaque contestation et
 chaque levée est écrite dans le journal d'exploitation de l'application avec l'identifiant du curateur, pas au
 journal de conformité. En base, la facture ne garde que la contestation en cours (date et curateur) : ces deux
 valeurs sont effacées à la levée, sans historique (point 13).
@@ -376,7 +380,7 @@ aucune suppression n'intervient : elles sont conservées **sans limite de durée
 | Facture électronique | L'envoi par le réseau de la facture électronique n'existe pas dans l'environnement de test de Qonto : **il n'a jamais été éprouvé**. La plateforme sait seulement que Qonto l'a accepté, pas que l'association l'a reçu, et un refus du réseau n'est pas suivi. |
 | Remboursement d'un don | Un don confirmé puis remboursé ou contesté chez le prestataire de paiement reste dans la base de la facture : il n'est ni retiré ni déduit d'une facture suivante, alors que l'article 22 des conditions générales annonce une régularisation sur la facture suivante. À traiter à la main ; sprint séparé. |
 | Suspension pour impayé | Non livrée. Après l'échec du report, le préavis de l'article 31 est envoyé à la main ; la suspension d'une association qui ne paie pas ses factures, décidée par le curateur, n'existe pas dans la plateforme. La seule suspension de la collecte liée au règlement est celle qui suit une révocation du mandat de prélèvement. |
-| Contestation à l'écran | Non livrée : le curateur n'a aucun écran pour contester une facture ou lever la contestation, seulement les routes de l'interface de programmation (point 9). L'association n'a pas de bouton de contestation : elle écrit à finances@common-link.org. Qui a contesté ou levé une contestation n'est écrit qu'au journal d'exploitation : la base n'en garde aucune trace après la levée. |
+| Contestation à l'écran | Côté curateur, livrée (non déployée) : carte « Factures CommonLink » de la fiche de l'association (point 9). L'association n'a pas de bouton de contestation : elle écrit à finances@common-link.org. Qui a contesté ou levé une contestation n'est écrit qu'au journal d'exploitation : la base n'en garde aucune trace après la levée. |
 | Historique du règlement | Non livré : le détail d'une facture à l'écran n'affiche pas l'historique « Suivi du règlement » (présentations, échecs, e-mails). L'état de la facture est remplacé sans historique à chaque étape ; seuls les prélèvements et les e-mails d'avis en gardent la trace (point 12). |
 | Date limite du virement anticipé | Julian a proposé le 10 mars 2027 pour un prélèvement le 15 mars 2027 ; le code retient le 8 mars (jour ouvré avant la création du prélèvement chez Qonto, le 9 mars), le 10 mars tombant après cette création. Question ouverte. |
 | Traitement à la main | Restent à la main : une facture bloquée (ni réémise ni remplacée par la plateforme) ; une facture que Qonto ne tient plus pour payable ; un remboursement pour prélèvement non autorisé (MD01) ; un virement reçu alors que le prélèvement est parti (remboursement du virement) ; le marquage payé dans Qonto d'un virement que Qonto n'a pas rattaché. |

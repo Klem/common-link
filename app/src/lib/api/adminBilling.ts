@@ -1,0 +1,38 @@
+import api from '@/lib/api';
+import type { AdminBillingContestResultDto, AdminBillingInvoiceDto } from '@/types/adminBilling';
+
+/** Base of the curator's invoice routes of one association. */
+const base = (associationId: string) =>
+  `/api/admin/associations/${encodeURIComponent(associationId)}/billing/invoices`;
+
+/**
+ * Every call is `silentErrors`: the « Factures CommonLink » card explains each failure itself (the global 409 toast,
+ * « Cette ressource existe déjà », would be wrong here).
+ */
+const SILENT = { silentErrors: true } as const;
+
+/**
+ * The association's invoices, most recent month first, each with its last debit.
+ * `GET /api/admin/associations/{associationId}/billing/invoices` (CURATOR, ADMIN; 404 for an unknown association)
+ */
+export const getAdminInvoices = (associationId: string): Promise<AdminBillingInvoiceDto[]> =>
+  api.get<AdminBillingInvoiceDto[]>(base(associationId), SILENT).then((r) => r.data);
+
+/**
+ * Contests the invoice: nothing more is debited, reminded nor announced for it until the contestation is lifted.
+ * `POST …/invoices/{invoiceId}/contest` → the invoice and `debitAlreadySent`. 409 `BILLING_INVOICE_NOT_CONTESTABLE`
+ * (not sent yet, or paid) or `BILLING_INVOICE_ALREADY_CONTESTED`.
+ */
+export const contestAdminInvoice = (associationId: string, invoiceId: string): Promise<AdminBillingContestResultDto> =>
+  api
+    .post<AdminBillingContestResultDto>(`${base(associationId)}/${encodeURIComponent(invoiceId)}/contest`, null, SILENT)
+    .then((r) => r.data);
+
+/**
+ * Lifts the contestation: the debit pass takes the invoice back where it was, or presents it again if too late.
+ * `POST …/invoices/{invoiceId}/resume` → the invoice as it now stands. 409 `BILLING_INVOICE_NOT_CONTESTED`.
+ */
+export const resumeAdminInvoice = (associationId: string, invoiceId: string): Promise<AdminBillingInvoiceDto> =>
+  api
+    .post<AdminBillingInvoiceDto>(`${base(associationId)}/${encodeURIComponent(invoiceId)}/resume`, null, SILENT)
+    .then((r) => r.data);

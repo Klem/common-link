@@ -26,7 +26,8 @@ import java.util.UUID
  * `/api/admin/associations/{associationId}/billing/invoices`, role `CURATOR` or `ADMIN` (`SecurityConfig` matcher of
  * `/api/admin/associations/`). An invoice of another association answers 404. Refusals: 409 with `code`
  * `BILLING_INVOICE_NOT_CONTESTABLE`, `BILLING_INVOICE_ALREADY_CONTESTED` or `BILLING_INVOICE_NOT_CONTESTED`. No
- * request body: the curator is the authenticated user. The button comes with F8 part 2.
+ * request body: the curator is the authenticated user. Called by the « Factures CommonLink » card of the curator's
+ * association page (`AdminInvoicesCard`).
  */
 @RestController
 @RequestMapping("/api/admin/associations/{associationId}/billing/invoices")

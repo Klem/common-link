@@ -5,7 +5,6 @@
       "approved": "Dossier approved.",
       "cancel": "Cancel",
       "confirmApprove": "Confirm approval?",
-      "notPending": "This dossier is no longer pending — it may have been processed by someone else. Reloading...",
       "reasonLabel": "Rejection reason (required)",
       "reasonRequired": "Rejection reason is required.",
       "reasonTooLong": "Maximum 1000 characters.",
@@ -443,7 +442,8 @@
       "serverError": "An error occurred. Please try again.",
       "sessionExpired": "Your session has expired. Please log in again.",
       "sirenAlreadyRegistered": "This SIREN is already linked to another association on CommonLink. Contact us if you think this is a mistake.",
-      "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us."
+      "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us.",
+      "billingInvoiceChanged": "This invoice changed in the meantime: the list was reloaded."
     },
     "landingConfigSaved": "Landing page updated.",
     "landingLogoSaved": "Logo saved.",
@@ -527,7 +527,8 @@
     "directDebitMandateRevoked": "Direct debit mandate revoked.",
     "billingIbanCopied": "IBAN copied.",
     "billingReferenceCopied": "Invoice number copied.",
-    "billingCopyFailed": "Could not copy. Select the text to copy it."
+    "billingCopyFailed": "Could not copy. Select the text to copy it.",
+    "verificationNotPending": "This dossier is no longer pending — it may have been processed by someone else. Reloading..."
   },
   "compliance": {
     "alerts": {
@@ -1039,6 +1040,66 @@
         "invalidReason": "Reason refused: mandatory, {max} characters maximum.",
         "failed": "The change failed. Please try again.",
         "targetOption": "{provider} — {readiness}"
+      },
+      "billing": {
+        "title": "CommonLink invoices",
+        "caption": "The association's monthly CommonLink invoices",
+        "loading": "Loading invoices…",
+        "error": "Unable to load the association's invoices.",
+        "empty": "No CommonLink invoice for this association.",
+        "month": "Month",
+        "number": "Number",
+        "amount": "Amount incl. VAT",
+        "statusColumn": "Status",
+        "announcedDate": "Announced date",
+        "contestation": "Contestation",
+        "actions": "Action",
+        "sortAscendingAria": "Sort by {column}, ascending",
+        "sortDescendingAria": "Sort by {column}, descending",
+        "contestedOn": "Contested on {date}",
+        "status": {
+          "CALCULATED": "Calculated, not issued yet",
+          "ISSUING": "Being issued",
+          "ISSUED": "Issued, not sent yet",
+          "SENT": "Sent",
+          "DEBITING": "Direct debit in progress",
+          "NOTICE_DUE": "New presentation to announce",
+          "TRANSFER_DUE": "To pay by bank transfer",
+          "PAID": "Paid",
+          "SETTLEMENT_FAILED": "Settlement failed",
+          "BLOCKED": "Blocked"
+        },
+        "transferReason": {
+          "POSTPONEMENT_FAILED": "The postponed direct debit failed too.",
+          "REFUND_WITHOUT_MANDATE": "The direct debit was refunded to the association and no direct debit mandate is in force any more.",
+          "MANDATE_REVOKED": "The direct debit was rejected: the direct debit mandate is revoked or blocked.",
+          "NO_MANDATE_IN_FORCE": "No direct debit mandate in force any more when the next presentation was due."
+        },
+        "settlementProblem": {
+          "NO_MANDATE_IN_FORCE": "No direct debit mandate in force on the debit date.",
+          "MANDATE_REPLACED": "Direct debit mandate signed after the invoice was sent: never announced, so not debited.",
+          "QONTO_INVOICE_NOT_PAYABLE": "The invoice can no longer be paid at Qonto (canceled).",
+          "DEBIT_REVERSED": "The direct debit was refunded to the association as unauthorised."
+        },
+        "announced": {
+          "DIRECT_DEBIT": "Direct debit on {date}",
+          "TRANSFER": "Bank transfer by {date}"
+        },
+        "action": {
+          "contest": "Contestation in progress",
+          "contestAria": "Contestation in progress: invoice of {month}",
+          "resume": "Resume",
+          "resumeAria": "Resume the invoice of {month}"
+        },
+        "confirm": {
+          "contestTitle": "Mark the invoice as contested",
+          "contestMessage": "Invoice no. {number} of {month}, {amount}. While the contestation is in progress, nothing is debited, reminded or announced to the association for this invoice. A scheduled direct debit is canceled at Qonto on the next pass; a direct debit already sent to the bank can no longer be stopped.",
+          "contestConfirm": "Confirm the contestation",
+          "resumeTitle": "Resume the invoice",
+          "resumeMessage": "Invoice no. {number} of {month}, {amount}. Settlement resumes where it stood. If the reminder date of the announced direct debit has passed, the invoice is presented again, for the same amount, with an e-mail to the association.",
+          "resumeConfirm": "Resume the invoice"
+        },
+        "debitAlreadySent": "Invoice no. {number} of {month} contested, but its direct debit had already been sent to the bank: it can no longer be stopped. If the contestation is founded, the association is refunded by bank transfer, by hand."
       }
     },
     "freezeScreen": {
