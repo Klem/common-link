@@ -132,6 +132,11 @@ tasks.withType<Test> {
     // Repository tests run on H2, which stores a bound Instant shifted by the JVM zone offset: on a
     // non-UTC machine every Instant read back was off by that offset. UTC makes runs machine-independent.
     systemProperty("user.timezone", "UTC")
+    // application.yml has no default for CommonLink's bank details (required in every environment): a sample IBAN
+    // and BIC for a test run, unless the environment gives them, so that no test depends on a local variable.
+    mapOf("BILLING_TRANSFER_IBAN" to "FR7630001007941234567890185", "BILLING_TRANSFER_BIC" to "QNTOFRP1XXX")
+        .filterKeys { System.getenv(it).isNullOrBlank() }
+        .forEach { (key, value) -> environment(key, value) }
     // clevercloud/gradle.json builds with -quiet, which swallows Gradle's LIFECYCLE
     // task logs — println is raw stdout and shows up regardless, so this is the only
     // way to see in the Clever Cloud deploy logs that tests actually ran.

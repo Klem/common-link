@@ -157,9 +157,9 @@ class MonthlyInvoiceSchedulerTest {
     }
 
     @Test
-    fun `debit switch per environment - Kotlin default off, local off, staging off, prod on`() {
+    fun `debit switch per environment - Kotlin default off, local on, staging off, prod on`() {
         assertFalse(BillingProperties().debit.enabled)
-        mapOf("application.yml" to "false", "application-staging.yml" to "false", "application-prod.yml" to "true")
+        mapOf("application.yml" to "true", "application-staging.yml" to "false", "application-prod.yml" to "true")
             .forEach { (file, enabled) ->
                 val yml = yml(file)
                 assertTrue(yml.contains("enabled: \${BILLING_DEBIT_ENABLED:$enabled}"), file)

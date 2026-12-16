@@ -363,15 +363,15 @@ app:
       # Path, on app.frontend-url, of the Billing screen: link of the invoice e-mail and of the postponement e-mail.
       invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
     # CommonLink's bank details in the « Régler par virement » block of the Billing screen (F8): those of the Qonto
-    # account the invoices are paid on, IBAN without spaces. Required in staging and prod; a sample IBAN locally.
+    # account the invoices are paid on, IBAN without spaces. Required in every environment (locally: api/.env.local).
     transfer:
-      iban: ${BILLING_TRANSFER_IBAN:FR7630001007941234567890185}
-      bic: ${BILLING_TRANSFER_BIC:QNTOFRP1XXX}
+      iban: ${BILLING_TRANSFER_IBAN}
+      bic: ${BILLING_TRANSFER_BIC}
     # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
     # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
     # reminded; stops the debits without stopping the invoices.
     debit:
-      enabled: ${BILLING_DEBIT_ENABLED:false}
+      enabled: ${BILLING_DEBIT_ENABLED:true}
 
 commonlink:
   compliance:
