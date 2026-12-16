@@ -3833,7 +3833,7 @@ tr:hover .acx-clip.add{opacity:.7}
 /* ===== Billing screen « Facturation » (maquette 6, 16/12) ===== */
 /* Ported from maquette-association-6-facturation.html, every rule scoped under the page's .billing root: .kv, .badge,
    .card and .card-h exist globally with other values. .card / .card-h keep their global rule, only what differs is set.
-   The mockup's --teal-text is not a token: its value #1F7F79 is kept literal on .b-sent (--teal-dark fails contrast). */
+   --teal-text comes from the mockup's tokens (tokens.css): --teal-dark fails contrast on the .b-sent background. */
 .billing h2,.billing h3{font-family:var(--font-nunito-sans),sans-serif;font-weight:900;line-height:1.15}
 .billing .top-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;margin-bottom:24px}
 .billing .panel{background:var(--white);border:1px solid var(--mist-lavender);border-radius:var(--radius-xl);box-shadow:var(--shadow-sm);padding:24px 26px}
@@ -3893,7 +3893,7 @@ tr:hover .acx-clip.add{opacity:.7}
 .billing .badge{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:var(--radius-full);font-size:12px;font-weight:700;white-space:nowrap}
 .billing .badge::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
 .billing .b-sched{background:rgba(50,50,125,.08);color:var(--deep-indigo)}
-.billing .b-sent{background:rgba(78,205,196,.12);color:#1F7F79}
+.billing .b-sent{background:rgba(78,205,196,.12);color:var(--teal-text)}
 .billing .b-paid{background:rgba(52,199,89,.12);color:#1C7A38}
 .billing .b-retry{background:rgba(255,179,71,.18);color:#8A4E00}
 .billing .b-transfer{background:rgba(255,107,91,.13);color:#B3352A}

@@ -2,6 +2,7 @@
   /* ── Design-system tokens (source of truth) ────────────────────────────── */
   --bright-teal:       #4ECDC4;
   --teal-dark:         #2FB3AA;
+  --teal-text:         #1F7F79;  /* teal readable as text on a light teal background (maquette 6) */
   --deep-indigo:       #32327D;
   --deep-indigo-light: #3D3D8F;
   --ink-navy:          #171744;
