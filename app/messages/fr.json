@@ -168,7 +168,7 @@
     },
     "qonto": {
       "title": "Qonto",
-      "subtitle": "Connexion de l'organisation Qonto de CommonLink : mandats de prélèvement SEPA, puis facturation.",
+      "subtitle": "Connexion de l'organisation Qonto de CommonLink : mandats de prélèvement SEPA, factures mensuelles des associations et leur prélèvement.",
       "loading": "Chargement…",
       "loadError": "Impossible de lire l'état de la connexion Qonto.",
       "demoMode": "Mode démo",
@@ -4374,7 +4374,7 @@
           "fees": {
             "q": "Combien ça coûte ?",
             "payment": "<strong>Côté paiement, rien</strong> : HelloAsso ne facture aucun frais à votre association.",
-            "platform": "CommonLink perçoit une commission de 8 % HT, soit 9,6 % TTC, sur les dons payés dans le mois. Elle vous est facturée à part le 1er du mois suivant et prélevée le 15 : vous pouvez utiliser l'argent avant de la régler. Elle n'est jamais déduite des dons."
+            "platform": "CommonLink perçoit 8 % HT, soit 9,6 % TTC, des dons encaissés dans le mois. Une facture vous est envoyée le 1er du mois suivant, puis prélevée le 15 sur le mandat de prélèvement SEPA que vous signez avant de publier une campagne : vous pouvez utiliser l'argent avant de la régler. Un virement ne vous est demandé que si le prélèvement est impossible. Rien n'est jamais déduit des dons."
           },
           "whyKey": {
             "q": "Pourquoi une clé, et pas un bouton « Se connecter » ?",

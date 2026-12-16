@@ -168,7 +168,7 @@
     },
     "qonto": {
       "title": "Qonto",
-      "subtitle": "Connection of CommonLink's Qonto organization: SEPA direct debit mandates, then invoicing.",
+      "subtitle": "Connection of CommonLink's Qonto organization: SEPA direct debit mandates, monthly invoices of the associations and their direct debit.",
       "loading": "Loading…",
       "loadError": "Unable to read the Qonto connection state.",
       "demoMode": "Demo mode",
@@ -4374,7 +4374,7 @@
           "fees": {
             "q": "How much does it cost?",
             "payment": "<strong>On the payment side, nothing</strong>: HelloAsso charges your association no fees.",
-            "platform": "CommonLink charges a commission of 8% excl. VAT (9.6% incl. VAT) on donations paid during the month. It is invoiced separately on the 1st of the following month and collected by direct debit on the 15th, so you can use the money before paying it. It is never deducted from donations."
+            "platform": "CommonLink charges 8% excl. VAT (9.6% incl. VAT) of the donations collected during the month. An invoice is sent to you on the 1st of the following month, then collected on the 15th under the SEPA direct debit mandate you sign before publishing a campaign, so you can use the money before paying it. A bank transfer is only requested if the direct debit cannot be made. Nothing is ever deducted from donations."
           },
           "whyKey": {
             "q": "Why a key, and not a “Log in” button?",
