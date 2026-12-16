@@ -205,7 +205,6 @@ class DirectDebitMandateNoticeService(
             signedOn = DirectDebitMandateStandingService.signedOn(mandate.signedAt)!!,
             collectionDate = date,
             maskedIban = IbanMask.mask(mandate.iban) ?: DirectDebitMandatePdfService.NOT_PROVIDED,
-            uniqueMandateReference = mandate.uniqueMandateReference!!,
             collectionResumed = resumesCollection(mandate),
             invoices = invoices.map { MandateSignedEmail.Invoice(it.qontoInvoiceNumber!!, it.periodMonth, it.totalAmount) },
         )

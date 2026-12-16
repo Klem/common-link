@@ -17,7 +17,6 @@ import java.time.YearMonth
  * @param signedOn The day the mandate was signed (UTC day, as the mandate tab and PDF show it).
  * @param collectionDate The debit date of every invoice listed.
  * @param maskedIban The debited account, masked as the mandate tab shows it.
- * @param uniqueMandateReference The RUM of the new mandate.
  * @param collectionResumed The donation collection was suspended by the revocation of the previous mandate while a
  *   campaign is published or paused, and resumes with this one: « La collecte de vos campagnes reprend. ».
  * @param invoices The invoices debited on [collectionDate], oldest first; never empty.
@@ -27,7 +26,6 @@ class MandateSignedEmail(
     val signedOn: LocalDate,
     val collectionDate: LocalDate,
     val maskedIban: String,
-    val uniqueMandateReference: String,
     val collectionResumed: Boolean,
     val invoices: List<Invoice>,
 ) {
@@ -39,7 +37,7 @@ class MandateSignedEmail(
     init {
         require(recipient.isNotBlank()) { "a recipient is required" }
         require(invoices.isNotEmpty()) { "the e-mail announces at least one invoice" }
-        require(uniqueMandateReference.isNotBlank() && maskedIban.isNotBlank()) { "the new mandate's RUM and account are required" }
+        require(maskedIban.isNotBlank()) { "the new mandate's account is required" }
     }
 
     /** Sum of the amounts debited on [collectionDate]. */

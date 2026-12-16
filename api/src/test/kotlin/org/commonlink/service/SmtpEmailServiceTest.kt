@@ -778,7 +778,6 @@ class SmtpEmailServiceTest {
         signedOn = LocalDate.of(2027, 3, 4),
         collectionDate = LocalDate.of(2027, 4, 15),
         maskedIban = "FR76 •••• •••• •••• •••• 0143",
-        uniqueMandateReference = "RUM-2",
         collectionResumed = resumed,
         invoices = listOf(
             MandateSignedEmail.Invoice("F-2027-001", YearMonth.of(2026, 12), BigDecimal("96.00")),
@@ -787,7 +786,7 @@ class SmtpEmailServiceTest {
     )
 
     @Test
-    fun `new mandate with two invoices due - Julian's text word for word, date in bold, RUM, masked account, never our IBAN`() {
+    fun `new mandate with two invoices due - Julian's text word for word, date in bold, masked account, no RUM, never our IBAN`() {
         val email = mandateSigned(invoices = 2)
         val message = sentWith { it.sendMandateSigned(email) }
         val html = htmlOf(message)
@@ -798,12 +797,13 @@ class SmtpEmailServiceTest {
             "<p>Bonjour,</p>",
             "<p>Votre mandat de prélèvement a été signé le jeudi 4 mars 2027.</p>",
             "<p>Vos factures encore dues seront prélevées le <strong>jeudi 15 avril 2027</strong>, sur le compte " +
-                "FR76 •••• •••• •••• •••• 0143 (mandat de prélèvement RUM RUM-2) :</p>",
+                "FR76 •••• •••• •••• •••• 0143 :</p>",
             "<li>facture n° F-2027-001 (décembre 2026) : 96,00\u00A0€</li>",
             "<li>facture n° F-2027-002 (janvier 2027) : 1\u00A0200,00\u00A0€</li>",
             "<p>Vous recevrez un rappel 5 jours avant.</p>",
         ).forEach { assertTrue(html.contains(it), "missing: $it\n$html") }
         assertFalse(html.contains("La collecte de vos campagnes reprend."), html)
+        assertFalse(html.contains("RUM"), html)
         assertFalse(html.contains(ourIban), html)
         assertVocabulary(message.subject, "new mandate subject")
         assertVocabulary(html, "new mandate body")

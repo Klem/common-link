@@ -1,5 +1,6 @@
 package org.commonlink.repository
 
+import org.commonlink.util.IbanMask
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.mockk.every
 import io.mockk.mockk
@@ -929,7 +930,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         val date = LocalDate.of(2027, 2, 15)
         val email = sent.single()
         assertEquals(date, email.collectionDate)
-        assertEquals(signed.uniqueMandateReference, email.uniqueMandateReference)
+        assertEquals(IbanMask.mask(signed.iban), email.maskedIban)
         assertEquals(listOf(invoice.qontoInvoiceNumber), email.invoices.map { it.number })
         val notice = mandateNoticeRepository.findByMandateIdAndKind(signed.id!!, DirectDebitMandateNoticeKind.SIGNED_WITH_DUE)!!
         assertEquals(now, notice.sentAt)
@@ -1074,7 +1075,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         val date = LocalDate.of(2027, 2, 15)
         val signedEmail = signedEmails.single()
         assertEquals(date, signedEmail.collectionDate)
-        assertEquals(signed.uniqueMandateReference, signedEmail.uniqueMandateReference)
+        assertEquals(IbanMask.mask(signed.iban), signedEmail.maskedIban)
         assertEquals(setOf(invoice.qontoInvoiceNumber, other.qontoInvoiceNumber), signedEmail.invoices.map { it.number }.toSet())
         assertEquals(1, revokedEmails.size)
 

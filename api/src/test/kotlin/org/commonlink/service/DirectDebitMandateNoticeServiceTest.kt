@@ -294,7 +294,6 @@ class DirectDebitMandateNoticeServiceTest {
         assertEquals(LocalDate.of(2027, 4, 15), date)
         assertEquals(date, email.captured.collectionDate)
         assertEquals(LocalDate.of(2027, 3, 4), email.captured.signedOn)
-        assertEquals("RUM-2", email.captured.uniqueMandateReference)
         assertEquals("FR76 •••• •••• •••• •••• 0143", email.captured.maskedIban)
         assertFalse(email.captured.collectionResumed)
         assertEquals(listOf("F-2027-001", "F-2027-002"), email.captured.invoices.map { it.number })

@@ -698,7 +698,7 @@ class SmtpEmailService(
             "<p>Votre mandat de prélèvement a été signé le ${MonthlyInvoiceTexts.longDate(email.signedOn)}.</p>",
             if (email.collectionResumed) "<p>La collecte de vos campagnes reprend.</p>" else null,
             "<p>Vos factures encore dues seront prélevées le <strong>${MonthlyInvoiceTexts.longDate(email.collectionDate)}</strong>, " +
-                "sur le compte ${escapeHtml(email.maskedIban)} (mandat de prélèvement RUM ${escapeHtml(email.uniqueMandateReference)}) :</p>",
+                "sur le compte ${escapeHtml(email.maskedIban)} :</p>",
             "<ul>\n$lines\n</ul>",
             "<p>Vous recevrez un rappel ${BillingPeriod.REMINDER_DAYS} jours avant.</p>",
         )
