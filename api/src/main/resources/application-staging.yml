@@ -320,6 +320,9 @@ commonlink:
       score-threshold: 0.85
       use-test-data: false  # must not use fixture in staging — ingest from live DG Trésor registry
       registry-url: https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-xml
+      # Largest share of the stored register one publication may remove (0 to 1); above it the publication is refused as
+      # truncated and the stored register is kept, with a compliance alert.
+      max-removal-ratio: 0.10
     sync:
       fixed-delay-ms: 86400000   # 24 h — minimum compliant frequency
       initial-delay-ms: 60000

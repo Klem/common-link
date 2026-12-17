@@ -246,6 +246,7 @@ class SanctionScreeningServiceTest {
     fun `ingestion from fixture populates expected entry count`() {
         val ingestionProps = SanctionsProperties(useTestData = true)
         val ingestionRepo = mockk<SanctionedEntityRepository>()
+        every { ingestionRepo.findMaxPublicationDate() } returns null
         val ingestionService = SanctionIngestionService(ingestionRepo, ingestionProps)
 
         val savedEntities = mutableListOf<SanctionedEntity>()
@@ -267,6 +268,7 @@ class SanctionScreeningServiceTest {
     fun `re-ingesting same fixture does not create duplicates`() {
         val ingestionProps = SanctionsProperties(useTestData = true)
         val ingestionRepo = mockk<SanctionedEntityRepository>()
+        every { ingestionRepo.findMaxPublicationDate() } returns null
         val ingestionService = SanctionIngestionService(ingestionRepo, ingestionProps)
 
         // Simulate all entries already exist
@@ -308,6 +310,7 @@ class SanctionScreeningServiceTest {
     fun `ingestion deletes entries absent from new publication`() {
         val ingestionProps = SanctionsProperties(useTestData = true)
         val ingestionRepo = mockk<SanctionedEntityRepository>()
+        every { ingestionRepo.findMaxPublicationDate() } returns null
         val ingestionService = SanctionIngestionService(ingestionRepo, ingestionProps)
 
         every { ingestionRepo.findByIdRegistre(any()) } returns null
@@ -323,6 +326,7 @@ class SanctionScreeningServiceTest {
             ingestedAt = Instant.now(),
         )
         every { ingestionRepo.findByIdRegistreNotIn(any()) } returns listOf(staleEntry)
+        every { ingestionRepo.count() } returns 10
         every { ingestionRepo.deleteAll(listOf(staleEntry)) } returns Unit
 
         ingestionService.ingest()

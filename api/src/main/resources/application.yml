@@ -386,6 +386,9 @@ commonlink:
       # Safe for local dev and CI. Must be false in staging and production — enforced by ProdConfigSecurityTest.
       use-test-data: false
       registry-url: https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-xml
+      # Largest share of the stored register one publication may remove (0 to 1); above it the publication is refused as
+      # truncated and the stored register is kept, with a compliance alert.
+      max-removal-ratio: 0.10
     sync:
       # Interval between end of one sync and start of the next (fixedDelay semantics).
       # Default: 86 400 000 ms = 24 h. A stale register is a latent LCB-FT compliance gap.

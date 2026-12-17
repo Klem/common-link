@@ -92,7 +92,8 @@ Chaque ingestion est une **synchronisation complète** :
 - Les entrées présentes dans la nouvelle publication sont créées ou mises à jour (un identifiant
   unique attribué par la DG Trésor garantit l'idempotence).
 - Les entrées absentes de la nouvelle publication — ce qui signifie que la mesure a été levée —
-  sont **supprimées** du registre interne.
+  sont **supprimées** du registre interne. Depuis le 17 décembre 2026, une publication douteuse ne
+  supprime aucune entrée (voir la fiche *Mise à jour automatique du registre*, point 4).
 
 Ce mécanisme garantit que le registre interne ne conserve pas indéfiniment des mesures éteintes,
 ce qui constituerait une source de faux positifs.

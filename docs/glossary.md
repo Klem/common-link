@@ -864,7 +864,7 @@ Every raw Qonto response about a direct debit mandate (creation, re-read, cancel
 ## R
 
 ### Registre national des gels d'avoirs (DG Trésor register)
-The authoritative French register of all persons and entities subject to an asset-freeze measure. Published by the Direction générale du Trésor in XML format via a public API. CommonLink uses this register as its **sole screening source** for asset-freeze compliance — it already consolidates French, EU (CFSP), and UN sanctions applicable in France, so no additional source needs to be ingested separately. The register is downloaded in full on each ingestion; entries absent from a new publication are removed from the internal table (the measure has been lifted).
+The authoritative French register of all persons and entities subject to an asset-freeze measure. Published by the Direction générale du Trésor in XML format via a public API. CommonLink uses this register as its **sole screening source** for asset-freeze compliance — it already consolidates French, EU (CFSP), and UN sanctions applicable in France, so no additional source needs to be ingested separately. The register is downloaded in full on each ingestion; entries absent from a new publication are removed from the internal table (the measure has been lifted). A doubtful publication never removes a measure: it is refused when empty, undated, older than the stored register, dated in the future or removing more than 10 % of it, and applied without any removal when some entries are unreadable.
 `security` `business`
 
 ### Rate Limiting

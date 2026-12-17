@@ -16,10 +16,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  *
  * **Use-test-data** — When true, ingestion reads from a bundled XML fixture instead of
  * downloading the live register. Must be false in production — enforced by ProdConfigSecurityTest.
+ *
+ * **Max-removal-ratio** — Largest share of the stored register (0 to 1) one publication may remove. Above it, the
+ * publication is refused as truncated and the stored register is kept. If the DG Trésor really lifts more measures at
+ * once, raise it for one synchronisation, after checking the publication by hand.
  */
 @ConfigurationProperties(prefix = "commonlink.sanctions.screening")
 data class SanctionsProperties(
     val scoreThreshold: Double = 0.85,
     val useTestData: Boolean = false,
+    val maxRemovalRatio: Double = 0.10,
     val registryUrl: String = "https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-xml",
 )
