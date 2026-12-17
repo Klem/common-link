@@ -148,6 +148,7 @@ interface QontoGateway {
     /**
      * Creates a mandate for client [clientId], without `payment_info` and with `send_mandate_signature_email: false`
      * (CommonLink sends its own e-mail) (`POST /v2/sepa/direct_debit_mandates`, scope `sepa_direct_debit.write`).
+     * Refused with HTTP 422 `not_found` when the client was deleted at Qonto (sandbox, 2026-12-17).
      */
     fun createMandate(accessToken: String, clientId: String): QontoMandateResult
 

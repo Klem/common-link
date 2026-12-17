@@ -25,6 +25,10 @@ class FakeQontoGatewayMandateTest {
         mapper,
     ).also { it.clock = Clock.fixed(Instant.parse("2026-12-03T15:00:00.789Z"), ZoneOffset.UTC) }
 
+    private val clientId by lazy { newClient() }
+
+    private fun newClient() = gateway.createClient("at", QontoClientDraft("Les Restos", "contact@asso.example", null)).id
+
     @Test
     fun `demo organization - the expected one when configured, the fixed demo id otherwise`() {
         val expected = "cb47875a-9b12-416e-aa9a-265b9dfaeee7"
@@ -45,12 +49,13 @@ class FakeQontoGatewayMandateTest {
 
     @Test
     fun `created mandate awaits its signature on the dev endpoint, 201, CLDEMO reference`() {
-        val result = gateway.createMandate("at", "cl-1")
+        val expectedClientId = clientId
+        val result = gateway.createMandate("at", expectedClientId)
 
         assertEquals(201, result.response.httpStatus)
         with(result.mandate) {
             assertEquals("pending_signature", status)
-            assertEquals("cl-1", clientId)
+            assertEquals(expectedClientId, clientId)
             assertTrue(uniqueMandateReference!!.matches(Regex("CLDEMO[0-9]{8}")))
             assertEquals("https://localhost:8080/api/public/dev/qonto/mandates/$id/sign", signUrl)
             assertNull(iban)
@@ -62,7 +67,7 @@ class FakeQontoGatewayMandateTest {
 
     @Test
     fun `demo signature - approved with date and FR76 IBAN, no more signing link, then refused`() {
-        val id = gateway.createMandate("at", "cl-1").mandate.id
+        val id = gateway.createMandate("at", clientId).mandate.id
 
         assertTrue(gateway.sign(id))
         val read = gateway.getMandate("at", id).mandate
@@ -78,21 +83,21 @@ class FakeQontoGatewayMandateTest {
 
     @Test
     fun `list - the client's mandates on one page, none for another client`() {
-        val first = gateway.createMandate("at", "cl-1").mandate.id
-        val second = gateway.createMandate("at", "cl-1").mandate.id
-        gateway.createMandate("at", "cl-2")
+        val first = gateway.createMandate("at", clientId).mandate.id
+        val second = gateway.createMandate("at", clientId).mandate.id
+        gateway.createMandate("at", newClient())
 
-        val page = gateway.listMandates("at", "cl-1", 1)
+        val page = gateway.listMandates("at", clientId, 1)
 
         assertEquals(setOf(first, second), page.mandates.map { it.id }.toSet())
         assertNull(page.nextPage)
         assertEquals(2, mapper.readTree(page.response.body).path("direct_debit_mandates").size())
-        assertTrue(gateway.listMandates("at", "cl-1", 2).mandates.isEmpty())
+        assertTrue(gateway.listMandates("at", clientId, 2).mandates.isEmpty())
     }
 
     @Test
     fun `cancel - pending or signed canceled, a final one 422 mandate_not_cancelable with its body`() {
-        val id = gateway.createMandate("at", "cl-1").mandate.id
+        val id = gateway.createMandate("at", clientId).mandate.id
 
         assertEquals(200, gateway.cancelMandate("at", id).httpStatus)
         assertEquals("canceled", gateway.getMandate("at", id).mandate.status)
@@ -101,6 +106,17 @@ class FakeQontoGatewayMandateTest {
         assertEquals(422, ex.status)
         assertEquals("mandate_not_cancelable", ex.errorCode)
         assertTrue(ex.responseBody!!.contains("mandate_not_cancelable"))
+    }
+
+    @Test
+    fun `mandate for an unknown client - 422 not_found and the client 404, as the sandbox for a deleted client`() {
+        val mandate = assertThrows<QontoRequestRefusedException> { gateway.createMandate("at", "cl-deleted") }
+        assertEquals(422, mandate.status)
+        assertEquals("not_found", mandate.errorCode)
+
+        val client = assertThrows<QontoRequestRefusedException> { gateway.getClient("at", "cl-deleted") }
+        assertEquals(404, client.status)
+        assertTrue(gateway.listMandates("at", "cl-deleted", 1).mandates.isEmpty(), "the list still answers 200")
     }
 
     @Test

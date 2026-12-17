@@ -102,6 +102,18 @@ class DirectDebitMandateSyncPostgresTest : RealPostgresTest() {
     }
 
     @Test
+    fun `a deleted Qonto client id is replaced only while it is still the stored one`() {
+        val profile = association()
+        assertEquals(0, associationProfileRepository.replaceQontoClientId(profile.id!!, "cl-old", "cl-new"), "no id stored yet")
+        associationProfileRepository.setQontoClientIdIfAbsent(profile.id!!, "cl-old")
+
+        assertEquals(1, associationProfileRepository.replaceQontoClientId(profile.id!!, "cl-old", "cl-new"))
+        assertEquals(0, associationProfileRepository.replaceQontoClientId(profile.id!!, "cl-old", "cl-late"))
+
+        assertEquals("cl-new", associationProfileRepository.findById(profile.id!!).get().qontoClientId)
+    }
+
+    @Test
     fun `one Qonto client id belongs to one association only`() {
         val first = association()
         val second = association()

@@ -382,6 +382,24 @@ class QontoClientTest {
         assertFalse(result.mandate.toString().contains("pay-sandbox.staging.qonto.co"))
     }
 
+    /** Code, missing pointer and trace_id as logged on staging on 2026-12-17; the detail, not logged, is left out. */
+    @Test
+    fun `create mandate - client deleted at Qonto, 422 not_found with its trace id`() {
+        val (client, server) = client()
+        server.expect(requestTo("$apiBase/v2/sepa/direct_debit_mandates"))
+            .andRespond(
+                withStatus(HttpStatus.UNPROCESSABLE_ENTITY).contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"errors":[{"code":"not_found"}],"trace_id":"db40220f443af4fdfbbf9c4f180d9df5"}"""),
+            )
+
+        val ex = assertThrows(QontoRequestRefusedException::class.java) { client.createMandate("at-1", "cl-deleted") }
+
+        assertEquals(422, ex.status)
+        assertEquals("not_found", ex.errorCode)
+        assertNull(ex.errorPointer)
+        assertEquals("db40220f443af4fdfbbf9c4f180d9df5", ex.traceId)
+    }
+
     @Test
     fun `get mandate - captured signed mandate, full IBAN and a signature date at midnight UTC`() {
         val (client, server) = client()

@@ -70,7 +70,13 @@ case cochée est refusée.
 l'association comme client de CommonLink chez Qonto (une seule fois), puis le mandat. Qonto renvoie
 l'adresse de sa page de signature, qui s'ouvre dans un nouvel onglet. Qonto reçoit l'instruction de
 **ne pas** envoyer lui-même de courrier électronique de signature. L'IBAN du compte à prélever est
-saisi sur la page de Qonto ; la plateforme ne le demande pas.
+saisi sur la page de Qonto ; la plateforme ne le demande pas. Non encore déployé (17 décembre 2026) : si
+la fiche client de l'association a été supprimée chez Qonto, en dehors de la plateforme, celle-ci le
+vérifie auprès de Qonto, crée une nouvelle fiche, remplace l'identifiant enregistré et redemande le
+mandat une seule fois ; une alerte technique signale l'ancien et le nouvel identifiant. Les mandats déjà
+enregistrés gardent l'identifiant de client avec lequel ils ont été créés. Si la suppression n'est pas
+confirmée par Qonto, ou si la nouvelle création échoue, la demande est close et l'association peut
+recommencer.
 
 **Une demande à la fois.** Une association n'a jamais plus d'un mandat en cours de signature. Pendant
 la signature, l'écran propose « Reprendre la signature », qui rouvre la page de Qonto du mandat

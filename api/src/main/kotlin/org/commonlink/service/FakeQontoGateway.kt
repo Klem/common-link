@@ -287,8 +287,12 @@ class FakeQontoGateway(
         return QontoMandateResult(QontoRawResponse(200, json(mapOf("direct_debit_mandate" to jsonOf(mandate)))), mandateOf(mandate))
     }
 
-    /** A new `pending_signature` mandate whose `sign_url` is the demo signing endpoint (HTTP 201, as at Qonto). */
+    /**
+     * A new `pending_signature` mandate whose `sign_url` is the demo signing endpoint (HTTP 201, as at Qonto); a client
+     * unknown to this run → HTTP 422 `not_found`, as the sandbox answers for a deleted client (2026-12-17).
+     */
     override fun createMandate(accessToken: String, clientId: String): QontoMandateResult {
+        if (!clients.containsKey(clientId)) throw refusal("POST /v2/sepa/direct_debit_mandates", 422, QontoApiErrors.NOT_FOUND, null)
         val id = UUID.randomUUID().toString()
         val mandate = FakeMandate(id, clientId, "CLDEMO%08d".format(references.incrementAndGet()), "pending_signature")
         mandates[id] = mandate

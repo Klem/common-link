@@ -87,6 +87,13 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
     QONTO_MANDATE_FAILURE("Mandat de prélèvement : appel à Qonto en échec", "ERROR"),
 
     /**
+     * An association's client no longer existed at Qonto (deleted there, outside CommonLink) when it asked to sign a
+     * SEPA direct debit mandate: CommonLink created it again and stored its new id. The association saw nothing; a human
+     * checks why the client was deleted.
+     */
+    QONTO_CLIENT_RECREATED("Client Qonto supprimé hors de CommonLink, recréé", "WARN"),
+
+    /**
      * Qonto re-read a SEPA direct debit mandate with a status it does not document: the mandate is closed as
      * UNRECOGNISED and a new one is created at the next request (decision 27); a human reads the stored response.
      * Also raised when a signed (APPROVED) mandate is read with a status it cannot move to (`pending_signature`,

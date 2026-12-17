@@ -30,6 +30,7 @@ class QontoUnauthorizedException(operation: String, status: Int, val oauthError:
  *   [QontoApiErrors].
  * @param errorPointer `errors[0].source.pointer` of Qonto's answer (a JSON pointer naming the refused field, e.g.
  *   `/payment_methods/direct_debit/mandate_id`), when present. A field name, never a value: safe to log.
+ * @param traceId Qonto's `trace_id`, the one to quote to Qonto's support, when present: safe to log.
  */
 class QontoRequestRefusedException(
     operation: String,
@@ -37,6 +38,7 @@ class QontoRequestRefusedException(
     val errorCode: String? = null,
     responseBody: String? = null,
     val errorPointer: String? = null,
+    val traceId: String? = null,
 ) : QontoException("Qonto refused $operation (HTTP $status${errorCode?.let { ", $it" } ?: ""})", responseBody)
 
 /**
@@ -57,7 +59,11 @@ class QontoUnavailableException(operation: String, val status: Int? = null, resp
  * [QontoRequestRefusedException.errorCode].
  */
 object QontoApiErrors {
-    /** HTTP 404: the object does not exist (or is not visible to this organization). */
+    /**
+     * HTTP 404: the object does not exist (or is not visible to this organization). Also HTTP 422 on
+     * `POST /v2/sepa/direct_debit_mandates` for a client deleted at Qonto (sandbox, 2026-12-17; not documented), while
+     * the list of that client's mandates still answers 200.
+     */
     const val NOT_FOUND = "not_found"
 
     /** HTTP 422 on `POST …/direct_debit_subscriptions/{id}/cancel`: already canceled, or no longer cancelable. */

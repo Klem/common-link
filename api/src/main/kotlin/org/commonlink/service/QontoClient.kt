@@ -922,7 +922,7 @@ class QontoClient(
         )
         return when (status) {
             401 -> QontoUnauthorizedException(operation, status)
-            400, 403, 404, 409, 412, 422 -> QontoRequestRefusedException(operation, status, code, body, pointer)
+            400, 403, 404, 409, 412, 422 -> QontoRequestRefusedException(operation, status, code, body, pointer, traceId)
             else -> QontoUnavailableException(operation, status, body)
         }
     }
