@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
@@ -125,6 +126,25 @@ class ComplianceAuditLogServiceLogicTest {
         // Reproducibility: recomputing from the same rows twice must agree both times.
         assertNull(service.verifyChain())
         assertNull(service.verifyChain())
+    }
+
+    @Test
+    fun `findEntries - pages through the journal, most recent first`() {
+        val first = append("EVENT_1")
+        val second = append("EVENT_2")
+        val third = append("EVENT_3")
+
+        val page = service.findEntries(0, 2)
+        assertEquals(listOf(third.sequenceNo, second.sequenceNo), page.content.map { it.sequenceNo })
+        assertEquals(repo.count(), page.totalElements)
+        assertEquals(first.sequenceNo, service.findEntries(1, 2).content.first().sequenceNo)
+    }
+
+    @Test
+    fun `findEntries - negative page or size out of bounds is refused`() {
+        listOf(-1 to 20, 0 to 0, 0 to ComplianceAuditLogService.MAX_PAGE_SIZE + 1).forEach { (page, size) ->
+            assertThrows<IllegalArgumentException> { service.findEntries(page, size) }
+        }
     }
 
     @Test

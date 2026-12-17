@@ -7,6 +7,9 @@ import org.commonlink.entity.CampaignReviewRefusalReason
 import org.commonlink.entity.ComplianceAuditLog
 import org.commonlink.entity.ComplianceAuditSubjectType
 import org.commonlink.repository.ComplianceAuditLogRepository
+import org.commonlink.util.PageParams
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -60,6 +63,9 @@ class ComplianceAuditLogService(
 ) {
 
     companion object {
+        /** Largest page [findEntries] serves. */
+        const val MAX_PAGE_SIZE = 100
+
         const val FREEZE_SCREENING_CLEAR = "FREEZE_SCREENING_CLEAR"
         const val FREEZE_SCREENING_HIT = "FREEZE_SCREENING_HIT"
         const val FREEZE_SCREENING_UNAVAILABLE = "FREEZE_SCREENING_UNAVAILABLE"
@@ -535,12 +541,17 @@ class ComplianceAuditLogService(
             ?.sequenceNo
 
     /**
-     * Returns the twenty most recent journal entries in reverse sequence order.
-     * Intended for the compliance dashboard overview widget. Read-only.
+     * Returns one page of the journal, most recent entry first. Intended for the compliance dashboard. Read-only.
+     *
+     * @param page 0-based page number.
+     * @param size page size, 1..[MAX_PAGE_SIZE].
+     * @throws IllegalArgumentException (400) when a bound is not met.
      */
     @Transactional(readOnly = true)
-    fun findRecentEntries(): List<ComplianceAuditLog> =
-        repo.findTop20ByOrderBySequenceNoDesc()
+    fun findEntries(page: Int, size: Int): Page<ComplianceAuditLog> {
+        PageParams.requirePage(page, size, MAX_PAGE_SIZE)
+        return repo.findAllByOrderBySequenceNoDesc(PageRequest.of(page, size))
+    }
 
     // -----------------------------------------------------------------------------------------
     // Scheduled sync journal helper

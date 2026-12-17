@@ -73,11 +73,13 @@ export const listRegistryScans = (
     .then((r) => r.data);
 
 /**
- * Returns the twenty most recent compliance audit journal entries.
- * `GET /api/compliance/audit-log/recent`
+ * Returns one page of the compliance audit journal, most recent first.
+ * `GET /api/compliance/audit-log?page=0&size=20`
  */
-export const listAuditLog = (): Promise<AuditLogEntryDto[]> =>
-  api.get<AuditLogEntryDto[]>('/api/compliance/audit-log/recent').then((r) => r.data);
+export const listAuditLog = (page = 0, size = 20): Promise<Page<AuditLogEntryDto>> =>
+  api
+    .get<Page<AuditLogEntryDto>>('/api/compliance/audit-log', { params: { page, size } })
+    .then((r) => r.data);
 
 /**
  * Lists campaign-report compliance alerts (IC-44), most recent first.

@@ -1843,6 +1843,8 @@ tbody tr:last-child td { border-bottom: none; }
 .cm-table thead th { padding: 8px 10px; font-size: 11px; letter-spacing: .06em; border-bottom: 1px solid var(--mist-lavender); background: transparent; white-space: nowrap; }
 .cm-table tbody td { padding: 9px 10px; border-bottom: 1px solid rgba(230,228,244,.3); vertical-align: middle; }
 .cm-table tbody tr:hover { background: rgba(78,205,196,.03); }
+.cm-table tbody tr.row-open { cursor: pointer; }
+.cm-table tbody tr.row-open:focus-visible { outline: 2px solid var(--bright-teal); outline-offset: -2px; }
 .cm-table .col-right  { text-align: right; }
 .cm-table .col-center { text-align: center; }
 .cm-table .col-muted  { color: var(--slate-lavender); }
@@ -1861,6 +1863,7 @@ tbody tr:last-child td { border-bottom: none; }
 
 /* ── Badge / Chip extras ──────────────────────────────────────────────────── */
 .mono { font-family: monospace; font-size: 11.5px; color: var(--deep-indigo); letter-spacing: .03em; }
+.payload-raw { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 
 /* ── Progress compact ─────────────────────────────────────────────────────── */
 

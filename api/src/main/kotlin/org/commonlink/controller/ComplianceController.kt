@@ -481,24 +481,26 @@ class ComplianceController(
     }
 
     /**
-     * Returns the twenty most recent compliance audit journal entries, most recent first.
-     * Intended for the compliance dashboard overview widget.
+     * Returns one page of the compliance audit journal, most recent first, each entry with its raw payload
+     * (which may hold personal data, e.g. the e-mail of the author of a campaign report). This read is not journaled.
      */
-    @GetMapping("/audit-log/recent")
+    @GetMapping("/audit-log")
     @Operation(
-        summary = "Recent compliance audit log entries",
-        description = "Returns the twenty most recent entries from the hash-chained compliance journal, " +
-            "most recent first."
+        summary = "Compliance audit log entries",
+        description = "Returns one page of the hash-chained compliance journal, most recent first, each entry with its " +
+            "raw payload. Page size 1 to ${ComplianceAuditLogService.MAX_PAGE_SIZE}."
     )
     @ApiResponses(
-        ApiResponse(responseCode = "200", description = "List of recent audit log entries"),
+        ApiResponse(responseCode = "200", description = "Page of audit log entries"),
+        ApiResponse(responseCode = "400", description = "Negative page, or size out of bounds", content = [Content()]),
         ApiResponse(responseCode = "401", description = "Missing or invalid JWT", content = [Content()]),
         ApiResponse(responseCode = "403", description = "Insufficient role", content = [Content()]),
     )
-    fun listRecentAuditLog(): ResponseEntity<List<AuditLogEntryDto>> {
-        val entries = auditLogService.findRecentEntries().map { it.toEntryDto() }
-        return ResponseEntity.ok(entries)
-    }
+    fun listAuditLog(
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ResponseEntity<PageResponse<AuditLogEntryDto>> =
+        ResponseEntity.ok(auditLogService.findEntries(page, size).map { it.toEntryDto() }.toPageResponse())
 
     /**
      * Lifts a `SUSPENDED` association back to `ACTIVE` (IC-44 — voies de contestation).

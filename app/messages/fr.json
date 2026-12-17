@@ -739,7 +739,16 @@
       "empty": "Aucune entrée.",
       "error": "Erreur lors du chargement.",
       "loading": "Chargement du journal...",
-      "title": "Journal d'audit récent"
+      "pagination": {
+        "next": "Page suivante",
+        "pageOf": "Page {current} / {total}",
+        "previous": "Page précédente"
+      },
+      "payload": {
+        "close": "Fermer",
+        "title": "Entrée n° {seq} — {event}"
+      },
+      "title": "Journal d'audit"
     },
     "dashboard": {
       "alertCount": {

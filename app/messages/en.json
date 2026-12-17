@@ -739,7 +739,16 @@
       "empty": "No entries.",
       "error": "Error loading audit log.",
       "loading": "Loading audit log...",
-      "title": "Recent audit log"
+      "pagination": {
+        "next": "Next page",
+        "pageOf": "Page {current} of {total}",
+        "previous": "Previous page"
+      },
+      "payload": {
+        "close": "Close",
+        "title": "Entry no. {seq} — {event}"
+      },
+      "title": "Audit log"
     },
     "dashboard": {
       "alertCount": {
