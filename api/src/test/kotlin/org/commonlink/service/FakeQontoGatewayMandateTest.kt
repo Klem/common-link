@@ -116,6 +116,7 @@ class FakeQontoGatewayMandateTest {
 
         val client = assertThrows<QontoRequestRefusedException> { gateway.getClient("at", "cl-deleted") }
         assertEquals(404, client.status)
+        assertEquals("client_not_found", client.errorCode)
         assertTrue(gateway.listMandates("at", "cl-deleted", 1).mandates.isEmpty(), "the list still answers 200")
     }
 

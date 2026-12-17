@@ -474,7 +474,7 @@ class DirectDebitMandateSignatureServiceTest {
 
     private fun givenClientDeleted() {
         givenStoredClientRefused()
-        every { gateway.getClient("at", "cl-old") } throws QontoRequestRefusedException("GET /v2/clients/{id}", 404, "not_found")
+        every { gateway.getClient("at", "cl-old") } throws QontoRequestRefusedException("GET /v2/clients/{id}", 404, "client_not_found")
         every { profileRepository.replaceQontoClientId(associationId, "cl-old", "cl-1") } returns 1
     }
 

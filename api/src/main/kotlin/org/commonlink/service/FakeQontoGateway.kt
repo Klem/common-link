@@ -335,7 +335,7 @@ class FakeQontoGateway(
     // ── Billing (billing sprint F1) ─────────────────────────────────────────────────────────────────────────────
 
     /**
-     * The client of this run; unknown → HTTP 404 `not_found` (assumed, not tried in the sandbox). `e_invoicing_reachable`
+     * The client of this run; unknown → HTTP 404 `client_not_found` (sandbox, 2026-12-17). `e_invoicing_reachable`
      * follows [updateClient]'s rule.
      */
     override fun getClient(accessToken: String, clientId: String): QontoClientInfo =
@@ -343,7 +343,7 @@ class FakeQontoGateway(
 
     /**
      * Merges every field sent into the client of this run and erases the fields of [QontoClientUpdate.clear], as Qonto
-     * does (sandbox R3, 2026-12-08); unknown client → HTTP 404 `not_found` (assumed, not tried in the sandbox). No
+     * does (sandbox R3, 2026-12-08); unknown client → HTTP 404 `client_not_found` (assumed, as [getClient]). No
      * field is checked: Qonto checks neither the VAT number's key (R4) nor the e-invoicing address against the Annuaire
      * (R1: kept, answered unreachable). Demo rule, so that F4 can try both paths: `e_invoicing_reachable` is true once an
      * `e_invoicing_address` is set, except [DEMO_UNLISTED_E_INVOICING_ADDRESS] (kept, unreachable); false without one
@@ -639,9 +639,9 @@ class FakeQontoGateway(
     private fun demoAccount() =
         QontoBankAccount(demoBankAccountId(), DEMO_SETTLEMENT_IBAN, DEMO_SETTLEMENT_BIC, QONTO_CURRENCY, "active", main = true, external = false)
 
-    /** The client of this run, or HTTP 404 `not_found`. */
+    /** The client of this run, or HTTP 404 `client_not_found`. */
     private fun clientOf(operation: String, clientId: String): FakeClient =
-        clients[clientId] ?: throw refusal(operation, 404, "not_found", "Object not found")
+        clients[clientId] ?: throw refusal(operation, 404, QontoApiErrors.CLIENT_NOT_FOUND, null)
 
     /** [client] as the gateway returns it, `e_invoicing_reachable` following [updateClient]'s demo rule. */
     private fun clientInfoOf(id: String, client: FakeClient) = QontoClientInfo(

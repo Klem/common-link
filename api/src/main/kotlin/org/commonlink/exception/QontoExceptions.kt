@@ -78,6 +78,9 @@ object QontoApiErrors {
     /** HTTP 412 on `POST /v2/client_invoices`: the organization's KYC status does not allow it. */
     const val INVALID_KYC_STATUS = "invalid_kyc_status"
 
+    /** HTTP 404 on `GET /v2/clients/{id}`: the client was deleted at Qonto (sandbox, 2026-12-17; not `not_found`). */
+    const val CLIENT_NOT_FOUND = "client_not_found"
+
     /** HTTP 404 on `POST /v2/client_invoices`: the `client_id` is unknown (sandbox, 2026-12-08; not `not_found`). */
     const val CUSTOMER_NOT_FOUND = "customer_not_found"
 

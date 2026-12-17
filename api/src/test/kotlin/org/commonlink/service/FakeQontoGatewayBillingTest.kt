@@ -86,7 +86,7 @@ class FakeQontoGatewayBillingTest {
         assertEquals(QontoClientInfo(clientId, true), gateway.updateClient("at", clientId, QontoClientUpdate(eInvoicingAddress = "775671356")))
         val ex = assertThrows(QontoRequestRefusedException::class.java) { gateway.getClient("at", "unknown") }
         assertEquals(404, ex.status)
-        assertEquals(QontoApiErrors.NOT_FOUND, ex.errorCode)
+        assertEquals(QontoApiErrors.CLIENT_NOT_FOUND, ex.errorCode)
     }
 
     @Test
