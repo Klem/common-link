@@ -228,11 +228,12 @@ signé est en vigueur, le bouton n'est affiché, et la révocation n'est accept�
 demande construite à la main, refusée avec un motif), que si aucune campagne de l'association n'est publiée, en
 pause ou en attente d'un retour en brouillon, qu'aucune facture n'est restée non réglée et qu'aucun don encaissé
 n'attend d'être facturé (les dons trop anciens, jamais facturés automatiquement, ne comptent pas). Sinon le bouton
-est simplement masqué, sans texte à la place. **Limite** : une facture réglée ou soldée à la main dans Qonto ne
+est remplacé par une ligne grise : « Révocation possible quand aucune campagne n'est publiée ou en pause et qu'aucune
+facture n'est due. » **Limite** : une facture réglée ou soldée à la main dans Qonto ne
 sort de la liste des factures non réglées que si Qonto la montre payée (relecture horaire des factures envoyées, en
 prélèvement, à régler par virement ou en échec de règlement) ; une facture annulée ou compensée par un avoir dans
 Qonto, ou bloquée avant son envoi, reste non réglée pour la plateforme, sans écran pour la corriger : le bouton reste
-alors masqué, jusqu'à une correction en base. L'annulation d'une demande de
+alors remplacé par cette ligne grise, jusqu'à une correction en base. L'annulation d'une demande de
 signature en cours, sans mandat signé, reste toujours possible. La fenêtre de confirmation se réduit à la question et à ses deux boutons : il n'y a alors
 ni collecte à suspendre ni facture à régler. Chaque fin d'un mandat de prélèvement signé est enregistrée avec sa
 raison : révoqué par l'association, annulé en dehors de la plateforme, révoqué par la banque (rejet MD01 ou AC06),
