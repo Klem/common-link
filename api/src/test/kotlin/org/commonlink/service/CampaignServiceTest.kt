@@ -1599,6 +1599,22 @@ class CampaignServiceTest {
         assertEquals(CampaignStatus.PAUSED, campaignService.getCampaign(userId, campaignId).status)
     }
 
+    /**
+     * A draft is published by its association through every publication check (KYB, budget, terms...), never by an
+     * admin: the admin move to LIVE only resumes a paused campaign. Nothing enqueued, the campaign stays a draft.
+     */
+    @Test
+    fun `adminTransition - LIVE on a draft is refused`() {
+        val campaign = campaignService.createCampaign(userId, CreateCampaignRequest(name = "Admin publish draft", goal = BigDecimal("10000")))
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.adminTransition(campaign.id, CampaignStatus.LIVE)
+        }
+
+        assertEquals("Only a paused campaign can be put back online by an admin (current: DRAFT)", ex.message)
+        assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
+    }
+
     /** Without suspension the curator's move to LIVE goes through. */
     @Test
     fun `adminTransition - LIVE in good standing goes through`() {

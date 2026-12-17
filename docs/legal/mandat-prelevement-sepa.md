@@ -185,7 +185,8 @@ mandat manquant avec un lien vers l'onglet.
 Deux chemins ne repassent pas par ce contrôle, comme par les autres conditions de publication : la
 remise en ligne d'une campagne mise en pause (possible par l'interface de programmation, sans écran),
 et une transition de statut faite depuis l'espace d'administration. Non encore déployé (16 décembre
-2026) : ces deux chemins refusent de mettre une campagne en ligne tant que la collecte est suspendue,
+2026) : l'espace d'administration ne met plus en ligne qu'une campagne en pause : une campagne en brouillon n'est publiée que par son association, avec toutes les conditions de publication ; ces deux chemins ne font donc plus
+que remettre en ligne une campagne mise en pause, et le refusent tant que la collecte est suspendue,
 par une révocation du mandat (point 8.3) ou pour impayé (point 9 bis de `facturation-commission.md`).
 La campagne garde son statut. Ce refus n'est pas journalisé : remettre en ligne une campagne déjà
 retenue n'est pas un examen de projet. Un mandat caduc ne bloque pas une remise en ligne, puisque la
@@ -375,7 +376,7 @@ donc aujourd'hui conservées **sans limite de durée**. La suppression à l'éch
 | Notifications de Qonto | La signature est vérifiée, mais sans fenêtre de temps : une notification authentique rejouée serait acceptée (elle ne déclenche qu'une relecture chez Qonto, sans effet propre). Une liste d'adresses IP d'origine figure dans la configuration sans être appliquée. |
 | Mandat signé annulé en dehors de la plateforme | Fait (audit de fin de sprint du 6 décembre 2026) : chaque mandat signé est relu chez Qonto une fois par jour par défaut (délai réglable) ; relu « annulé », il est révoqué : collecte suspendue, publication refusée (points 6 et 8.3). Reste ouvert : le délai de détection, d'au plus un intervalle de cette tâche, pendant lequel le mandat reste « signé » chez CommonLink ; un mandat signé relu dans un état qu'il ne peut pas prendre, ou inconnu de Qonto (404), reste « signé » avec une alerte technique, jusqu'à l'intervention d'une personne. Rien n'est relu en mode démonstration. Cette relecture n'a pas encore été exercée dans l'environnement de test de Qonto (point 11). |
 | Suppression à l'échéance de conservation | Non réalisée (point 9). |
-| Publication par une remise en ligne après pause ou par l'administration | Non encore déployé (16 décembre 2026) : refusée tant que la collecte est suspendue, par une révocation ou pour impayé (point 8.1). Reste ouvert : un mandat caduc ne la bloque pas, le refus n'est pas journalisé, et les autres conditions de publication n'y repassent pas. |
+| Publication par une remise en ligne après pause ou par l'administration | Non encore déployé (16 décembre 2026) : refusée tant que la collecte est suspendue, par une révocation ou pour impayé (point 8.1). L'administration ne met plus en ligne une campagne en brouillon. Reste ouvert : un mandat caduc ne bloque pas une remise en ligne après pause, le refus n'est pas journalisé, et les autres conditions de publication n'y repassent pas. |
 
 ## 11. Éléments de preuve
 

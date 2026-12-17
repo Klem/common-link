@@ -101,14 +101,16 @@ class CampaignService(
      * REVERT_TO_DRAFT is only allowed when [Campaign.raised] is zero, mirroring the
      * contract's `CampaignHasDonations` revert guard.
      *
-     * Any move to [CampaignStatus.LIVE] is refused while the association's donation collection is suspended
-     * ([requireCollectNotSuspended]): the campaign would be online with every donation refused.
+     * A move to [CampaignStatus.LIVE] is only a resume: allowed from [CampaignStatus.PAUSED] only, since a draft is
+     * published by its association through every publication check ([updateCampaign]), never by an admin. It is
+     * refused while the association's donation collection is suspended ([requireCollectNotSuspended]): the campaign
+     * would be online with every donation refused.
      *
      * @param id UUID of the campaign.
      * @param target The target [CampaignStatus].
      * @throws org.commonlink.exception.NotFoundException if the campaign does not exist.
-     * @throws UnprocessableEntityException if the transition is invalid, REVERT_TO_DRAFT on funded campaign, or LIVE
-     *   while the collection is suspended.
+     * @throws UnprocessableEntityException if the transition is invalid, REVERT_TO_DRAFT on funded campaign, LIVE from
+     *   another status than PAUSED, or LIVE while the collection is suspended.
      */
     @Transactional
     fun adminTransition(id: UUID, target: CampaignStatus) {
@@ -122,6 +124,9 @@ class CampaignService(
                 throw UnprocessableEntityException("Cannot revert to draft: campaign has raised ${campaign.raised}")
             }
         } else {
+            if (target == CampaignStatus.LIVE && campaign.status != CampaignStatus.PAUSED) {
+                throw UnprocessableEntityException("Only a paused campaign can be put back online by an admin (current: ${campaign.status})")
+            }
             validateStatusTransition(campaign.status, target)
             if (target == CampaignStatus.LIVE) requireCollectNotSuspended(campaign.association.id!!)
         }
