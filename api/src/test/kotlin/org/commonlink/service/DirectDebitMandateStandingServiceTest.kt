@@ -45,7 +45,10 @@ class DirectDebitMandateStandingServiceTest {
     private val documentRepository = mockk<DirectDebitMandateDocumentRepository>()
     private val creditor = SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS")
     private val revocationGuard = mockk<DirectDebitMandateRevocationGuard> { every { blockerOf(any()) } returns null }
-    private val transferDueReader = mockk<BillingTransferDueReader> { every { hasInvoiceToPayByTransfer(any()) } returns false }
+    private val transferDueReader = mockk<BillingTransferDueReader> {
+        every { hasInvoiceToPayByTransfer(any()) } returns false
+        every { dueInvoicesDebitOn(any()) } returns null
+    }
     private val suspensionRepository = mockk<BillingSuspensionRepository> {
         every { findFirstByAssociationIdAndLiftedAtIsNull(any()) } returns null
     }
@@ -417,6 +420,7 @@ class DirectDebitMandateStandingServiceTest {
         every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns
             org.commonlink.entity.BillingSuspension(
                 associationId = associationId, suspendedAt = Instant.parse("2027-02-01T09:00:00Z"), suspendedBy = userId, reason = "Impayé",
+                formalNoticeSentOn = on("2027-01-10"),
             )
 
         assertTrue(service.isCollectSuspended(associationId))
@@ -430,6 +434,7 @@ class DirectDebitMandateStandingServiceTest {
         every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns
             org.commonlink.entity.BillingSuspension(
                 associationId = associationId, suspendedAt = Instant.parse("2027-01-31T23:30:00Z"), suspendedBy = userId, reason = "Impayé",
+                formalNoticeSentOn = on("2027-01-10"),
             )
 
         val state = service.stateFor(userId)
@@ -443,6 +448,23 @@ class DirectDebitMandateStandingServiceTest {
         givenMandates()
         assertEquals(DirectDebitMandateTabState.NONE, service.stateFor(userId).state)
         assertEquals(on("2027-02-01"), service.stateFor(userId).nonPaymentSuspendedOn)
+    }
+
+    @Test
+    fun `non-payment - dueInvoicesDebitOn is the reader's date while suspended, null and never read otherwise`() {
+        givenMandates(mandate(APPROVED))
+        every { transferDueReader.dueInvoicesDebitOn(associationId) } returns on("2027-02-15")
+        assertNull(service.stateFor(userId).dueInvoicesDebitOn)
+        verify(exactly = 0) { transferDueReader.dueInvoicesDebitOn(any()) }
+
+        every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns
+            org.commonlink.entity.BillingSuspension(
+                associationId = associationId, suspendedAt = Instant.parse("2027-01-31T10:00:00Z"), suspendedBy = userId, reason = "Impayé",
+                formalNoticeSentOn = on("2027-01-10"),
+            )
+        assertEquals(on("2027-02-15"), service.stateFor(userId).dueInvoicesDebitOn)
+        every { transferDueReader.dueInvoicesDebitOn(associationId) } returns null
+        assertNull(service.stateFor(userId).dueInvoicesDebitOn)
     }
 
     @Test

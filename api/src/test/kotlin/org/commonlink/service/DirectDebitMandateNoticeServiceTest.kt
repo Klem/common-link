@@ -80,9 +80,14 @@ class DirectDebitMandateNoticeServiceTest {
         every { name } returns "Asso"
     }
 
+    /** No suspension for non-payment in force unless a test says so. */
+    private val suspensionRepository = mockk<org.commonlink.repository.BillingSuspensionRepository> {
+        every { findFirstByAssociationIdAndLiftedAtIsNull(any()) } returns null
+    }
 
     private fun service() = DirectDebitMandateNoticeService(
-        noticeRepository, mandateRepository, invoiceRepository, campaignRepository, profileRepository, store, emailService, alerts,
+        noticeRepository, mandateRepository, invoiceRepository, campaignRepository, profileRepository, suspensionRepository,
+        store, emailService, alerts,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
     /** [notice] claimed, the mandate revoked with no newer one, [published] campaigns and [invoices] to pay by transfer. */
@@ -323,6 +328,22 @@ class DirectDebitMandateNoticeServiceTest {
             assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(notice))
             assertEquals(resumed, email.captured.collectionResumed, "previous=${previous.map { it.endReason }} published=$published")
         }
+    }
+
+    @Test
+    fun `new mandate - the collection never resumes while a suspension for non-payment is in force`() {
+        val email = slot<MandateSignedEmail>()
+        every { emailService.sendMandateSigned(capture(email)) } returns Unit
+        every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns mockk()
+        val notice = signedNotice()
+        readySigned(
+            notice, listOf(takenUp("F-2027-001", YearMonth.of(2026, 12))),
+            previous = listOf(ended(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION)), published = true,
+        )
+
+        assertEquals(DirectDebitMandateNoticeOutcome.SENT, service().sendSigned(notice))
+
+        assertFalse(email.captured.collectionResumed)
     }
 
     /** A signed mandate of the association, ended for [reason] before the new one. */

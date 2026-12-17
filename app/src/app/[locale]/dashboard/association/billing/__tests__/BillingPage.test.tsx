@@ -67,6 +67,7 @@ const SUMMARY: AssociationBillingSummaryDto = {
   nextDebitDate: '2027-04-15',
   hasInvoiceToPayByTransfer: false,
   nonPaymentSuspendedOn: null,
+  dueInvoicesDebitOn: null,
 };
 
 const MANDATE: DirectDebitMandateStateDto = {
@@ -93,6 +94,7 @@ const MANDATE: DirectDebitMandateStateDto = {
   revokedByAssociation: false,
   invoicesToPayByTransfer: false,
   nonPaymentSuspendedOn: null,
+  dueInvoicesDebitOn: null,
 };
 
 const row = (overrides: Partial<AssociationInvoiceSummaryDto>): AssociationInvoiceSummaryDto => ({
@@ -330,20 +332,48 @@ describe('Billing page — « Comment vous payez »', () => {
       .toHaveAttribute('href', '/fr/dashboard/association/profile?tab=debitMandate&sign=1');
   });
 
-  it('suspended for non-payment (B4c): the alert first, above the active mandate', async () => {
-    mockSummary.mockResolvedValue({ ...SUMMARY, hasInvoiceToPayByTransfer: true, nonPaymentSuspendedOn: '2027-02-05' });
+  const B4C_LINE_1 = 'Collecte de vos campagnes suspendue depuis le 05/02/2027. '
+    + 'Elle reprend dès que vos factures dues sont réglées.';
+
+  it('suspended for non-payment (B4c) with an invoice to pay by transfer: the alert first, the bank details line', async () => {
+    mockSummary.mockResolvedValue({
+      ...SUMMARY, hasInvoiceToPayByTransfer: true, nonPaymentSuspendedOn: '2027-02-05', dueInvoicesDebitOn: '2027-03-15',
+    });
     mockMandate.mockResolvedValue({ ...MANDATE, nonPaymentSuspendedOn: '2027-02-05' });
     renderPage();
     const panel = payPanel();
 
-    const alert = await within(panel).findByText(
-      'Collecte de vos campagnes suspendue pour impayé depuis le 05/02/2027. '
-      + 'Réglez les factures « À régler par virement » pour la rétablir.',
-    );
+    const alert = await within(panel).findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent(B4C_LINE_1));
     expect(alert).toHaveClass('pay-alert');
+    // Both cases at once → the transfer line wins (plan E).
+    expect(within(alert).getAllByText(/./)).toHaveLength(2);
+    expect(within(alert).getByText('Coordonnées du virement dans le détail de chaque facture.')).toBeInTheDocument();
+    expect(alert).not.toHaveTextContent('prélevées');
     expect(await within(panel).findByText('Prélèvement le 15 de chaque mois.')).toBeInTheDocument();
     expect(alert.compareDocumentPosition(within(panel).getByText('Prélèvement le 15 de chaque mois.')))
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('suspended (B4c), invoices taken up on a new mandate with one announced day: the debit line', async () => {
+    mockSummary.mockResolvedValue({ ...SUMMARY, nonPaymentSuspendedOn: '2027-02-05', dueInvoicesDebitOn: '2027-03-15' });
+    mockMandate.mockResolvedValue({ ...MANDATE, nonPaymentSuspendedOn: '2027-02-05', dueInvoicesDebitOn: '2027-03-15' });
+    renderPage();
+    const alert = await within(payPanel()).findByRole('alert');
+
+    await waitFor(() => expect(alert).toHaveTextContent(B4C_LINE_1));
+    expect(within(alert).getByText('Elles seront prélevées le 15/03/2027.')).toBeInTheDocument();
+    expect(alert).not.toHaveTextContent('Coordonnées du virement');
+  });
+
+  it('suspended (B4c), nothing to pay by transfer and no announced day: the first line only', async () => {
+    mockSummary.mockResolvedValue({ ...SUMMARY, nonPaymentSuspendedOn: '2027-02-05' });
+    mockMandate.mockResolvedValue({ ...MANDATE, nonPaymentSuspendedOn: '2027-02-05' });
+    renderPage();
+    const alert = await within(payPanel()).findByRole('alert');
+
+    await waitFor(() => expect(alert).toHaveTextContent(B4C_LINE_1));
+    expect(alert.textContent).toBe(B4C_LINE_1);
   });
 
   it('not suspended for non-payment: no B4c alert', async () => {
@@ -352,7 +382,8 @@ describe('Billing page — « Comment vous payez »', () => {
 
     expect(await within(panel).findByText('Prélèvement le 15 de chaque mois.')).toBeInTheDocument();
     await waitFor(() => expect(mockSummary).toHaveBeenCalled());
-    expect(within(panel).queryByText(/suspendue pour impayé/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/suspendue depuis/)).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('revoked otherwise (J3) with no invoice due: no transfer sentence', async () => {

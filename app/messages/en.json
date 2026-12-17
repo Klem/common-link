@@ -1068,6 +1068,14 @@
         "sortAscendingAria": "Sort by {column}, ascending",
         "sortDescendingAria": "Sort by {column}, descending",
         "contestedOn": "Contested on {date}",
+        "contestHistory": {
+          "label": "Contestations of the invoice of {month}",
+          "messageSent": "Association's message sent on {date}, contestation recorded on {recordedOn} by {curator}.",
+          "acknowledgeBy": "Acknowledgement of receipt by {date}",
+          "answerBy": "Answer by {date}",
+          "lifted": "Resumed on {date} by {curator}.",
+          "answer": "Answer: {answer}"
+        },
         "status": {
           "CALCULATED": "Calculated, not issued yet",
           "ISSUING": "Being issued",
@@ -1110,25 +1118,43 @@
           "resumeMessage": "Invoice no. {number} of {month}, {amount}. Settlement resumes where it stood. If the reminder date of the announced direct debit has passed, the invoice is presented again, for the same amount, with an e-mail to the association.",
           "resumeConfirm": "Resume the invoice"
         },
+        "contest": {
+          "messageSentOn": "Association's message sent on (required)",
+          "messageSentOnHint": "The delays of article 36 start on that day.",
+          "messageSentOnRequired": "Give the day the association sent its message.",
+          "messageSentOnInFuture": "The day it was sent cannot be after today.",
+          "invalidMessageSentOn": "Contestation refused: the day the message was sent is required and cannot be after today.",
+          "answer": "Answer given to the association (required)",
+          "answerHint": "{count} / {max} characters. Kept with the contestation.",
+          "answerRequired": "Give the answer given to the association.",
+          "answerTooLong": "The answer must not exceed {max} characters.",
+          "invalidAnswer": "Answer refused: it is required and must not exceed {max} characters."
+        },
         "debitAlreadySent": "Invoice no. {number} of {month} contested, but its direct debit had already been sent to the bank: it can no longer be stopped. If the contestation is founded, the association is refunded by bank transfer, by hand.",
         "toPayByTransferSince": "To pay by transfer since {date}",
         "suspension": {
           "error": "Unable to read the association's suspension for non-payment.",
           "suspendedSince": "Collection suspended for non-payment since {date}, by {curator}.",
           "reasonLine": "Reason: {reason}",
+          "formalNoticeLine": "Formal notice sent on {date}",
           "suspend": "Suspend for non-payment",
           "lift": "Lift the suspension",
           "suspendTitle": "Suspend the collection for non-payment",
-          "suspendMessage": "Donations to the association's campaigns are refused and no campaign can be published while the suspension lasts; the campaigns keep their status. The 15-day delay after the notice is not checked by the application. No e-mail is sent to the association. The suspension is lifted automatically as soon as no invoice is “To pay by transfer” any more.",
+          "suspendMessage": "Donations to the association's campaigns are refused and no campaign can be published while the suspension lasts; the campaigns keep their status. The formal notice must have been sent at least 15 days before. An e-mail tells the association of the suspension (within the hour, without the reason). The suspension is lifted automatically as soon as nothing is due any more: no invoice “To pay by transfer”, nor any invoice taken up on a new direct debit mandate and not paid yet; an e-mail then tells the association, unless its collection stays stopped for another reason.",
           "suspendConfirm": "Suspend the collection",
           "liftTitle": "Lift the suspension for non-payment",
-          "liftMessage": "Donation collection and campaign publication are restored, even if invoices remain “To pay by transfer” (for example after a payment plan). No e-mail is sent to the association.",
+          "liftMessage": "The suspension for non-payment is lifted, even if invoices remain due (for example after a payment plan): donation collection and campaign publication resume, unless they stay stopped for another reason (direct debit mandate revoked, association suspended by compliance). An e-mail tells the association that the collection resumes (within the hour), except in that case. If the suspension e-mail had not left yet, neither e-mail is sent.",
           "liftConfirm": "Lift the suspension",
           "reason": "Reason (required)",
           "reasonHint": "{count} / {max} characters. Kept in the compliance log, never sent to the association.",
           "reasonRequired": "Give the reason.",
           "reasonTooLong": "The reason must not exceed {max} characters.",
-          "invalidReason": "Reason refused: it is required and must not exceed {max} characters."
+          "invalidReason": "Reason refused: it is required and must not exceed {max} characters.",
+          "formalNotice": "Formal notice sent on (required)",
+          "formalNoticeHint": "The suspension is allowed {days} days after the formal notice was sent.",
+          "formalNoticeRequired": "Give the day the formal notice was sent.",
+          "formalNoticeInFuture": "The formal notice date cannot be after today.",
+          "formalNoticeTooRecent": "Formal notice too recent: the suspension is allowed from {date}, {days} days after the notice."
         }
       }
     },
@@ -1606,7 +1632,9 @@
             "blockedByInvoice": "The direct debit mandate cannot be revoked while an invoice remains to be paid."
           },
           "revokeHint": "Revocation is possible when no campaign is published or paused and no invoice is due.",
-          "nonPaymentSuspended": "Donation collection for your campaigns suspended for non-payment since {date}. Pay the invoices marked “To pay by transfer” to restore it."
+          "nonPaymentSuspended": "Donation collection for your campaigns suspended since {date}. It resumes as soon as your invoices due are paid.",
+          "nonPaymentSuspendedTransfer": "Bank transfer details in the detail of each invoice.",
+          "nonPaymentSuspendedDebit": "They will be debited on {date}."
         },
         "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },
@@ -2045,7 +2073,9 @@
           "lapsed": "Direct debit mandate lapsed since {date}. Sign a new one before publishing your next campaign.",
           "loading": "Loading the direct debit mandate…",
           "loadError": "Your direct debit mandate could not be loaded. Please try again in a few moments.",
-          "nonPaymentSuspended": "Donation collection for your campaigns suspended for non-payment since {date}. Pay the invoices marked “To pay by transfer” to restore it."
+          "nonPaymentSuspended": "Donation collection for your campaigns suspended since {date}. It resumes as soon as your invoices due are paid.",
+          "nonPaymentSuspendedTransfer": "Bank transfer details in the detail of each invoice.",
+          "nonPaymentSuspendedDebit": "They will be debited on {date}."
         },
         "invoices": {
           "title": "Your invoices",
@@ -2703,7 +2733,7 @@
           "directDebitMissing": "Direct debit mandate not signed — required to publish",
           "directDebitLapsed": "Direct debit mandate lapsed (no direct debit for 36 months) — to renew before publishing",
           "signDirectDebit": "Sign",
-          "billingSuspended": "Collection suspended for non-payment — no publication until the invoices “To pay by transfer” are paid",
+          "billingSuspended": "Your collection is suspended: you will be able to publish as soon as your invoices due are paid.",
           "viewBilling": "View billing"
         },
         "add": "Add",
@@ -4469,7 +4499,7 @@
           "fees": {
             "q": "How much does it cost?",
             "payment": "<strong>On the payment side, nothing</strong>: HelloAsso charges your association no fees.",
-            "platform": "CommonLink charges 8% excl. VAT (9.6% incl. VAT) of the donations collected during the month. An invoice is sent to you on the 1st of the following month, then collected on the 15th under the SEPA direct debit mandate you sign before publishing a campaign, so you can use the money before paying it. A bank transfer is only requested if the direct debit cannot be made. Nothing is ever deducted from donations."
+            "platform": "CommonLink charges 8% excl. VAT (9.6% incl. VAT) of the donations collected during the month. An invoice is sent to you on the 1st of the following month, then collected on the 15th under the SEPA direct debit mandate you sign before publishing a campaign: you therefore use the money collected before paying the invoice. A bank transfer is only requested if the direct debit cannot be made. Nothing is ever deducted from donations."
           },
           "whyKey": {
             "q": "Why a key, and not a “Log in” button?",

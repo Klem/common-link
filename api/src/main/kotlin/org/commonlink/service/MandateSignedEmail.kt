@@ -18,7 +18,8 @@ import java.time.YearMonth
  * @param collectionDate The debit date of every invoice listed.
  * @param maskedIban The debited account, masked as the mandate tab shows it.
  * @param collectionResumed The donation collection was suspended by the revocation of the previous mandate while a
- *   campaign is published or paused, and resumes with this one: « La collecte de vos campagnes reprend. ».
+ *   campaign is published or paused, and resumes with this one: « La collecte de vos campagnes reprend. ». Never while
+ *   a suspension for non-payment is in force (it does not resume with the signature).
  * @param invoices The invoices debited on [collectionDate], oldest first; never empty.
  */
 class MandateSignedEmail(

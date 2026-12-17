@@ -9,6 +9,7 @@ import org.commonlink.exception.QontoNotConfiguredException
 import org.commonlink.exception.QontoUnauthorizedException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.BillingInvoiceRepository
+import org.commonlink.repository.BillingSuspensionRepository
 import org.commonlink.repository.CampaignRepository
 import org.commonlink.repository.DirectDebitMandateNoticeRepository
 import org.commonlink.repository.DirectDebitMandateRepository
@@ -71,6 +72,7 @@ class DirectDebitMandateNoticeService(
     private val invoiceRepository: BillingInvoiceRepository,
     private val campaignRepository: CampaignRepository,
     private val profileRepository: AssociationProfileRepository,
+    private val suspensionRepository: BillingSuspensionRepository,
     private val store: DirectDebitMandateNoticeStore,
     private val emailService: EmailService,
     private val alerts: TechnicalAlertService,
@@ -223,9 +225,12 @@ class DirectDebitMandateNoticeService(
      * Whether signing [mandate] resumes the donation collection (Julian's text of 15/12/2026, « La collecte de vos
      * campagnes reprend. »): the association's signed mandate before it suspended the collection
      * ([DirectDebitMandateStandingService.suspends]: ended by a revocation) and a campaign is published or paused
-     * ([DirectDebitMandateRevocationGuard.PUBLISHED]), as e-mail 7 says the collection is suspended.
+     * ([DirectDebitMandateRevocationGuard.PUBLISHED]), as e-mail 7 says the collection is suspended; never while a
+     * suspension for non-payment is in force (Julian's answers of 17/12/2026: it stays in force until the invoices taken
+     * up are paid, so the collection does not resume with the signature).
      */
     private fun resumesCollection(mandate: DirectDebitMandate): Boolean {
+        if (suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(mandate.associationId) != null) return false
         val previous = mandateRepository.findByAssociationIdOrderByCreatedAtDesc(mandate.associationId)
             .dropWhile { it.id != mandate.id }
             .drop(1)

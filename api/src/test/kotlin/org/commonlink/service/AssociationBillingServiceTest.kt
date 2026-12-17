@@ -19,6 +19,7 @@ import org.commonlink.entity.BillingInvoiceLine
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
+import org.commonlink.entity.BillingSuspension
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.NotFoundException
@@ -336,7 +337,9 @@ class AssociationBillingServiceTest {
     private fun summaryFixture(mandate: DirectDebitMandate?, candidates: List<BillingInvoice> = emptyList()) {
         every { mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)) } returns mandate
         every {
-            invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNull(associationId, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES)
+            invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(
+                associationId, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES,
+            )
         } returns candidates
         every { monthlyInvoiceService.estimateWithDonations(associationId, now) } returns null
     }
@@ -387,6 +390,39 @@ class AssociationBillingServiceTest {
             settlementProblem = BillingInvoiceSettlementProblem.QONTO_INVOICE_NOT_PAYABLE
         }))
         assertFalse(service().summary(userId).hasInvoiceToPayByTransfer)
+    }
+
+    @Test
+    fun `summary - dueInvoicesDebitOn - null when not suspended, the single announced date of the invoices taken up while suspended, null when they differ`() {
+        val mandateId = UUID.randomUUID()
+        fun takenUp(status: BillingInvoiceStatus, date: LocalDate) = invoice(status).apply {
+            announcedMandateId = mandateId
+            announcedSettlementDate = date
+        }
+        val feb15 = LocalDate.of(2027, 2, 15)
+        summaryFixture(null)
+        every {
+            invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(associationId, BillingTransferDueReader.DUE_CANDIDATE_STATUSES)
+        } returns listOf(takenUp(BillingInvoiceStatus.SENT, feb15))
+
+        // Not suspended: never read.
+        assertNull(service().summary(userId).dueInvoicesDebitOn)
+        verify(exactly = 0) {
+            invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(associationId, BillingTransferDueReader.DUE_CANDIDATE_STATUSES)
+        }
+
+        every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns BillingSuspension(
+            associationId = associationId, suspendedAt = Instant.parse("2027-01-05T09:00:00Z"), suspendedBy = userId, reason = "Impayé",
+            formalNoticeSentOn = LocalDate.of(2026, 12, 20),
+        )
+        val summary = service().summary(userId)
+        assertEquals(feb15, summary.dueInvoicesDebitOn)
+        assertEquals(LocalDate.of(2027, 1, 5), summary.nonPaymentSuspendedOn)
+
+        every {
+            invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(associationId, BillingTransferDueReader.DUE_CANDIDATE_STATUSES)
+        } returns listOf(takenUp(BillingInvoiceStatus.SENT, feb15), takenUp(BillingInvoiceStatus.DEBITING, LocalDate.of(2027, 3, 15)))
+        assertNull(service().summary(userId).dueInvoicesDebitOn)
     }
 
     // ── no provider ───────────────────────────────────────────────────────────────────────────────────────────────────

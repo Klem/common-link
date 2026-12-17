@@ -16,6 +16,7 @@ import org.commonlink.entity.Donation
 import org.commonlink.entity.DonorProfile
 import org.commonlink.service.BillingInvoiceDisplay
 import org.commonlink.service.BillingPeriod
+import org.commonlink.service.BillingTransferDueReader
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -234,18 +235,24 @@ class AssociationBillingRepositoryTest(
     }
 
     @Test
-    fun `transfer candidates - candidate statuses, not contested, of this association`() {
+    fun `transfer and due candidates - candidate statuses, not contested, of this association, oldest month first`() {
         val due = invoice(YearMonth.of(2026, 12), BillingInvoiceStatus.TRANSFER_DUE)
         val failed = invoice(YearMonth.of(2026, 11), BillingInvoiceStatus.SETTLEMENT_FAILED)
         invoice(YearMonth.of(2026, 10), BillingInvoiceStatus.TRANSFER_DUE).apply { contestedAt = now; contestedBy = UUID.randomUUID() }
         invoice(YearMonth.of(2026, 9), BillingInvoiceStatus.PAID)
+        val debiting = invoice(YearMonth.of(2027, 1), BillingInvoiceStatus.DEBITING)
+        val noticeDue = invoice(YearMonth.of(2026, 8), BillingInvoiceStatus.NOTICE_DUE)
         entityManager.flush()
 
-        val rows = invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNull(
+        val rows = invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(
             association.id!!, BillingInvoiceDisplay.TRANSFER_CANDIDATE_STATUSES,
         )
+        assertEquals(listOf(failed.id, due.id), rows.map { it.id })
 
-        assertEquals(setOf(due.id, failed.id), rows.map { it.id }.toSet())
+        val dueRows = invoiceRepository.findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(
+            association.id!!, BillingTransferDueReader.DUE_CANDIDATE_STATUSES,
+        )
+        assertEquals(listOf(noticeDue.id, failed.id, due.id, debiting.id), dueRows.map { it.id })
     }
 
     @Test

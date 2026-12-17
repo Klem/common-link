@@ -184,7 +184,9 @@ class AssociationBillingService(
      * 15/12/2026), and whether an invoice is to pay by
      * transfer ([BillingTransferDueReader.hasInvoiceToPayByTransfer], the rule the « Mandat de prélèvement » tab reads too),
      * and the Paris date since which the collection is suspended for non-payment (banner B4c, billing sprint part 2,
-     * point 4; the suspension in force, as [DirectDebitMandateStandingService.standing] reads it).
+     * point 4; the suspension in force, as [DirectDebitMandateStandingService.standing] reads it) with, while it is, the
+     * debit date of the invoices taken up on a new mandate ([BillingTransferDueReader.dueInvoicesDebitOn], Julian's
+     * answers of 17/12/2026; the same value as the mandate tab's).
      *
      * @throws NotFoundException when the user has no association profile.
      */
@@ -198,6 +200,7 @@ class AssociationBillingService(
             mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED)),
         )
         val toPayByTransfer = transferDueReader.hasInvoiceToPayByTransfer(associationId)
+        val suspension = suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId)
         val estimate = monthlyInvoiceService.estimateWithDonations(associationId, now)?.let { details ->
             AssociationBillingEstimateDto(
                 base = details.estimate.base,
@@ -214,8 +217,8 @@ class AssociationBillingService(
             nextInvoiceDate = next.atDay(1),
             nextDebitDate = if (debitAnnounced) debitDate else null,
             hasInvoiceToPayByTransfer = toPayByTransfer,
-            nonPaymentSuspendedOn = suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId)
-                ?.let { BillingPeriod.dayOf(it.suspendedAt) },
+            nonPaymentSuspendedOn = suspension?.let { BillingPeriod.dayOf(it.suspendedAt) },
+            dueInvoicesDebitOn = suspension?.let { transferDueReader.dueInvoicesDebitOn(associationId) },
         )
     }
 

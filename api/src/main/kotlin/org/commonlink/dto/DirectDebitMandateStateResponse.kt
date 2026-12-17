@@ -93,6 +93,10 @@ data class DirectDebitMandatePendingRequest(
  * @param nonPaymentSuspendedOn Paris date since which a curator suspended the collection for non-payment (billing sprint
  *   part 2, point 4): the tab and the Billing screen show banner B4c while set; null when not suspended. Independent of
  *   [state] and [collectSuspended], which read the revocation only.
+ * @param dueInvoicesDebitOn While [nonPaymentSuspendedOn] is set: the single debit date announced for the invoices taken
+ *   up on a new direct debit mandate and unpaid (banner « Elles seront prélevées le … »,
+ *   [org.commonlink.service.BillingTransferDueReader.dueInvoicesDebitOn]); null when not suspended, none is announced
+ *   yet, or their dates differ. Same value as the Billing summary's.
  */
 data class DirectDebitMandateStateResponse(
     val state: DirectDebitMandateTabState,
@@ -118,4 +122,5 @@ data class DirectDebitMandateStateResponse(
     val revokedByAssociation: Boolean,
     val invoicesToPayByTransfer: Boolean,
     val nonPaymentSuspendedOn: LocalDate? = null,
+    val dueInvoicesDebitOn: LocalDate? = null,
 )

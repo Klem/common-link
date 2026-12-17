@@ -59,6 +59,7 @@ const dto = (state: DirectDebitMandateTabState, extra: Partial<DirectDebitMandat
   revokedByAssociation: false,
   invoicesToPayByTransfer: false,
   nonPaymentSuspendedOn: null,
+  dueInvoicesDebitOn: null,
   ...extra,
 });
 

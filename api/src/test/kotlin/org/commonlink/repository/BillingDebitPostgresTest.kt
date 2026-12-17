@@ -112,12 +112,19 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     @Autowired private lateinit var store: BillingDebitStore
     @Autowired private lateinit var noticeStore: BillingNoticeStore
     @Autowired private lateinit var contestStore: BillingContestStore
+    @Autowired private lateinit var contestRepository: BillingInvoiceContestRepository
     @Autowired private lateinit var revocationStore: BillingRevocationStore
     @Autowired private lateinit var mandateNoticeRepository: DirectDebitMandateNoticeRepository
     @Autowired private lateinit var mandateNoticeStore: DirectDebitMandateNoticeStore
     @Autowired private lateinit var campaignRepository: CampaignRepository
     @Autowired private lateinit var revocationGuard: DirectDebitMandateRevocationGuard
     @Autowired private lateinit var newMandateStore: BillingNewMandateStore
+    @Autowired private lateinit var suspensionRepository: BillingSuspensionRepository
+    @Autowired private lateinit var suspensionStore: org.commonlink.service.BillingSuspensionStore
+    @Autowired private lateinit var suspensionNoticeRepository: BillingSuspensionNoticeRepository
+    @Autowired private lateinit var suspensionNoticeStore: org.commonlink.service.BillingSuspensionNoticeStore
+    @Autowired private lateinit var transferDueReader: org.commonlink.service.BillingTransferDueReader
+    @Autowired private lateinit var standingService: DirectDebitMandateStandingService
     @Autowired private lateinit var jdbc: JdbcTemplate
 
     /** Monday 11/01/2027, 10:00 in Paris: first creation day of the debit of Friday 15/01/2027. */
@@ -195,10 +202,13 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     @AfterEach
     fun cleanUp() {
+        jdbc.update("DELETE FROM billing_suspension_notices")
+        jdbc.update("DELETE FROM billing_suspensions")
         jdbc.update("DELETE FROM direct_debit_mandate_notices")
         jdbc.update("DELETE FROM billing_debit_reminders")
         jdbc.update("DELETE FROM billing_invoice_notices")
         jdbc.update("DELETE FROM billing_debits")
+        jdbc.update("DELETE FROM billing_invoice_contests")
         jdbc.update("DELETE FROM billing_invoices")
         jdbc.update("DELETE FROM direct_debit_mandates WHERE association_id IN (SELECT id FROM association_profiles WHERE identifier = 'F5PG-TEST')")
         jdbc.update("DELETE FROM campaigns WHERE association_id IN (SELECT id FROM association_profiles WHERE identifier = 'F5PG-TEST')")
@@ -810,7 +820,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
 
     private fun mandateNotices(emails: EmailService) = DirectDebitMandateNoticeService(
         mandateNoticeRepository, mandateRepository, invoiceRepository, campaignRepository, associationProfileRepository,
-        mandateNoticeStore, emails, alerts,
+        suspensionRepository, mandateNoticeStore, emails, alerts,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
 
@@ -1104,6 +1114,82 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(0, mandateNotices(emails).sendDue(pass))
     }
 
+    private fun suspensionNotices(emails: EmailService) = org.commonlink.service.BillingSuspensionNoticeService(
+        suspensionNoticeRepository, suspensionRepository, associationProfileRepository, transferDueReader, standingService,
+        suspensionNoticeStore, emails, alerts, BillingProperties(), "https://app.example.org",
+    ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    private fun suspensions(emails: EmailService) = org.commonlink.service.BillingSuspensionService(
+        suspensionStore, suspensionRepository, associationProfileRepository, userRepository, invoiceRepository, transferDueReader,
+        suspensionNotices(emails), alerts,
+    ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    @Test
+    fun `suspension for non-payment - kept by a new mandate through a whole debit, lifted once paid, both e-mails sent`() {
+        // 1. The mandate is revoked while a campaign is online: the invoice is to pay by transfer, the curator suspends.
+        val (invoice, mandate) = sentInvoice()
+        val associationId = invoice.associationId
+        val profile = associationProfileRepository.findById(associationId).get()
+        profile.contactEmail = "contact@asso.example"
+        associationProfileRepository.save(profile)
+        campaignRepository.save(TestFixtures.campaign(profile, name = "Live", status = CampaignStatus.LIVE))
+        assertTrue(revocations().apply(end(mandate, DirectDebitMandateEndReason.CANCELED_OUTSIDE), pass))
+        val emails = mockk<EmailService>(relaxed = true)
+        val suspendedEmails = mutableListOf<org.commonlink.service.CollectionSuspendedEmail>()
+        val signedEmails = mutableListOf<MandateSignedEmail>()
+        every { emails.sendCollectionSuspended(capture(suspendedEmails)) } returns Unit
+        every { emails.sendMandateSigned(capture(signedEmails)) } returns Unit
+        clocks(parisMorning(LocalDate.of(2027, 1, 18)))
+        assertTrue(suspensions(emails).suspend(associationId, "Impayé", LocalDate.of(2027, 1, 3), mandate.requestedBy).suspended)
+
+        // 2. The sweep sends the suspension e-mail, once.
+        assertEquals(1, suspensionNotices(emails).sendDue())
+        assertEquals(0, suspensionNotices(emails).sendDue())
+        suspendedEmails.single().let {
+            assertEquals(listOf(invoice.qontoInvoiceNumber), it.invoiceNumbers)
+            assertTrue(it.byTransfer)
+            assertEquals(LocalDate.of(2027, 1, 3), it.formalNoticeSentOn)
+            assertEquals(LocalDate.of(2027, 1, 18), it.suspendedOn)
+        }
+
+        // 3. A new mandate is signed: the invoice is taken up, the suspension stays, finances@ is told.
+        clocks(parisMorning(LocalDate.of(2027, 1, 20)))
+        val signed = newMandate(mandate, Instant.parse("2027-01-20T00:00:00Z"))
+        assertEquals(1, newMandateStore.takeUp(signed.id!!, now))
+        assertTrue(suspensions(emails).alertMandateSignedWhileSuspended(signed))
+        io.mockk.verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_MANDATE_SIGNED_WHILE_SUSPENDED, any(), any()) }
+        assertFalse(transferDueReader.hasInvoiceToPayByTransfer(associationId))
+        assertNull(transferDueReader.dueInvoicesDebitOn(associationId))
+        assertFalse(suspensions(emails).liftIfNothingDue(associationId))
+
+        // 4. Its e-mail gives the date without « La collecte reprend »; the suspension stays while SENT.
+        assertEquals(1, mandateNotices(emails).sendDue(pass))
+        val date = LocalDate.of(2027, 2, 15)
+        assertFalse(signedEmails.single().collectionResumed)
+        assertEquals(date, signedEmails.single().collectionDate)
+        assertEquals(date, transferDueReader.dueInvoicesDebitOn(associationId))
+        assertFalse(suspensions(emails).liftIfNothingDue(associationId))
+
+        // 5. DEBITING: still suspended; settled: lifted by the pass, its e-mail queued then sent.
+        clocks(parisMorning(BillingPeriod.debitCreationDayOf(date)))
+        assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
+        assertEquals(BillingInvoiceStatus.DEBITING, invoiceRepository.findById(invoice.id).get().status)
+        assertEquals(date, transferDueReader.dueInvoicesDebitOn(associationId))
+        assertFalse(suspensions(emails).liftIfNothingDue(associationId))
+        assertTrue(standingService.isCollectSuspended(associationId))
+        collectAndSettle(invoice)
+        assertEquals(BillingInvoiceStatus.PAID, invoiceRepository.findById(invoice.id).get().status)
+        assertTrue(suspensions(emails).liftIfNothingDue(associationId))
+        assertFalse(standingService.isCollectSuspended(associationId))
+        val lifted = suspensionNoticeRepository.findToSend(now.plusSeconds(1)).single()
+        assertEquals(org.commonlink.entity.BillingSuspensionNoticeKind.LIFTED, lifted.kind)
+        io.mockk.verify(exactly = 0) { emails.sendCollectionResumed(any()) }
+        assertEquals(1, suspensionNotices(emails).sendDue())
+        io.mockk.verify(exactly = 1) { emails.sendCollectionResumed(match { it.recipient == "contact@asso.example" }) }
+        assertEquals(now, suspensionNoticeRepository.findById(lifted.id).get().sentAt)
+        assertEquals(0, suspensionNotices(emails).sendDue())
+    }
+
     private fun watcher() = BillingTransferWatcher(debitRepository, associationProfileRepository, store, gateway, alerts)
         .also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
 
@@ -1153,8 +1239,58 @@ class BillingDebitPostgresTest : RealPostgresTest() {
     }
 
     private fun contestService() = BillingContestService(
-        invoiceRepository, debitRepository, associationProfileRepository, contestStore, store, gateway, alerts,
+        invoiceRepository, debitRepository, associationProfileRepository, contestRepository, userRepository, contestStore, store,
+        gateway, alerts,
     ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
+
+    @Test
+    fun `contestation history - two successive contestations kept, oldest first, paid by transfer while contested, then answered`() {
+        val (invoice, _) = sentInvoice()
+        val curator = associationProfileRepository.findById(invoice.associationId).get().user
+        val associationId = invoice.associationId
+        clocks(Instant.parse("2027-01-05T09:00:00Z"))
+        contestService().contest(associationId, invoice.id, LocalDate.of(2027, 1, 4), curator.id!!)
+        clocks(Instant.parse("2027-01-06T09:00:00Z"))
+        val lifted = contestService().lift(associationId, invoice.id, "  Montant vérifié ", curator.id!!).contests.single()
+        assertEquals(LocalDate.of(2027, 1, 4), lifted.messageSentOn)
+        assertEquals(now, lifted.liftedAt)
+        assertEquals("Montant vérifié", lifted.answer)
+
+        clocks(Instant.parse("2027-01-07T09:00:00Z"))
+        val second = contestService().contest(associationId, invoice.id, LocalDate.of(2027, 1, 7), curator.id!!).invoice
+        assertEquals(now, second.contestedAt)
+        assertEquals(listOf(LocalDate.of(2027, 1, 4), LocalDate.of(2027, 1, 7)), second.contests.map { it.messageSentOn })
+        assertNull(second.contests[1].liftedAt)
+
+        // The transfer arrives: PAID, still contested, its row in force until the association is answered.
+        qontoInvoiceStatus = "paid"
+        assertEquals(BillingTransferOutcome.SETTLED, watcher().check(invoiceRepository.findById(invoice.id).get(), pass))
+        val paid = contestService().list(associationId).single()
+        assertEquals(BillingInvoiceStatus.PAID, paid.status)
+        assertEquals(second.contestedAt, paid.contestedAt)
+        assertNull(paid.contests[1].liftedAt)
+
+        val answered = contestService().lift(associationId, invoice.id, "Merci pour le virement", curator.id!!)
+        assertEquals(BillingInvoiceStatus.PAID, answered.status)
+        assertNull(answered.contestedAt)
+        assertEquals(emptyList<UUID>(), notices(invoice).map { it.id })
+        val listed = contestService().list(associationId).single().contests
+        assertEquals(listOf("Montant vérifié", "Merci pour le virement"), listed.map { it.answer })
+        assertEquals(setOf(curator.email), listed.flatMap { listOf(it.contestedByEmail, it.liftedByEmail) }.toSet())
+    }
+
+    @Test
+    fun `contested before V125, no history row - lifted without error, nothing made up`() {
+        val (invoice, _) = sentInvoice()
+        val curatorId = associationProfileRepository.findById(invoice.associationId).get().user.id!!
+        jdbc.update("UPDATE billing_invoices SET contested_at = now(), contested_by = ? WHERE id = ?", curatorId, invoice.id)
+
+        val lifted = contestService().lift(invoice.associationId, invoice.id, "Montant vérifié", curatorId)
+
+        assertNull(lifted.contestedAt)
+        assertTrue(lifted.contests.isEmpty())
+        assertNull(invoiceRepository.findById(invoice.id).get().contestedAt)
+    }
 
     @Test
     fun `contested - listed, scheduled debit canceled by the pass step, neither debited nor reminded, lifted too late - RETRY without a debit`() {
@@ -1163,11 +1299,14 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         service().create(invoice, pass)
         val debit = debitRepository.findByInvoiceIdOrderByCreatedAtAsc(invoice.id).single()
 
-        val contested = contestStore.contest(invoice.associationId, invoice.id, curatorId, now)
+        val messageSentOn = LocalDate.of(2027, 1, 10)
+        val contested = contestStore.contest(invoice.associationId, invoice.id, curatorId, messageSentOn, now)
         assertFalse(contested.debitAlreadySent)
-        val ex = assertThrows<BillingContestConflictException> { contestStore.contest(invoice.associationId, invoice.id, curatorId, now) }
+        val ex = assertThrows<BillingContestConflictException> {
+            contestStore.contest(invoice.associationId, invoice.id, curatorId, messageSentOn, now)
+        }
         assertEquals(BillingContestErrorCode.BILLING_INVOICE_ALREADY_CONTESTED, ex.code)
-        assertThrows<NotFoundException> { contestStore.contest(UUID.randomUUID(), invoice.id, curatorId, now) }
+        assertThrows<NotFoundException> { contestStore.contest(UUID.randomUUID(), invoice.id, curatorId, messageSentOn, now) }
         val row = invoiceRepository.findById(invoice.id).get()
         assertEquals(now, row.contestedAt)
         assertEquals(curatorId, row.contestedBy)
@@ -1186,7 +1325,7 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(emptyList<UUID>(), invoiceRepository.findToRemind(collectionDate.minusDays(10), collectionDate.plusDays(10)).map { it.id })
 
         // Monday 11/01/2027: the reminder day of Friday 15/01 (Sunday 10/01) has passed.
-        val lifted = contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 11), now)
+        val lifted = contestStore.lift(invoice.associationId, invoice.id, curatorId, "Montant vérifié", LocalDate.of(2027, 1, 11), now)
 
         assertTrue(lifted.tooLate)
         val failed = invoiceRepository.findById(invoice.id).get()
@@ -1199,7 +1338,9 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingInvoiceNoticeKind.RETRY, retry.kind)
         assertNull(retry.debitId)
         assertEquals(listOf(retry.id), noticeRepository.findToSend(now.plusSeconds(1)).map { it.id })
-        val again = assertThrows<BillingContestConflictException> { contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 11), now) }
+        val again = assertThrows<BillingContestConflictException> {
+            contestStore.lift(invoice.associationId, invoice.id, curatorId, "Encore", LocalDate.of(2027, 1, 11), now)
+        }
         assertEquals(BillingContestErrorCode.BILLING_INVOICE_NOT_CONTESTED, again.code)
     }
 
@@ -1209,10 +1350,10 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         val curatorId = associationProfileRepository.findById(invoice.associationId).get().user.id!!
         // Thursday 07/01/2027: before the reminder day of the 15th.
         val before = Instant.parse("2027-01-07T09:00:00Z")
-        contestStore.contest(invoice.associationId, invoice.id, curatorId, before)
+        contestStore.contest(invoice.associationId, invoice.id, curatorId, LocalDate.of(2027, 1, 7), before)
         assertEquals(BillingDebitOutcome.SKIPPED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
 
-        val lifted = contestStore.lift(invoice.associationId, invoice.id, LocalDate.of(2027, 1, 8), before)
+        val lifted = contestStore.lift(invoice.associationId, invoice.id, curatorId, "Montant vérifié", LocalDate.of(2027, 1, 8), before)
 
         assertFalse(lifted.tooLate)
         assertEquals(BillingInvoiceStatus.SENT, invoiceRepository.findById(invoice.id).get().status)
@@ -1220,7 +1361,9 @@ class BillingDebitPostgresTest : RealPostgresTest() {
         assertEquals(BillingDebitOutcome.SCHEDULED, service().create(invoiceRepository.findById(invoice.id).get(), pass))
 
         jdbc.update("UPDATE billing_invoices SET status = 'PAID', paid_at = now(), qonto_marked_paid_at = now() WHERE id = ?", invoice.id)
-        val ex = assertThrows<BillingContestConflictException> { contestStore.contest(invoice.associationId, invoice.id, curatorId, now) }
+        val ex = assertThrows<BillingContestConflictException> {
+            contestStore.contest(invoice.associationId, invoice.id, curatorId, LocalDate.of(2027, 1, 7), now)
+        }
         assertEquals(BillingContestErrorCode.BILLING_INVOICE_NOT_CONTESTABLE, ex.code)
     }
 

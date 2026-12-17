@@ -104,7 +104,10 @@ export interface DirectDebitMandateStateDto {
    * (Q4, 15/12) instead of the J3 alert, in the tab and on the Billing screen.
    */
   revokedByAssociation: boolean;
-  /** An invoice is « À régler par virement »: the J3 sentence on invoices is shown only then. */
+  /**
+   * An invoice is « À régler par virement »: the J3 sentence on invoices is shown only then, and it selects the bank
+   * details line of banner B4c (over `dueInvoicesDebitOn`).
+   */
   invoicesToPayByTransfer: boolean;
   /**
    * Day (`yyyy-MM-dd`, Paris) since which a curator suspended the collection for non-payment (billing sprint part 2,
@@ -112,6 +115,12 @@ export interface DirectDebitMandateStateDto {
    * Independent of `state` and `collectSuspended`, which are about a revocation only.
    */
   nonPaymentSuspendedOn: string | null;
+  /**
+   * The single debit day (`yyyy-MM-dd`) announced for the invoices taken up on a new direct debit mandate and not paid,
+   * while the suspension is in force: second line of banner B4c when no invoice is to pay by transfer. Null otherwise,
+   * when none is announced yet or when their dates differ.
+   */
+  dueInvoicesDebitOn: string | null;
 }
 
 /** Body of `POST …/signature` and `POST …/replacement`. */

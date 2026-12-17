@@ -39,6 +39,7 @@ const base: DirectDebitMandateStateDto = {
   revokedByAssociation: false,
   invoicesToPayByTransfer: false,
   nonPaymentSuspendedOn: null,
+  dueInvoicesDebitOn: null,
 };
 
 const signed: Partial<DirectDebitMandateStateDto> = {
@@ -420,6 +421,34 @@ describe('DirectDebitMandateTab — suspension for non-payment (B4c)', () => {
     renderTab({ state: DirectDebitMandateTabState.NONE, nonPaymentSuspendedOn: '2027-02-05' });
 
     expect(screen.getByRole('alert')).toHaveTextContent('nonPaymentSuspended {"date":"05/02/2027"}');
+  });
+
+  it('second line: the bank details while an invoice is to pay by transfer, even with an announced debit day', () => {
+    renderTab({
+      state: DirectDebitMandateTabState.ACTIVE, ...signed, nonPaymentSuspendedOn: '2027-02-05',
+      invoicesToPayByTransfer: true, dueInvoicesDebitOn: '2027-03-15',
+    });
+
+    const banner = screen.getByRole('alert');
+    expect(banner).toHaveTextContent('nonPaymentSuspendedTransfer');
+    expect(banner).not.toHaveTextContent('nonPaymentSuspendedDebit');
+  });
+
+  it('second line: the announced debit day of the invoices taken up on a new mandate', () => {
+    renderTab({
+      state: DirectDebitMandateTabState.ACTIVE, ...signed, nonPaymentSuspendedOn: '2027-02-05', dueInvoicesDebitOn: '2027-03-15',
+    });
+
+    const banner = screen.getByRole('alert');
+    expect(banner).toHaveTextContent('nonPaymentSuspendedDebit {"date":"15/03/2027"}');
+    expect(banner).not.toHaveTextContent('nonPaymentSuspendedTransfer');
+  });
+
+  it('no second line when nothing is to pay by transfer and no debit day is announced', () => {
+    renderTab({ state: DirectDebitMandateTabState.ACTIVE, ...signed, nonPaymentSuspendedOn: '2027-02-05' });
+
+    expect(screen.getByRole('alert').querySelectorAll('.pp-row-lbl p')).toHaveLength(1);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/nonPaymentSuspended(Transfer|Debit)/);
   });
 
   it('shows nothing when not suspended', () => {

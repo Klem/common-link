@@ -707,6 +707,60 @@ class SmtpEmailService(
     }
 
     /**
+     * The e-mail of a suspension of the collection for non-payment, Julian's text of 17/12/2026 word for word, with
+     * [BILLING_SIGNATURE_HTML]: the formal notice and suspension dates in the long format of the billing e-mails, the
+     * invoice numbers (« les factures n° … restent à régler », or « la facture n° … reste à régler » for one, D4), then
+     * « La collecte reprend dès leur règlement par virement, avec les coordonnées indiquées dans le détail de chaque
+     * facture : {lien} » — or « La collecte reprend dès leur règlement : {lien} » when an invoice was taken up on a new
+     * direct debit mandate (D6); « son » for one invoice. Never the curator's reason. Every value is HTML-escaped.
+     */
+    override fun sendCollectionSuspended(email: CollectionSuspendedEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val numbers = escapeHtml(email.numbersText())
+        val due = if (email.single) "la facture n° $numbers reste à régler" else "les factures n° $numbers restent à régler"
+        val url = escapeHtml(email.invoicesPageUrl)
+        val link = "<a href=\"$url\">$url</a>"
+        val settlement = if (email.single) "son règlement" else "leur règlement"
+        val resumes = if (email.byTransfer) {
+            "<p>La collecte reprend dès $settlement par virement, avec les coordonnées indiquées dans le détail de chaque facture : $link.</p>"
+        } else {
+            "<p>La collecte reprend dès $settlement : $link.</p>"
+        }
+        val body = listOf(
+            "<p>Bonjour,</p>",
+            "<p>Comme annoncé dans notre message du ${MonthlyInvoiceTexts.longDate(email.formalNoticeSentOn)}, la collecte de vos " +
+                "campagnes est suspendue depuis le ${MonthlyInvoiceTexts.longDate(email.suspendedOn)} : $due.</p>",
+            "<p>Vos campagnes restent en ligne, mais les dons ne sont plus acceptés.</p>",
+            resumes,
+            "<p>Pour en parler : $FINANCE_CONTACT.</p>",
+        )
+        setSignedHtml(helper, body.joinToString("\n"), BILLING_SIGNATURE_HTML)
+        mailSender.send(message)
+    }
+
+    /**
+     * The e-mail of the lifting of a suspension for non-payment, Julian's text of 17/12/2026 word for word, with
+     * [BILLING_SIGNATURE_HTML].
+     */
+    override fun sendCollectionResumed(email: CollectionResumedEmail) {
+        val message = mailSender.createMimeMessage()
+        val helper = MimeMessageHelper(message, false, "UTF-8")
+        helper.setFrom(from)
+        helper.setTo(email.recipient)
+        helper.setSubject(email.subject())
+        val body = listOf(
+            "<p>Bonjour,</p>",
+            "<p>La collecte de vos campagnes reprend : vos donateurs peuvent de nouveau faire un don.</p>",
+        )
+        setSignedHtml(helper, body.joinToString("\n"), BILLING_SIGNATURE_HTML)
+        mailSender.send(message)
+    }
+
+    /**
      * Sets [body] as the HTML content of the mail, followed by [signature]. Every mail sent by this service goes
      * through here, so the signature (company identity and ORIAS registration) is present exactly once in each of them,
      * association, donor, curator, compliance and technical alerts alike.

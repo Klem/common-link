@@ -205,4 +205,10 @@ data class AssociationBillingSummaryDto(
             "null when not suspended",
     )
     val nonPaymentSuspendedOn: LocalDate? = null,
+    @field:Schema(
+        description = "While the collection is suspended for non-payment: the single debit date announced for the invoices " +
+            "taken up on a new direct debit mandate and unpaid (« Elles seront prélevées le … »); null when not suspended, " +
+            "none is announced yet, or their dates differ",
+    )
+    val dueInvoicesDebitOn: LocalDate? = null,
 )

@@ -8,7 +8,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.commonlink.dto.AdminBillingSuspensionDto
-import org.commonlink.dto.BillingSuspensionRequest
+import org.commonlink.dto.BillingSuspendRequest
+import org.commonlink.dto.BillingSuspensionLiftRequest
 import org.commonlink.service.BillingSuspensionService
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -27,10 +28,12 @@ import java.util.UUID
  * Curator back-office: suspension of an association's donation collection for non-payment (billing sprint part 2, point
  * 4, F9). Under `/api/admin/associations/{associationId}/billing/suspension`, role `CURATOR` or `ADMIN` (`SecurityConfig`
  * matcher of `/api/admin/associations/`). An unknown association answers 404. The reason (POST, DELETE) is required,
- * non-blank, at most [BillingSuspensionService.REASON_MAX_LENGTH] characters → 422 otherwise. Refusals: 409 with `code`
- * `BILLING_NOTHING_TO_PAY_BY_TRANSFER`, `BILLING_ALREADY_SUSPENDED` (POST) or `BILLING_NOT_SUSPENDED` (DELETE). The
- * curator is the authenticated user. Called by the « Factures CommonLink » card of the curator's association page
- * (`AdminInvoicesCard`).
+ * non-blank, at most [BillingSuspensionService.REASON_MAX_LENGTH] characters → 422 otherwise. The formal notice date
+ * (POST) is required (422), not after today and at least [BillingSuspensionService.FORMAL_NOTICE_MIN_DAYS] days ago,
+ * Europe/Paris → 422 with `code` `BILLING_FORMAL_NOTICE_IN_FUTURE` or `BILLING_FORMAL_NOTICE_TOO_RECENT`. Refusals: 409
+ * with `code` `BILLING_NOTHING_TO_PAY_BY_TRANSFER`, `BILLING_ALREADY_SUSPENDED` (POST) or `BILLING_NOT_SUSPENDED`
+ * (DELETE). The curator is the authenticated user. Called by the « Factures CommonLink » card of the curator's
+ * association page (`AdminInvoicesCard`).
  */
 @RestController
 @RequestMapping("/api/admin/associations/{associationId}/billing/suspension")
@@ -64,11 +67,14 @@ class AdminAssociationBillingSuspensionController(
     @PostMapping
     @Operation(
         summary = "Suspend the association's collection for non-payment",
-        description = "Decided by the curator (the 15 days after the notice sent by hand are not checked) while an invoice " +
-            "is « À régler par virement ». Same effect as a revocation of the direct debit mandate: donations refused, " +
-            "publication blocked, campaigns keep their status. Mandatory reason (max " +
+        description = "Decided by the curator while an invoice is « À régler par virement », at least " +
+            "${BillingSuspensionService.FORMAL_NOTICE_MIN_DAYS} days after the formal notice sent by hand (formalNoticeSentOn, " +
+            "Europe/Paris: a notice of 01/03 allows a suspension from 16/03). Same effect as a revocation of the direct " +
+            "debit mandate: donations refused, publication blocked, campaigns keep their status. Mandatory reason (max " +
             "${BillingSuspensionService.REASON_MAX_LENGTH} characters), journaled (BILLING_SUSPENSION_DECIDED) with the " +
-            "invoices due; no e-mail to the association. Lifted by hand or by the debit pass once nothing is to pay by transfer.",
+            "formal notice date and the invoices due. The e-mail « La collecte de vos campagnes est suspendue » is queued " +
+            "and sent to the association's contact e-mail by the billing sweep (never with the reason). Lifted by hand or " +
+            "by the debit pass once nothing is due (to pay by transfer, or taken up on a new mandate and unpaid).",
     )
     @ApiResponses(
         ApiResponse(
@@ -84,15 +90,24 @@ class AdminAssociationBillingSuspensionController(
             description = "code BILLING_NOTHING_TO_PAY_BY_TRANSFER or BILLING_ALREADY_SUSPENDED",
             content = [Content()],
         ),
-        ApiResponse(responseCode = "422", description = "Missing, blank or too long reason", content = [Content()]),
+        ApiResponse(
+            responseCode = "422",
+            description = "Missing, blank or too long reason, missing formal notice date, or code " +
+                "BILLING_FORMAL_NOTICE_IN_FUTURE or BILLING_FORMAL_NOTICE_TOO_RECENT",
+            content = [Content()],
+        ),
     )
     fun suspend(
         @PathVariable associationId: UUID,
-        @Valid @RequestBody request: BillingSuspensionRequest,
+        @Valid @RequestBody request: BillingSuspendRequest,
         @AuthenticationPrincipal principal: UserDetails,
     ): ResponseEntity<AdminBillingSuspensionDto> =
-        // Never null here: @NotBlank answered 422 before.
-        ResponseEntity.ok(suspensionService.suspend(associationId, request.reason.orEmpty(), UUID.fromString(principal.username)))
+        // Never null here: @NotBlank and @NotNull answered 422 before.
+        ResponseEntity.ok(
+            suspensionService.suspend(
+                associationId, request.reason.orEmpty(), request.formalNoticeSentOn!!, UUID.fromString(principal.username),
+            ),
+        )
 
     /** Lifts the suspension by hand (e.g. after a payment plan), whatever is still due. */
     @DeleteMapping
@@ -100,7 +115,9 @@ class AdminAssociationBillingSuspensionController(
         summary = "Lift the association's suspension for non-payment",
         description = "Restores the collection and the publication, whatever is still due (e.g. after a payment plan). " +
             "Mandatory reason (max ${BillingSuspensionService.REASON_MAX_LENGTH} characters), journaled " +
-            "(BILLING_SUSPENSION_LIFTED, cause MANUAL); no e-mail to the association.",
+            "(BILLING_SUSPENSION_LIFTED, cause MANUAL). The e-mail « La collecte de vos campagnes reprend » is queued and " +
+            "sent by the billing sweep, unless the suspension e-mail had not left yet (both canceled) or the collection " +
+            "stays stopped for another reason (mandate revoked, association suspended by compliance).",
     )
     @ApiResponses(
         ApiResponse(
@@ -116,7 +133,7 @@ class AdminAssociationBillingSuspensionController(
     )
     fun lift(
         @PathVariable associationId: UUID,
-        @Valid @RequestBody request: BillingSuspensionRequest,
+        @Valid @RequestBody request: BillingSuspensionLiftRequest,
         @AuthenticationPrincipal principal: UserDetails,
     ): ResponseEntity<AdminBillingSuspensionDto> =
         ResponseEntity.ok(suspensionService.lift(associationId, request.reason.orEmpty(), UUID.fromString(principal.username)))

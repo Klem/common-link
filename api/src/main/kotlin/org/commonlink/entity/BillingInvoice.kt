@@ -211,7 +211,8 @@ class BillingInvoice(
 
     /**
      * When a curator recorded that the association contests the amount (F6, V120, decision 9): no notice, reminder nor
-     * debit until [org.commonlink.service.BillingContestService.resume]. Set with [contestedBy], or neither (CHECK).
+     * debit until [org.commonlink.service.BillingContestService.lift]. Set with [contestedBy], or neither (CHECK). The
+     * contestation in force only: every contestation, lifted ones included, is in [BillingInvoiceContest] (V125).
      */
     @Column(name = "contested_at")
     var contestedAt: Instant? = null,

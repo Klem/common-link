@@ -1,17 +1,23 @@
 package org.commonlink.service
 
+import org.commonlink.dto.AdminBillingContestDto
 import org.commonlink.dto.AdminBillingInvoiceDto
 import org.commonlink.dto.BillingContestResultDto
 import org.commonlink.dto.toAdminDto
 import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.exception.BillingContestErrorCode
+import org.commonlink.exception.BillingContestUnprocessableException
 import org.commonlink.exception.NotFoundException
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
+import org.commonlink.exception.UnprocessableEntityException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.BillingDebitRepository
+import org.commonlink.repository.BillingInvoiceContestRepository
 import org.commonlink.repository.BillingInvoiceRepository
+import org.commonlink.repository.UserRepository
 import org.commonlink.service.accounting.AccountingOperationService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -30,13 +36,19 @@ import java.util.UUID
  * ([org.commonlink.repository.BillingInvoiceRepository.findToDebit], `findToRemind`,
  * [org.commonlink.repository.BillingInvoiceNoticeRepository.findToSend] leave it out); a debit failing meanwhile makes its
  * transition, its notice waits for the lifting. The transfer re-read still settles it when it is paid. Every change is
- * logged at `info` (curator id, invoice id).
+ * logged at `info` (curator id, invoice id; never the answer nor an e-mail).
+ *
+ * Each contestation is kept ([org.commonlink.entity.BillingInvoiceContest], article 36; Julian, 17/12/2026): the day the
+ * association sent its message, entered at [contest], and the answer given to it, entered at [lift]. The deadlines of
+ * article 36 ([BillingContestDeadlines]) are shown to the curator, never enforced.
  */
 @Service
 class BillingContestService(
     private val invoiceRepository: BillingInvoiceRepository,
     private val debitRepository: BillingDebitRepository,
     private val profileRepository: AssociationProfileRepository,
+    private val contestRepository: BillingInvoiceContestRepository,
+    private val userRepository: UserRepository,
     private val contestStore: BillingContestStore,
     private val debitStore: BillingDebitStore,
     private val gateway: QontoGateway,
@@ -47,9 +59,17 @@ class BillingContestService(
     /** Clock of the changes; replaced in tests. */
     internal var clock: Clock = Clock.systemUTC()
 
+    companion object {
+        /**
+         * Maximum length of the answer given to the association at the lifting. Mirrored by
+         * [org.commonlink.dto.BillingContestLiftRequest] and the curator card (`BILLING_CONTEST_ANSWER_MAX_LENGTH`).
+         */
+        const val ANSWER_MAX_LENGTH = 500
+    }
+
     /**
-     * The invoices of association [associationId], most recent month first, each with its last debit (C13). Reads the
-     * database only.
+     * The invoices of association [associationId], most recent month first, each with its last debit (C13) and its
+     * contestations, oldest first. Reads the database only.
      *
      * @throws NotFoundException when the association does not exist.
      */
@@ -58,20 +78,28 @@ class BillingContestService(
         if (!profileRepository.existsById(associationId)) throw NotFoundException("Association not found")
         val invoices = invoiceRepository.findByAssociationIdOrderByPeriodMonthDesc(associationId)
         if (invoices.isEmpty()) return emptyList()
-        val lastDebits = debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(invoices.map { it.id })
-            .associateBy { it.invoiceId }
-        return invoices.map { it.toAdminDto(lastDebits[it.id]) }
+        val ids = invoices.map { it.id }
+        val lastDebits = debitRepository.findByInvoiceIdInOrderByCreatedAtAsc(ids).associateBy { it.invoiceId }
+        val contests = contestsOf(ids)
+        return invoices.map { it.toAdminDto(lastDebits[it.id], contests[it.id].orEmpty()) }
     }
 
     /**
      * Contests invoice [invoiceId] of association [associationId] for curator [curatorId] ([BillingContestStore.contest]).
      *
+     * @param messageSentOn the day the association sent its message, not after today (Europe/Paris).
      * @return the invoice, and whether its last debit already left for the bank (no longer cancelable).
+     * @throws BillingContestUnprocessableException `BILLING_CONTEST_MESSAGE_IN_FUTURE` (422).
      */
-    fun contest(associationId: UUID, invoiceId: UUID, curatorId: UUID): BillingContestResultDto {
-        val contested = contestStore.contest(associationId, invoiceId, curatorId, now())
+    fun contest(associationId: UUID, invoiceId: UUID, messageSentOn: LocalDate, curatorId: UUID): BillingContestResultDto {
+        if (messageSentOn.isAfter(today())) {
+            throw BillingContestUnprocessableException(
+                BillingContestErrorCode.BILLING_CONTEST_MESSAGE_IN_FUTURE, "Contestation message dated in the future for invoice $invoiceId",
+            )
+        }
+        val contested = contestStore.contest(associationId, invoiceId, curatorId, messageSentOn, now())
         log.info("Invoice {} contested by curator {} (debit already sent: {})", invoiceId, curatorId, contested.debitAlreadySent)
-        return BillingContestResultDto(contested.invoice.toAdminDto(lastDebitOf(invoiceId)), contested.debitAlreadySent)
+        return BillingContestResultDto(adminDto(contested.invoice), contested.debitAlreadySent)
     }
 
     /**
@@ -79,10 +107,13 @@ class BillingContestService(
      * ([BillingContestStore.lift]). Lifted too late for its debit: presented again automatically (notice `RETRY`, C8;
      * Julian, 15/12/2026) and alerted, once per lifting.
      *
+     * @param answer the answer given to the association; mandatory, non-blank after trim, at most [ANSWER_MAX_LENGTH]
+     *   characters; stored trimmed, never sent to the association by the application.
      * @return the invoice as it now stands.
+     * @throws UnprocessableEntityException when the answer is blank or too long (HTTP 422, like the request's bean validation).
      */
-    fun lift(associationId: UUID, invoiceId: UUID, curatorId: UUID): AdminBillingInvoiceDto {
-        val lifted = contestStore.lift(associationId, invoiceId, today(), now())
+    fun lift(associationId: UUID, invoiceId: UUID, answer: String, curatorId: UUID): AdminBillingInvoiceDto {
+        val lifted = contestStore.lift(associationId, invoiceId, curatorId, checkedAnswer(answer), today(), now())
         log.info("Contestation of invoice {} lifted by curator {} (too late for its debit: {})", invoiceId, curatorId, lifted.tooLate)
         if (lifted.tooLate) {
             val invoice = lifted.invoice
@@ -93,7 +124,7 @@ class BillingContestService(
                 BillingDebitService.RETRY_NEXT_STEP,
             )
         }
-        return lifted.invoice.toAdminDto(lastDebitOf(invoiceId))
+        return adminDto(lifted.invoice)
     }
 
     /**
@@ -128,6 +159,30 @@ class BillingContestService(
         if (!debitStore.cancelForContest(debit.id, now())) return false
         log.info("Debit {} of contested invoice {} canceled: SENT again", debit.id, invoice.id)
         return true
+    }
+
+    /** [answer] trimmed, or 422 when blank or longer than [ANSWER_MAX_LENGTH]; the message never carries it. */
+    private fun checkedAnswer(answer: String): String {
+        val trimmed = answer.trim()
+        if (trimmed.isEmpty()) throw UnprocessableEntityException("An answer is required")
+        if (trimmed.length > ANSWER_MAX_LENGTH) throw UnprocessableEntityException("Answer exceeds $ANSWER_MAX_LENGTH characters")
+        return trimmed
+    }
+
+    /** Curator view of [invoice] alone, with its last debit and its contestations. */
+    private fun adminDto(invoice: BillingInvoice): AdminBillingInvoiceDto =
+        invoice.toAdminDto(lastDebitOf(invoice.id), contestsOf(listOf(invoice.id))[invoice.id].orEmpty())
+
+    /**
+     * The contestations of the invoices [invoiceIds], oldest first, by invoice id: one query for the rows, one for the
+     * e-mails of their curators (none when there is no contestation).
+     */
+    private fun contestsOf(invoiceIds: List<UUID>): Map<UUID, List<AdminBillingContestDto>> {
+        val contests = contestRepository.findByInvoiceIdInOrderByContestedAtAscIdAsc(invoiceIds)
+        if (contests.isEmpty()) return emptyMap()
+        val curatorIds = contests.flatMap { listOfNotNull(it.contestedBy, it.liftedBy) }.toSet()
+        val emails = userRepository.findAllById(curatorIds).associate { it.id!! to it.email }
+        return contests.groupBy({ it.invoiceId }, { it.toAdminDto(emails) })
     }
 
     /** Last debit of invoice [invoiceId], null when never debited. */

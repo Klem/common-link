@@ -191,7 +191,8 @@ class DirectDebitMandateStandingService(
      * ([DirectDebitMandateRevocationGuard], read only with a signed mandate), who revoked the mandate suspending the
      * collection (the « Révoquer » button or not, Q4), whether an invoice is to pay by transfer
      * ([BillingTransferDueReader], sentence J3), and since when the collection is suspended for non-payment (banner B4c;
-     * the tab's state and `collectSuspended` keep reading the revocation only).
+     * the tab's state and `collectSuspended` keep reading the revocation only) with, while it is, the debit date of the
+     * invoices taken up on a new mandate ([BillingTransferDueReader.dueInvoicesDebitOn]).
      *
      * @throws UserNotFoundException when [userId] has no association profile (404).
      */
@@ -235,6 +236,7 @@ class DirectDebitMandateStandingService(
             revokedByAssociation = standing.revoked?.endReason == DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION,
             invoicesToPayByTransfer = transferDueReader.hasInvoiceToPayByTransfer(profile.id!!),
             nonPaymentSuspendedOn = parisDate(standing.nonPaymentSuspendedSince),
+            dueInvoicesDebitOn = if (standing.suspendedForNonPayment) transferDueReader.dueInvoicesDebitOn(profile.id!!) else null,
         )
     }
 }

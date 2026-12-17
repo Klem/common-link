@@ -9,12 +9,15 @@ import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.BillingInvoiceTransferReason
 import org.commonlink.entity.BillingSuspension
 import org.commonlink.entity.BillingSuspensionLiftCause
+import org.commonlink.entity.BillingSuspensionNotice
+import org.commonlink.entity.BillingSuspensionNoticeKind
 import org.commonlink.entity.ComplianceAuditLog
 import org.commonlink.entity.ComplianceAuditSubjectType
 import org.commonlink.exception.BillingSuspensionConflictException
 import org.commonlink.exception.BillingSuspensionErrorCode
 import org.commonlink.exception.NotFoundException
 import org.commonlink.repository.AssociationProfileRepository
+import org.commonlink.repository.BillingSuspensionNoticeRepository
 import org.commonlink.repository.BillingSuspensionRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -24,14 +27,15 @@ import org.junit.jupiter.api.assertThrows
 import org.springframework.dao.DataIntegrityViolationException
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
 /**
  * [BillingSuspensionStore] (billing sprint part 2, point 4, F9), every collaborator mocked: the conditions of a
  * suspension (association known, none in force, an invoice « à régler par virement », the unique index lost to a
- * concurrent suspension), the manual and the automatic lifting, and the compliance journal entry of each change (event,
- * subject, actor, payload). The SQL, the CHECKs and the unique index are proved on a real PostgreSQL by
+ * concurrent suspension), the manual and the automatic lifting (rule C: nothing due any more), the e-mail each one queues,
+ * and the compliance journal entry of each change (event, subject, actor, payload). The SQL, the CHECKs and the unique index are proved on a real PostgreSQL by
  * [org.commonlink.repository.BillingSuspensionSchemaPostgresTest].
  */
 class BillingSuspensionStoreTest {
@@ -40,12 +44,17 @@ class BillingSuspensionStoreTest {
     private val profileRepository = mockk<AssociationProfileRepository> { every { existsById(any()) } returns true }
     private val transferDueReader = mockk<BillingTransferDueReader>()
     private val auditLog = mockk<ComplianceAuditLogService>()
-    private val store = BillingSuspensionStore(suspensionRepository, profileRepository, transferDueReader, auditLog)
+    private val queued = mutableListOf<BillingSuspensionNotice>()
+    private val noticeRepository = mockk<BillingSuspensionNoticeRepository> {
+        every { save(capture(queued)) } answers { firstArg() }
+    }
+    private val store = BillingSuspensionStore(suspensionRepository, noticeRepository, profileRepository, transferDueReader, auditLog)
 
     private val associationId = UUID.randomUUID()
     private val curatorId = UUID.randomUUID()
     private val now = Instant.parse("2027-02-01T09:00:00Z")
     private val transferDueSince = Instant.parse("2027-01-12T08:00:00Z")
+    private val noticeOn = LocalDate.of(2027, 1, 13)
 
     private val payload = slot<Any>()
 
@@ -62,24 +71,28 @@ class BillingSuspensionStoreTest {
         createdAt = now, updatedAt = now,
     )
 
-    private fun inForce() = BillingSuspension(associationId = associationId, suspendedAt = now, suspendedBy = curatorId, reason = "Impayé")
+    private fun inForce() = BillingSuspension(
+        associationId = associationId, suspendedAt = now, suspendedBy = curatorId, reason = "Impayé", formalNoticeSentOn = noticeOn,
+    )
 
     @Test
-    fun `suspend - writes the suspension, then journals the curator, the reason and the invoices due`() {
+    fun `suspend - writes the suspension, queues its e-mail, journals the curator, the reason, the formal notice and the invoices due`() {
         val invoice = transferDueInvoice()
         every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns null
         every { transferDueReader.invoicesToPayByTransfer(associationId) } returns listOf(invoice)
         val saved = slot<BillingSuspension>()
         every { suspensionRepository.saveAndFlush(capture(saved)) } answers { saved.captured }
 
-        val suspension = store.suspend(associationId, curatorId, "Facture de novembre impayée", now)
+        val suspension = store.suspend(associationId, curatorId, "Facture de novembre impayée", noticeOn, now)
 
         assertSame(saved.captured, suspension)
         assertEquals(associationId, suspension.associationId)
         assertEquals(now, suspension.suspendedAt)
         assertEquals(curatorId, suspension.suspendedBy)
         assertEquals("Facture de novembre impayée", suspension.reason)
+        assertEquals(noticeOn, suspension.formalNoticeSentOn)
         assertNull(suspension.liftedAt)
+        assertQueued(BillingSuspensionNoticeKind.SUSPENDED, suspension)
         verify {
             auditLog.append(
                 ComplianceAuditLogService.BILLING_SUSPENSION_DECIDED, ComplianceAuditSubjectType.ASSOCIATION, any(), associationId, curatorId,
@@ -89,6 +102,7 @@ class BillingSuspensionStoreTest {
             mapOf(
                 "suspensionId" to suspension.id.toString(),
                 "reason" to "Facture de novembre impayée",
+                "formalNoticeSentOn" to "2027-01-13",
                 "invoices" to listOf(
                     mapOf("id" to invoice.id.toString(), "number" to "F-2026-011", "toPayByTransferSince" to transferDueSince.toString()),
                 ),
@@ -97,14 +111,26 @@ class BillingSuspensionStoreTest {
         )
     }
 
+    /** One e-mail of [kind] queued for [suspension], still to send. */
+    private fun assertQueued(kind: BillingSuspensionNoticeKind, suspension: BillingSuspension) {
+        val notice = queued.single()
+        assertEquals(kind, notice.kind)
+        assertEquals(suspension.id, notice.suspensionId)
+        assertEquals(now, notice.createdAt)
+        assertNull(notice.claimedAt)
+        assertNull(notice.sentAt)
+        assertNull(notice.canceledAt)
+    }
+
     @Test
     fun `suspend - 409 BILLING_NOTHING_TO_PAY_BY_TRANSFER when no invoice is to pay by transfer, nothing written`() {
         every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns null
         every { transferDueReader.invoicesToPayByTransfer(associationId) } returns emptyList()
 
-        val ex = assertThrows<BillingSuspensionConflictException> { store.suspend(associationId, curatorId, "motif", now) }
+        val ex = assertThrows<BillingSuspensionConflictException> { store.suspend(associationId, curatorId, "motif", noticeOn, now) }
 
         assertEquals(BillingSuspensionErrorCode.BILLING_NOTHING_TO_PAY_BY_TRANSFER, ex.code)
+        assertEquals(emptyList<BillingSuspensionNotice>(), queued)
         verify(exactly = 0) { suspensionRepository.saveAndFlush(any()) }
         verify(exactly = 0) { auditLog.append(any(), any(), any(), any(), any()) }
     }
@@ -114,7 +140,7 @@ class BillingSuspensionStoreTest {
         every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns inForce()
         assertEquals(
             BillingSuspensionErrorCode.BILLING_ALREADY_SUSPENDED,
-            assertThrows<BillingSuspensionConflictException> { store.suspend(associationId, curatorId, "motif", now) }.code,
+            assertThrows<BillingSuspensionConflictException> { store.suspend(associationId, curatorId, "motif", noticeOn, now) }.code,
         )
 
         every { suspensionRepository.findFirstByAssociationIdAndLiftedAtIsNull(associationId) } returns null
@@ -122,7 +148,7 @@ class BillingSuspensionStoreTest {
         every { suspensionRepository.saveAndFlush(any<BillingSuspension>()) } throws DataIntegrityViolationException("uq_billing_suspensions_active")
         assertEquals(
             BillingSuspensionErrorCode.BILLING_ALREADY_SUSPENDED,
-            assertThrows<BillingSuspensionConflictException> { store.suspend(associationId, curatorId, "motif", now) }.code,
+            assertThrows<BillingSuspensionConflictException> { store.suspend(associationId, curatorId, "motif", noticeOn, now) }.code,
         )
         verify(exactly = 0) { auditLog.append(any(), any(), any(), any(), any()) }
     }
@@ -130,7 +156,7 @@ class BillingSuspensionStoreTest {
     @Test
     fun `suspend and lift - 404 for an unknown association`() {
         every { profileRepository.existsById(associationId) } returns false
-        assertThrows<NotFoundException> { store.suspend(associationId, curatorId, "motif", now) }
+        assertThrows<NotFoundException> { store.suspend(associationId, curatorId, "motif", noticeOn, now) }
         assertThrows<NotFoundException> { store.liftManually(associationId, curatorId, "motif", now) }
     }
 
@@ -145,6 +171,7 @@ class BillingSuspensionStoreTest {
         assertEquals(BillingSuspensionLiftCause.MANUAL, suspension.liftCause)
         assertEquals(curatorId, suspension.liftedBy)
         assertEquals("Échéancier accepté", suspension.liftReason)
+        assertQueued(BillingSuspensionNoticeKind.LIFTED, suspension)
         verify {
             auditLog.append(
                 ComplianceAuditLogService.BILLING_SUSPENSION_LIFTED, ComplianceAuditSubjectType.ASSOCIATION, any(), associationId, curatorId,
@@ -162,10 +189,10 @@ class BillingSuspensionStoreTest {
     }
 
     @Test
-    fun `liftAutomatically - lifted without curator nor reason once nothing is to pay by transfer, journaled without actor`() {
+    fun `liftAutomatically - lifted without curator nor reason once nothing is due, its e-mail queued, journaled without actor`() {
         val suspension = inForce()
         every { suspensionRepository.findInForceForUpdate(associationId) } returns suspension
-        every { transferDueReader.hasInvoiceToPayByTransfer(associationId) } returns false
+        every { transferDueReader.hasInvoiceDue(associationId) } returns false
 
         assertSame(suspension, store.liftAutomatically(associationId, now))
 
@@ -173,6 +200,7 @@ class BillingSuspensionStoreTest {
         assertEquals(BillingSuspensionLiftCause.AUTOMATIC, suspension.liftCause)
         assertNull(suspension.liftedBy)
         assertNull(suspension.liftReason)
+        assertQueued(BillingSuspensionNoticeKind.LIFTED, suspension)
         verify {
             auditLog.append(
                 ComplianceAuditLogService.BILLING_SUSPENSION_LIFTED, ComplianceAuditSubjectType.ASSOCIATION, any(), associationId, null,
@@ -182,15 +210,16 @@ class BillingSuspensionStoreTest {
     }
 
     @Test
-    fun `liftAutomatically - nothing while an invoice is still to pay by transfer, or when none is in force`() {
+    fun `liftAutomatically - nothing while an invoice is still due, or when no suspension is in force`() {
         val suspension = inForce()
         every { suspensionRepository.findInForceForUpdate(associationId) } returns suspension
-        every { transferDueReader.hasInvoiceToPayByTransfer(associationId) } returns true
+        every { transferDueReader.hasInvoiceDue(associationId) } returns true
         assertNull(store.liftAutomatically(associationId, now))
         assertNull(suspension.liftedAt)
 
         every { suspensionRepository.findInForceForUpdate(associationId) } returns null
         assertNull(store.liftAutomatically(associationId, now))
+        assertEquals(emptyList<BillingSuspensionNotice>(), queued)
 
         verify(exactly = 0) { auditLog.append(any(), any(), any(), any(), any()) }
     }

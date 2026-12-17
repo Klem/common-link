@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -17,7 +18,7 @@ enum class BillingSuspensionLiftCause {
     /** Lifted by a curator, with a reason (e.g. after a payment plan). */
     MANUAL,
 
-    /** Lifted by the debit pass once no invoice is « à régler par virement » any more. */
+    /** Lifted by the debit pass once nothing is due any more ([org.commonlink.service.BillingTransferDueReader.hasInvoiceDue]). */
     AUTOMATIC,
 }
 
@@ -52,6 +53,15 @@ class BillingSuspension(
     /** Why, trimmed, at most [org.commonlink.service.BillingSuspensionService.REASON_MAX_LENGTH] characters. */
     @Column(name = "reason", nullable = false, updatable = false, length = 500)
     val reason: String,
+
+    /**
+     * The day the formal notice was sent by hand to the association (article 31; V125), entered by the curator: at least
+     * [org.commonlink.service.BillingSuspensionService.FORMAL_NOTICE_MIN_DAYS] days before the suspension and never in the
+     * future (Paris days, checked by [org.commonlink.service.BillingSuspensionService.suspend]). Cited by the suspension
+     * e-mail.
+     */
+    @Column(name = "formal_notice_sent_on", nullable = false, updatable = false)
+    val formalNoticeSentOn: LocalDate,
 
     /** When it was lifted; null while in force. */
     @Column(name = "lifted_at")

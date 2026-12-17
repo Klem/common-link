@@ -151,6 +151,8 @@ class SmtpEmailServiceTest {
             "sendTransferDue" to { smtp.sendTransferDue(transferDue()) },
             "sendMandateRevoked" to { smtp.sendMandateRevoked(mandateRevoked(suspended = true, rejected = false, invoices = 1)) },
             "sendMandateSigned" to { smtp.sendMandateSigned(mandateSigned(invoices = 1)) },
+            "sendCollectionSuspended" to { smtp.sendCollectionSuspended(collectionSuspended(listOf("F-2026-011"))) },
+            "sendCollectionResumed" to { smtp.sendCollectionResumed(CollectionResumedEmail("contact@asso.example")) },
         )
         assertEquals(
             EmailService::class.java.declaredMethods.size,
@@ -161,6 +163,7 @@ class SmtpEmailServiceTest {
         // The billing e-mails close on « L'équipe CommonLink » alone (Julian's rules of 10/12/2026: never « Merci de… »).
         val billing = setOf(
             "sendMonthlyInvoice", "sendDirectDebitReminder", "sendDebitNotice", "sendTransferDue", "sendMandateRevoked", "sendMandateSigned",
+            "sendCollectionSuspended", "sendCollectionResumed",
         )
         sends.forEach { (name, send) ->
             send()
@@ -771,6 +774,79 @@ class SmtpEmailServiceTest {
         assertFalse(html.contains(newMandateSentence), html)
         assertVocabulary(html, "e-mail 7 rejection body")
         assertFalse(email.toString().contains("contact@"))
+    }
+
+    private fun collectionSuspended(numbers: List<String>, byTransfer: Boolean = true) = CollectionSuspendedEmail(
+        recipient = "contact@asso.example",
+        formalNoticeSentOn = LocalDate.of(2027, 3, 1),
+        suspendedOn = LocalDate.of(2027, 3, 16),
+        invoiceNumbers = numbers,
+        byTransfer = byTransfer,
+        invoicesPageUrl = "https://app.example.org/fr/dashboard/association/billing",
+    )
+
+    /** The paragraphs of a billing e-mail, before its signature. */
+    private fun bodyOf(message: MimeMessage): String = htmlOf(message).substringBefore(SmtpEmailService.BILLING_SIGNATURE_HTML).trim()
+
+    @Test
+    fun `collection suspended - Julian's text of 17-12 word for word, several invoices to pay by transfer`() {
+        val message = sentWith { it.sendCollectionSuspended(collectionSuspended(listOf("F-2026-011", "F-2026-012", "F-2027-001"))) }
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("La collecte de vos campagnes est suspendue", message.subject)
+        val url = "https://app.example.org/fr/dashboard/association/billing"
+        assertEquals(
+            listOf(
+                "<p>Bonjour,</p>",
+                "<p>Comme annoncé dans notre message du lundi 1 mars 2027, la collecte de vos campagnes est suspendue depuis le " +
+                    "mardi 16 mars 2027 : les factures n° F-2026-011, F-2026-012 et F-2027-001 restent à régler.</p>",
+                "<p>Vos campagnes restent en ligne, mais les dons ne sont plus acceptés.</p>",
+                "<p>La collecte reprend dès leur règlement par virement, avec les coordonnées indiquées dans le détail de chaque " +
+                    "facture : <a href=\"$url\">$url</a>.</p>",
+                "<p>Pour en parler : finances@common-link.org.</p>",
+            ).joinToString("\n"),
+            bodyOf(message),
+        )
+        assertVocabulary(bodyOf(message), "collection suspended body")
+        assertFalse(Regex("impay", RegexOption.IGNORE_CASE).containsMatchIn(message.subject + htmlOf(message)))
+    }
+
+    @Test
+    fun `collection suspended - one invoice in the singular, and without the transfer once taken up on a new mandate`() {
+        val url = "https://app.example.org/fr/dashboard/association/billing"
+        val link = "<a href=\"$url\">$url</a>"
+        val single = bodyOf(sentWith { it.sendCollectionSuspended(collectionSuspended(listOf("F-2026-011"))) })
+        assertTrue(single.contains(" : la facture n° F-2026-011 reste à régler.</p>"), single)
+        assertTrue(
+            single.contains("<p>La collecte reprend dès son règlement par virement, avec les coordonnées indiquées dans le détail de chaque facture : $link.</p>"),
+            single,
+        )
+
+        val singleTakenUp = bodyOf(sentWith { it.sendCollectionSuspended(collectionSuspended(listOf("F-2026-011"), byTransfer = false)) })
+        assertTrue(singleTakenUp.contains("<p>La collecte reprend dès son règlement : $link.</p>"), singleTakenUp)
+        val takenUp = bodyOf(sentWith { it.sendCollectionSuspended(collectionSuspended(listOf("F-2026-011", "F-2026-012"), byTransfer = false)) })
+        assertTrue(takenUp.contains("les factures n° F-2026-011 et F-2026-012 restent à régler."), takenUp)
+        assertTrue(takenUp.contains("<p>La collecte reprend dès leur règlement : $link.</p>"), takenUp)
+        listOf(singleTakenUp, takenUp).forEach { assertFalse(it.contains("virement"), it) }
+    }
+
+    @Test
+    fun `collection suspended - the values are HTML-escaped`() {
+        val body = bodyOf(sentWith { it.sendCollectionSuspended(collectionSuspended(listOf("F<1>"))) })
+        assertTrue(body.contains("la facture n° F&lt;1&gt; reste à régler"), body)
+    }
+
+    @Test
+    fun `collection resumed - Julian's text of 17-12 word for word`() {
+        val message = sentWith { it.sendCollectionResumed(CollectionResumedEmail("contact@asso.example")) }
+
+        assertEquals(listOf("contact@asso.example"), message.allRecipients.map { it.toString() })
+        assertEquals("La collecte de vos campagnes reprend", message.subject)
+        assertEquals(
+            "<p>Bonjour,</p>\n<p>La collecte de vos campagnes reprend : vos donateurs peuvent de nouveau faire un don.</p>",
+            bodyOf(message),
+        )
+        assertVocabulary(bodyOf(message), "collection resumed body")
     }
 
     private fun mandateSigned(invoices: Int, resumed: Boolean = false) = MandateSignedEmail(

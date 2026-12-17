@@ -8,7 +8,7 @@
 | **Nature du document** | Fiche descriptive d'un dispositif mis en place, destinée à la commission juridique |
 | **Rattachement** | Aucun — la facturation porte sur la rémunération de CommonLink par l'association ; elle ne relève d'aucune des six responsabilités du dispositif LCB-FT |
 | **Date de rédaction** | 16 décembre 2026 |
-| **État** | **En production** (sprint facturation partie 1) : le calcul mensuel des factures (point 3), leur émission chez Qonto et leur envoi (point 4), le rappel 5 jours avant le prélèvement (point 5), le prélèvement et le suivi de son résultat (point 6) ; en production, tout prélèvement en échec et toute facture non prélevée se traitent **à la main** à partir d'une alerte (point 7.1). **Non encore déployés** (branche de la facturation partie 2, non fusionnée, code livré du 14 au 16 décembre 2026) : la nouvelle présentation, le report au 15 et le règlement par virement après un échec (points 7.2 à 7.5), le suivi des virements (point 8), la contestation par un curateur, à l'écran de la fiche de l'association (point 9), l'écran Facturation de l'association (point 10), la suspension pour impayé décidée par un curateur et sa levée (point 9 bis). **Non livré** : l'historique du règlement de chaque facture (point 13) |
+| **État** | **En production** (sprint facturation partie 1) : le calcul mensuel des factures (point 3), leur émission chez Qonto et leur envoi (point 4), le rappel 5 jours avant le prélèvement (point 5), le prélèvement et le suivi de son résultat (point 6) ; en production, tout prélèvement en échec et toute facture non prélevée se traitent **à la main** à partir d'une alerte (point 7.1). **Non encore déployés** (branche de la facturation partie 2, non fusionnée, code livré du 14 au 16 décembre 2026) : la nouvelle présentation, le report au 15 et le règlement par virement après un échec (points 7.2 à 7.5), le suivi des virements (point 8), la contestation par un curateur, à l'écran de la fiche de l'association (point 9), l'écran Facturation de l'association (point 10), la suspension pour impayé décidée par un curateur et sa levée (point 9 bis) ; puis, livrés le 17 décembre 2026 sur la même branche (réponses de Julian du même jour) : le contrôle des 15 jours de préavis avant une suspension, les e-mails de suspension et de levée, la levée automatique seulement quand plus rien n'est dû, y compris après un nouveau mandat de prélèvement (point 9 bis), et l'historique conservé des contestations (point 9). **Non livré** : l'historique du règlement de chaque facture (point 13) |
 | **Rédacteur** | Équipe technique CommonLink |
 
 ---
@@ -36,7 +36,7 @@ Les classes citées appartiennent au serveur de la plateforme (`api/src/main/kot
 | CommonLink | Émetteur des factures et créancier des prélèvements (identifiant créancier SEPA `FR77ZZZ8B4614`). Ses e-mails sont envoyés par la plateforme, jamais par Qonto. |
 | Qonto | Banque de CommonLink. Numérote et conserve les factures (outil de facturation de Qonto), produit leur PDF, présente les prélèvements à la banque de l'association et reçoit les virements. La plateforme ne demande jamais à Qonto d'envoyer une facture par e-mail et crée chaque prélèvement sans notification au client (`notify_client` à faux, `QontoBillingTypes.kt`) ; qu'aucun e-mail de Qonto ne parvienne à l'association n'a pas été observé (point 13). |
 | L'équipe finances | Reçoit en copie, à l'adresse configurée (`APP_FINANCE_NOTIFICATION_EMAIL`, prévue pour finances@common-link.org), les alertes qui demandent un geste humain (point 11). Marque une facture payée dans Qonto quand un virement n'y est pas rattaché automatiquement. |
-| Le curateur | Relie l'organisation Qonto de CommonLink à la plateforme (« Connecter Qonto », fiche du mandat, point 2). Non encore déployé : peut contester une facture et lever la contestation depuis la carte « Factures CommonLink » de la fiche de l'association (point 9). |
+| Le curateur | Relie l'organisation Qonto de CommonLink à la plateforme (« Connecter Qonto », fiche du mandat, point 2). Non encore déployé : peut contester une facture et lever la contestation, suspendre la collecte pour impayé et lever la suspension, depuis la carte « Factures CommonLink » de la fiche de l'association (points 9 et 9 bis). |
 
 ## 3. Le calcul mensuel (en production)
 
@@ -204,8 +204,9 @@ Une facture est présentée **trois fois au plus** (`BillingDebitStore`) :
    a une, et la date limite d'un virement anticipé (point 8.3) avec le lien vers l'écran Facturation.
 
 Si le report échoue aussi, la facture passe **« à régler par virement »** : alerte « article 31 » (le préavis prévu
-par les conditions générales est envoyé à la main) et e-mail 6, qui demande un virement avec les coordonnées
-bancaires de CommonLink et le numéro de facture en référence.
+par les conditions générales est envoyé à la main, hors de la plateforme) et e-mail 6, qui demande un virement avec les
+coordonnées bancaires de CommonLink et le numéro de facture en référence. La date de ce préavis est saisie plus tard par
+le curateur, s'il suspend la collecte : la plateforme refuse alors une suspension moins de 15 jours après (point 9 bis).
 
 Chaque e-mail (classe `BillingNoticeService`, e-mails envoyés par `SmtpEmailService.sendDebitNotice` et
 `sendTransferDue`) est la notification préalable de la présentation qu'il annonce : il donne la date, le montant, le
@@ -292,26 +293,52 @@ nouvelle présentation non comptée (point 7.4) n'annonce aucune date limite de 
 
 ## 9. La contestation (non encore déployée)
 
-Classes : `BillingContestService`, `BillingContestStore`, `AdminAssociationBillingController`.
+Classes : `BillingContestService`, `BillingContestStore`, `BillingContestDeadlines`, `AdminAssociationBillingController` ;
+table `billing_invoice_contests` (migration V125). Une contestation du montant est traitée comme une réclamation au
+sens de l'article 36 des conditions générales (décision de Julian du 17 décembre 2026).
 
 L'association conteste le montant d'une facture en écrivant à finances@common-link.org (adresse donnée par les
-e-mails 3 et 4). La contestation est posée par un **curateur** (rôle curateur ou administrateur, vérifié par le
-serveur) depuis la carte « Factures CommonLink » de la fiche de l'association, dans l'espace de vérification : la
-liste des factures de l'association (mois, numéro, montant, statut et sa raison, date annoncée, contestation), avec
-par facture contestable un bouton « Contestation en cours », par facture contestée un bouton « Reprendre », chacun
-confirmé dans une fenêtre ; après une contestation dont le prélèvement était déjà parti vers la banque, la carte le
-signale. Ces boutons appellent `/api/admin/associations/{id}/billing/invoices/{invoiceId}/contest` et `…/resume` ;
-la liste est lue sous `/api/admin/associations/{id}/billing/invoices` ; la règle de ce qui peut être contesté est
-celle du serveur, qui refuse tout autre cas. Chaque contestation et
-chaque levée est écrite dans le journal d'exploitation de l'application avec l'identifiant du curateur, pas au
-journal de conformité. En base, la facture ne garde que la contestation en cours (date et curateur) : ces deux
-valeurs sont effacées à la levée, sans historique (point 13).
+e-mails 3 et 4 et par celui du point 7.4). La contestation est posée par un **curateur** (rôle curateur ou
+administrateur, vérifié par le serveur) depuis la carte « Factures CommonLink » de la fiche de l'association, dans
+l'espace de vérification : la liste des factures de l'association (mois, numéro, montant, statut et sa raison, date
+annoncée, contestation), avec par facture contestable un bouton « Contestation en cours », par facture contestée un
+bouton « Reprendre », chacun confirmé dans une fenêtre ; après une contestation dont le prélèvement était déjà parti
+vers la banque, la carte le signale. Ces boutons appellent
+`/api/admin/associations/{id}/billing/invoices/{invoiceId}/contest` et `…/resume` ; la liste est lue sous
+`/api/admin/associations/{id}/billing/invoices` ; la règle de ce qui peut être contesté est celle du serveur, qui
+refuse tout autre cas.
 
-Une facture envoyée et non réglée peut être contestée ; une facture pas encore envoyée ou déjà réglée ne le peut pas.
-Tant qu'elle est contestée : aucun prélèvement n'est créé, aucun rappel ni e-mail d'avis n'est envoyé, et un
+**Ce que le curateur saisit (17 décembre 2026).** Les mêmes contrôles sont faits à l'écran et au serveur :
+
+- à la contestation, « Message de l'association envoyé le » : date obligatoire, pas postérieure à aujourd'hui (heure de
+  Paris) ;
+- à la reprise, « Réponse donnée à l'association » : texte obligatoire, 500 caractères au plus. La plateforme le
+  conserve, mais ne l'envoie pas : la réponse elle-même se fait hors de la plateforme.
+
+**Historique.** Chaque contestation est une ligne de `billing_invoice_contests`, **jamais effacée** : date d'envoi du
+message, date de la contestation et curateur, puis date de la levée, curateur et réponse. Elle est écrite dans la même
+opération que le changement de la facture. Une facture peut être contestée plusieurs fois, avec une seule contestation
+en cours à la fois (garanti par la base de données). La facture elle-même ne porte que la contestation en cours,
+effacée à la levée. La carte affiche sous chaque facture toutes ses contestations, de la plus ancienne à la plus
+récente. Chaque contestation et chaque levée est aussi écrite dans le journal d'exploitation (identifiants du curateur
+et de la facture, jamais la réponse). Rien n'est écrit au journal de conformité : une réclamation n'est pas un contrôle
+LCB-FT. Une facture contestée avant la migration V125 n'a pas de ligne d'historique : elle peut être reprise, mais la
+réponse saisie n'est alors pas conservée (la date du message est inconnue et n'est pas inventée) ; la contestation
+n'ayant jamais été en production, seul l'environnement de préproduction peut être concerné.
+
+**Délais de l'article 36 : affichés, jamais contrôlés.** Pour la contestation en cours, la carte affiche deux dates
+calculées par le serveur à partir du jour d'envoi du message : « Accusé de réception au plus tard le » (10 jours
+ouvrables : du lundi au samedi, hors les onze jours fériés nationaux ; les jours fériés propres à l'Alsace-Moselle et à
+l'outre-mer ne sont pas pris en compte) et « Réponse au plus tard le » (2 mois). Aucune alerte ne part à l'approche ni
+au passage de ces dates, rien n'est bloqué, et la plateforme ne sait pas si l'accusé de réception a été envoyé : le
+curateur ne le saisit nulle part.
+
+**Effet.** Une facture envoyée et non réglée peut être contestée ; une facture pas encore envoyée ou déjà réglée ne le
+peut pas. Tant qu'elle est contestée : aucun prélèvement n'est créé, aucun rappel ni e-mail d'avis n'est envoyé, et un
 prélèvement programmé est annulé chez Qonto par le passage suivant. Un prélèvement déjà parti vers la banque suit son
 cours, avec une alerte (si la contestation est fondée, remboursement par virement à la main). Un virement reçu
-pendant la contestation règle quand même la facture. L'association lit « Contestée » sur son écran.
+pendant la contestation règle quand même la facture ; elle reste alors contestée jusqu'à ce que le curateur saisisse la
+réponse, sans autre effet. L'association lit « Contestée » sur son écran, ou « Réglée » si la facture est payée.
 
 À la levée, la facture reprend là où elle en était. Levée le jour du rappel du prélèvement annoncé ou après, la
 facture ne peut plus être prélevée à temps : elle est présentée de nouveau comme au point 7.4 (avis `RETRY`, non
@@ -319,45 +346,110 @@ comptée, jamais de virement), avec une alerte.
 
 ## 9 bis. La suspension pour impayé (non encore déployée)
 
-Classes : `BillingSuspensionService`, `BillingSuspensionStore`, `AdminAssociationBillingSuspensionController`,
-table `billing_suspensions` (migration V124). Livrée le 16 décembre 2026.
+Classes : `BillingSuspensionService`, `BillingSuspensionStore`, `BillingTransferDueReader`,
+`BillingSuspensionNoticeService`, `AdminAssociationBillingSuspensionController` ; tables `billing_suspensions`
+(migration V124) et `billing_suspension_notices` (migration V125). Livrée le 16 décembre 2026, complétée le 17 décembre
+2026 d'après les réponses de Julian du même jour : préavis contrôlé, e-mails à l'association, règle de levée, textes.
 
 **Décision.** La suspension est décidée par un **curateur** (rôle curateur ou administrateur, vérifié par le
 serveur), jamais par la plateforme, depuis la carte « Factures CommonLink » de la fiche de l'association : bouton
-« Suspendre pour impayé », confirmé dans une fenêtre avec un **motif obligatoire** (500 caractères au plus, mêmes
-limites à l'écran et au serveur). Le serveur la refuse si une suspension est déjà en vigueur, ou si aucune facture de
-l'association n'est « à régler par virement » au sens de l'écran de l'association (point 10 ; une facture contestée
-ne compte pas). Le préavis de l'article 31 reste envoyé à la main (point 7.3) et **le délai de 15 jours n'est pas
-vérifié par la plateforme** : la carte indique, pour chaque facture « à régler par virement », depuis quand elle l'est
+« Suspendre pour impayé », confirmé dans une fenêtre avec la **date du préavis** et un **motif**, obligatoires tous les
+deux (motif : 500 caractères au plus ; mêmes contrôles à l'écran et au serveur). Le serveur la refuse si une suspension
+est déjà en vigueur, ou si aucune facture de l'association n'est « à régler par virement » au sens de l'écran de
+l'association (point 10 ; une facture contestée ne compte pas).
+
+**Préavis de l'article 31.** Il reste envoyé à la main (point 7.3). Au moment de suspendre, le curateur saisit
+« Préavis envoyé le » : le serveur refuse une date future, et toute suspension **moins de 15 jours après le préavis**
+(jours calendaires, heure de Paris : un préavis du 1er mars permet une suspension à partir du 16 mars ;
+`BillingSuspensionService.FORMAL_NOTICE_MIN_DAYS`). Cette date est enregistrée avec la suspension, inscrite au journal de
+conformité, affichée sur la carte et citée dans l'e-mail de suspension. Elle est déclarée par le curateur : la
+plateforme ne vérifie ni que le préavis est bien parti, ni son contenu, ni qu'il est postérieur au passage de la
+facture en « à régler par virement », ni qu'il porte sur ces factures. Pour aider le curateur, la carte indique, pour
+chaque facture « à régler par virement », depuis quand elle l'est
 (`billing_invoices.to_pay_by_transfer_since`, posée à chaque passage en « à régler par virement » ou en « règlement en
 échec » ; pour une facture envoyée avec un virement annoncé, la date d'envoi ; pour une facture passée « à régler par
 virement » avant la migration V124, aucune date n'est affichée). La carte affiche aussi la suspension en vigueur :
-depuis quand, par quel curateur (adresse électronique) et pour quel motif.
+depuis quand, par quel curateur (adresse électronique), la date du préavis et le motif.
 
 **Effet.** Le même que celui d'une révocation du mandat de prélèvement : les dons aux campagnes de l'association sont
 refusés (bouton de don du widget et de la page publique, création de tout don), aucune campagne ne peut être publiée
 (refus enregistré au journal des refus avec le motif `BILLING_SUSPENDED`), et les campagnes gardent leur statut.
-Aucun e-mail n'est envoyé à l'association, ni à la suspension ni à sa levée. Tant qu'elle dure, l'association lit, en
-tête du bloc « Comment vous payez » de son écran Facturation et de l'onglet « Mandat de prélèvement » de son profil :
-« Collecte de vos campagnes suspendue pour impayé depuis le {date}. Réglez les factures « À régler par virement » pour
-la rétablir. » ; la fenêtre de publication d'une campagne signale la suspension. Rien n'est affiché à la levée.
 
-**Levée.** À la main par un curateur, bouton « Lever la suspension », motif obligatoire (refusée s'il n'y a pas de
-suspension en vigueur) ; ou **automatiquement** par le passage de prélèvement (à chaque balayage de la facturation,
-`BILLING_INVOICE_SWEEP_DELAY` : toutes les heures par défaut en production) dès qu'aucune
-facture de l'association n'est plus « à régler par virement » (réglées, ou contestées), avec une alerte
-`BILLING_SUSPENSION_LIFTED` (point 11). La levée automatique n'a lieu que lorsque ce passage s'exécute : ni quand le
-balayage ou les prélèvements sont désactivés (`app.billing.debit.enabled=false`), ni quand la connexion Qonto de
-CommonLink est inutilisable au début du passage. Le motif d'une levée automatique est absent du journal (pas de
-motif saisi) : la cause `AUTOMATIC` en tient lieu.
+**Ce que l'association reçoit et voit.** Le mot « impayé » n'apparaît ni dans ses e-mails ni sur ses écrans, et le
+motif du curateur ne lui est jamais communiqué. Les textes sont ceux de Julian du 17 décembre 2026 ; les variantes de
+l'e-mail de suspension pour une seule facture et pour une facture reprise sur un nouveau mandat sont les nôtres, à
+relire par lui.
+
+- **E-mail de suspension**, à son adresse de contact, objet « La collecte de vos campagnes est suspendue » : date du
+  préavis, date de la suspension, numéros des factures qui restent à régler, dons qui ne sont plus acceptés, lien vers
+  l'écran Facturation et adresse finances@common-link.org. Les factures citées sont celles qui sont dues quand l'e-mail
+  part (au sens de « rien n'est dû », ci-dessous). Si toutes sont « à régler par virement », il renvoie aux coordonnées
+  du virement ; si l'une d'elles vient d'être reprise sur un nouveau mandat de prélèvement, il dit seulement que la
+  collecte reprend dès leur règlement.
+- **E-mail de levée**, objet « La collecte de vos campagnes reprend », après une levée à la main ou automatique.
+- **Encadré**, tant que dure la suspension, en tête du bloc « Comment vous payez » de l'écran Facturation et de l'onglet
+  « Mandat de prélèvement » du profil : « Collecte de vos campagnes suspendue depuis le {date}. Elle reprend dès que vos
+  factures dues sont réglées. » Puis, si une facture est « à régler par virement » : « Coordonnées du virement dans le
+  détail de chaque facture. » ; sinon, si les factures reprises sur un nouveau mandat de prélèvement ont une seule et
+  même date de prélèvement déjà annoncée : « Elles seront prélevées le {date}. » ; sinon, pas de deuxième ligne. Rien
+  n'est affiché à la levée.
+- **Fenêtre de publication** d'une campagne : « Votre collecte est suspendue : vous pourrez publier dès que vos factures
+  dues seront réglées. »
+
+**Envoi des e-mails.** Chaque e-mail est mis en file dans la même opération que la suspension ou la levée, puis envoyé
+par le balayage de facturation suivant (toutes les heures en production, 15 minutes ailleurs), après le passage de
+prélèvement et indépendamment de lui : il part même si les prélèvements sont désactivés ou si Qonto est injoignable.
+
+| E-mail | N'est jamais envoyé (annulé) | Attend le balayage suivant |
+|---|---|---|
+| Suspension | la suspension est déjà levée | aucune adresse de contact (alerte) ; plus aucune facture due alors que la suspension est en vigueur (alerte) ; échec de l'envoi (alerte) |
+| Levée | l'e-mail de suspension n'est jamais parti ; ou la collecte reste arrêtée pour une autre raison : mandat de prélèvement révoqué, association suspendue par la conformité, nouvelle suspension pour impayé | l'e-mail de suspension n'est ni parti ni annulé ; aucune adresse de contact (alerte) ; échec de l'envoi (alerte) |
+
+Un e-mail refusé par la messagerie est renvoyé à chaque balayage, et l'équipe finances en est alertée
+(`BILLING_SUSPENSION_NOTICE_WAITING`, point 11) : tant que la messagerie refuse, l'association est suspendue sans avoir
+reçu l'e-mail, et seul l'encadré l'en informe. Un message accepté par la messagerie puis rejeté plus loin (adresse
+inexistante, par exemple) n'est pas détecté. Comme pour les autres e-mails, un doublon reste possible si la plateforme s'arrête entre l'envoi et son
+enregistrement. Un e-mail de levée annulé n'est pas renvoyé plus tard, quand l'autre raison cesse.
+
+**Levée.** À la main par un curateur, bouton « Lever la suspension », motif obligatoire, même si des factures restent dues
+(par exemple après un accord sur un échéancier ; refusée s'il n'y a pas de suspension en vigueur) ; ou
+**automatiquement** par le passage de prélèvement dès que **plus rien n'est dû**, avec une alerte
+`BILLING_SUSPENSION_LIFTED` (point 11). Une levée à la main ne déclenche pas d'alerte. « Plus rien n'est dû »
+(`BillingTransferDueReader.isDue`) veut dire :
+
+- aucune facture « à régler par virement » ;
+- et aucune facture **reprise sur un nouveau mandat de prélèvement** (point 7.5) et pas encore réglée, quel que soit son
+  état : en attente de son e-mail, annoncée, en cours de prélèvement ou de nouveau en échec.
+
+Ne comptent pas : une facture contestée, une facture que Qonto ne tient plus pour payable, une facture du mois qui
+attend simplement sa première présentation ou une nouvelle tentative sur le mandat de prélèvement pour lequel elle a été
+émise. Contester la dernière facture due lève donc la suspension au passage suivant ; la levée de cette contestation ne
+suspend pas de nouveau la collecte (une nouvelle décision du curateur est nécessaire).
+
+La levée automatique n'a lieu que lorsque le passage de prélèvement s'exécute (à chaque balayage,
+`BILLING_INVOICE_SWEEP_DELAY`) : ni quand le balayage ou les prélèvements sont désactivés
+(`app.billing.debit.enabled=false`), ni quand la connexion Qonto de CommonLink est inutilisable au début du passage. Le
+motif d'une levée automatique est absent du journal (pas de motif saisi) : la cause `AUTOMATIC` en tient lieu.
+
+**Nouveau mandat de prélèvement signé pendant la suspension.** Les factures dues sont reprises en prélèvement
+(point 7.5), mais la suspension **ne se lève pas** : elle dure jusqu'à leur règlement, sauf décision du curateur. Les
+factures reprises repartent à la première présentation : un cycle complet recommence (présentation, nouvelle
+présentation, report, puis virement), et la suspension dure pendant tout ce cycle. Une alerte
+`BILLING_MANDATE_SIGNED_WHILE_SUSPENDED` part à l'équipe finances, une fois par mandat, avec les factures reprises, même
+s'il n'y en a aucune. L'e-mail de signature ne dit « La collecte de vos campagnes reprend. » que si la collecte avait été
+arrêtée par une révocation et qu'aucune suspension pour impayé n'est en vigueur. À l'inverse, tant que rien n'est
+suspendu, la signature d'un nouveau mandat de prélèvement fait sortir les factures reprises de « à régler par virement » :
+s'il n'en reste pas d'autre, le curateur ne peut pas suspendre pendant ce nouveau cycle, même si le préavis est parti
+(point 13).
 
 **Traçabilité.** Chaque suspension et chaque levée est écrite au **journal de conformité**
-(`BILLING_SUSPENSION_DECIDED` : curateur, motif, factures « à régler par virement » à cette date avec leur numéro et
-depuis quand ; `BILLING_SUSPENSION_LIFTED` : cause `MANUAL` avec le curateur et son motif, ou `AUTOMATIC` sans
-acteur), dans la même transaction que la suspension ou la levée. En base, chaque suspension est une ligne de
-`billing_suspensions` (date, curateur, motif ; à la levée : date, cause, curateur et motif d'une levée à la main),
-jamais effacée : l'historique des suspensions d'une association est conservé. Une seule suspension peut être en
-vigueur par association (index unique partiel).
+(`BILLING_SUSPENSION_DECIDED` : curateur, motif, date du préavis, factures « à régler par virement » à cette date avec
+leur numéro et depuis quand ; `BILLING_SUSPENSION_LIFTED` : cause `MANUAL` avec le curateur et son motif, ou `AUTOMATIC`
+sans acteur), dans la même transaction que la suspension ou la levée. En base, chaque suspension est une ligne de
+`billing_suspensions` (date, curateur, motif, date du préavis ; à la levée : date, cause, curateur et motif d'une levée à
+la main), jamais effacée : l'historique des suspensions d'une association est conservé. Une seule suspension peut être en
+vigueur par association (index unique partiel). Chaque e-mail est une ligne de `billing_suspension_notices` (envoyé le,
+ou annulé le), jamais effacée ; la raison d'une annulation n'est écrite qu'au journal d'exploitation.
 
 ## 10. L'écran Facturation de l'association (non encore déployé)
 
@@ -380,7 +472,8 @@ Livré le 15 décembre 2026 (lecture) et le 16 décembre 2026 (écran).
 Classe : `TechnicalAlertService`. Chaque alerte part à la boîte technique (`app.technical.notification-email`) ; si
 cette adresse n'est pas configurée, aucune alerte n'est envoyée, pas même à l'équipe finances. Chaque alerte de
 règlement donne l'association, le numéro de facture, le montant, ce qui s'est passé et la prochaine étape ; jamais
-un IBAN, une adresse électronique ni un SIREN.
+un IBAN, une adresse électronique ni un SIREN. Les alertes de suspension suivent le même modèle, sans numéro de facture
+quand elles ne portent pas sur une facture.
 
 Sont **aussi envoyées à l'adresse des finances**, quand elle est configurée et distincte de la boîte technique :
 
@@ -392,7 +485,9 @@ Sont **aussi envoyées à l'adresse des finances**, quand elle est configurée e
 | `BILLING_DEBIT_DUPLICATE_CANCELED` | Prélèvement de facture en double annulé | En production |
 | `BILLING_INVOICE_TRANSFER_DUE` | Facture à régler par virement : article 31 | Non encore déployé |
 | `BILLING_DEBIT_TRANSFER_OVERLAP` | Facture réglée deux fois : virement reçu, prélèvement déjà parti | Non encore déployé |
-| `BILLING_SUSPENSION_LIFTED` | Suspension pour impayé levée automatiquement (point 9 bis) | Non encore déployé |
+| `BILLING_SUSPENSION_LIFTED` | Suspension pour impayé levée automatiquement, plus rien n'étant dû ; dit si la collecte est rétablie ou reste arrêtée pour une autre raison, et si l'e-mail de levée part à l'association (point 9 bis) | Non encore déployé |
+| `BILLING_MANDATE_SIGNED_WHILE_SUSPENDED` | Nouveau mandat de prélèvement signé pendant une suspension pour impayé : factures reprises (numéro, montant) ; le curateur décide de lever ou non (point 9 bis) | Non encore déployé |
+| `BILLING_SUSPENSION_NOTICE_WAITING` | E-mail de suspension ou de levée en attente : aucune adresse de contact, aucune facture due à citer, refus de la messagerie, ou erreur inattendue de la plateforme (point 9 bis) | Non encore déployé |
 
 Les autres alertes de la facturation (calcul en échec, dons antérieurs non facturés, facture en attente ou bloquée,
 connexion Qonto inutilisable, facture électronique refusée, report de la date annoncée, prélèvement en attente,
@@ -402,38 +497,49 @@ connexion Qonto inutilisable, facture électronique refusée, report de la date 
 ## 12. Conservation
 
 **Ce que fait le code.** Aucune fonction de la plateforme ne supprime une facture, ses lignes, la liste de ses dons,
-son PDF, un prélèvement, un rappel ou un e-mail d'avis. Les lignes, la liste des dons et le PDF ne sont jamais
+son PDF, un prélèvement, un rappel, un e-mail d'avis, une contestation, une suspension ni un e-mail de suspension. Les
+lignes, la liste des dons et le PDF ne sont jamais
 modifiés. L'état de la facture, en revanche, est **remplacé sans historique** à chaque étape (statut, date de
 paiement effacée après un échec, motif d'échec ou de virement effacé au règlement, marquage payé chez Qonto effacé
-après un remboursement, contestation effacée à sa levée) : la trace du règlement est portée par les prélèvements,
-une ligne par présentation, et par les e-mails d'avis, avec leur date d'envoi. Les liens entre ces tables et vers l'association n'autorisent aucune suppression en cascade : la base de données
+après un remboursement, contestation en cours effacée de la facture à sa levée) : la trace du règlement est portée par les prélèvements,
+une ligne par présentation, et par les e-mails d'avis, avec leur date d'envoi ; celle des contestations par leur
+historique (point 9). Les liens entre ces tables et vers l'association n'autorisent aucune suppression en cascade : la base de données
 refuse la suppression d'une association qui a une facture. Le dernier statut, le groupe et le code de motif de Qonto sont
 gardés sur chaque prélèvement ; la date d'envoi de chaque e-mail est enregistrée. Qonto conserve de son côté la facture
-qu'il a numérotée.
+qu'il a numérotée. Deux textes libres saisis par un curateur sont conservés et peuvent nommer une personne : le motif
+d'une suspension ou de sa levée, et la réponse à une contestation.
 
-**Ce qui n'est pas fait.** Aucune durée de conservation n'a été arrêtée pour ces données dans la plateforme, et
-aucune suppression n'intervient : elles sont conservées **sans limite de durée** (point 13).
+**Ce qui n'est pas fait.** Aucune suppression n'intervient : ces données sont conservées **sans limite de durée**. Le
+17 décembre 2026, Julian a retenu une durée de dix ans à compter de la clôture de l'exercice pour les factures et les
+échanges liés à leur règlement ; aucune suppression à cette échéance n'est construite (point 13).
 
 ## 13. Ce qui reste ouvert
 
 | Point | État |
 |---|---|
-| Déploiement de la partie 2 | Les points 7.2 à 7.5, 8.2, 8.3, 9 et 10, et les e-mails 3 à 7, sont livrés sur une branche non fusionnée. Jusqu'à leur déploiement, tout échec se traite à la main (point 7.1). Le lien vers l'écran Facturation de l'e-mail de facture ne doit pas partir en production avant l'écran. |
+| Déploiement de la partie 2 | Les points 7.2 à 7.5, 8.2, 8.3, 9, 9 bis et 10, les e-mails 3 à 7 et ceux de la suspension pour impayé sont livrés sur une branche non fusionnée (migrations V120 à V125). Jusqu'à leur déploiement, tout échec se traite à la main (point 7.1). Le lien vers l'écran Facturation de l'e-mail de facture ne doit pas partir en production avant l'écran. |
 | Prélèvements réels | Aucun prélèvement n'a encore été présenté à une banque (premier prévu le 15 janvier 2027) : l'environnement de test de Qonto n'en présente aucun. Le sens réel des motifs de rejet, les délais réels d'encaissement et le rattachement automatique d'un virement à sa facture par Qonto n'ont jamais été observés, pas plus que l'absence de tout e-mail de Qonto à l'association. |
 | Facture électronique | L'envoi par le réseau de la facture électronique n'existe pas dans l'environnement de test de Qonto : **il n'a jamais été éprouvé**. La plateforme sait seulement que Qonto l'a accepté, pas que l'association l'a reçu, et un refus du réseau n'est pas suivi. |
 | Remboursement d'un don | Un don confirmé puis remboursé ou contesté chez le prestataire de paiement reste dans la base de la facture : il n'est ni retiré ni déduit d'une facture suivante, alors que l'article 22 des conditions générales annonce une régularisation sur la facture suivante. À traiter à la main ; sprint séparé. |
-| Suspension pour impayé | Livrée, non déployée (point 9 bis). Le préavis de l'article 31 reste envoyé à la main et le délai de 15 jours n'est pas vérifié par la plateforme : c'est le curateur qui juge. Aucun e-mail à l'association à la suspension ni à la levée. La levée automatique attend le passage de prélèvement (pas de levée quand les prélèvements sont désactivés ou la connexion Qonto inutilisable). La remise en ligne d'une campagne mise en pause (par l'interface de programmation, sans écran) et sa remise en ligne depuis l'espace d'administration (qui ne met plus en ligne une campagne en brouillon) sont refusées pendant la suspension, sans entrée au journal de conformité (point 8.1 de `mandat-prelevement-sepa.md`). |
-| Contestation à l'écran | Côté curateur, livrée (non déployée) : carte « Factures CommonLink » de la fiche de l'association (point 9). L'association n'a pas de bouton de contestation : elle écrit à finances@common-link.org. Qui a contesté ou levé une contestation n'est écrit qu'au journal d'exploitation : la base n'en garde aucune trace après la levée. |
+| Suspension pour impayé | Livrée, non déployée (point 9 bis). Le préavis de l'article 31 reste envoyé à la main ; la plateforme contrôle les 15 jours à partir de la date que le curateur déclare, sans pouvoir vérifier que le préavis est parti, ni qu'il suit le passage de la facture en « à régler par virement ». La levée automatique attend le passage de prélèvement (pas de levée quand les prélèvements sont désactivés ou la connexion Qonto inutilisable). Tant que rien n'est suspendu, chaque nouveau mandat de prélèvement signé relance un cycle complet de présentations, pendant lequel le curateur ne peut pas suspendre : à signaler à Julian. La remise en ligne d'une campagne mise en pause (par l'interface de programmation, sans écran) et sa remise en ligne depuis l'espace d'administration (qui ne met plus en ligne une campagne en brouillon) sont refusées pendant la suspension, sans entrée au journal de conformité (point 8.1 de `mandat-prelevement-sepa.md`). |
+| Contestation à l'écran | Côté curateur, livrée (non déployée) : carte « Factures CommonLink » de la fiche de l'association (point 9). L'association n'a pas de bouton de contestation : elle écrit à finances@common-link.org. Les délais de l'article 36 sont affichés au curateur, sans alerte ni blocage ; l'envoi de l'accusé de réception n'est pas enregistré, et la réponse conservée est celle que le curateur saisit. La plateforme ne tient pas de registre des autres réclamations. |
 | Historique du règlement | Non livré : le détail d'une facture à l'écran n'affiche pas l'historique « Suivi du règlement » (présentations, échecs, e-mails). L'état de la facture est remplacé sans historique à chaque étape ; seuls les prélèvements et les e-mails d'avis en gardent la trace (point 12). |
-| Date limite du virement anticipé | Julian a proposé le 10 mars 2027 pour un prélèvement le 15 mars 2027 ; le code retient le 8 mars (jour ouvré avant la création du prélèvement chez Qonto, le 9 mars), le 10 mars tombant après cette création. Question ouverte. |
+| Date limite du virement anticipé | Julian a proposé le 10 mars 2027 pour un prélèvement le 15 mars 2027 ; le code retient le 8 mars (jour ouvré avant la création du prélèvement chez Qonto, le 9 mars), le 10 mars tombant après cette création. Accepté par Julian le 17 décembre 2026 ; à revoir au premier prélèvement réel, le 15 janvier 2027. |
 | Traitement à la main | Restent à la main : une facture bloquée (ni réémise ni remplacée par la plateforme) ; une facture que Qonto ne tient plus pour payable ; un remboursement pour prélèvement non autorisé (MD01) ; un virement reçu alors que le prélèvement est parti (remboursement du virement) ; le marquage payé dans Qonto d'un virement que Qonto n'a pas rattaché. |
 | Mentions de retard | La facture de Qonto imprime les mentions de retard des réglages de l'organisation Qonto, que la plateforme n'envoie pas ; leur conformité à l'article 23 des conditions générales dépend de ces réglages. Aucun calcul de pénalité dans la plateforme. |
-| Conservation | Aucune durée arrêtée, aucune suppression (point 12). |
+| Conservation | Durée de dix ans après la clôture de l'exercice retenue par Julian le 17 décembre 2026 pour les factures ; aucune suppression construite (point 12), reportée sans urgence. |
 
 ## 14. Éléments de preuve
 
 Les éléments de preuve (classes de test, parcours complets exécutés sur une vraie base PostgreSQL, recettes dans
 l'environnement de test de Qonto des 9 et 10 décembre 2026) sont décrits au point 11 de la fiche
 `mandat-prelevement-sepa.md`, qui couvre le calcul, l'émission, l'envoi, le prélèvement, les échecs, le virement, la
-contestation, la fin du mandat de prélèvement et la reprise des factures dues. Recette restant à faire dans
+contestation, la fin du mandat de prélèvement et la reprise des factures dues. Pour les ajouts du 17 décembre 2026
+(points 9 et 9 bis), sont couverts par des tests (`BillingSuspensionServiceTest`, `BillingSuspensionStoreTest`,
+`BillingSuspensionNoticeServiceTest`, `BillingTransferDueReaderTest`, `BillingContestServiceTest`,
+`BillingContestStoreTest`, `BillingContestDeadlinesTest`, `SmtpEmailServiceTest`) : les 15 jours du préavis, les règles de
+levée, d'envoi et d'annulation des e-mails et leurs textes, l'historique des contestations et les délais de
+l'article 36. Sont exécutés sur une vraie base PostgreSQL, avec la migration V125 (`BillingSuspensionSchemaPostgresTest`,
+`BillingDebitPostgresTest`) : les contraintes des nouvelles tables, deux contestations successives d'une même facture, et
+le parcours suspension, nouveau mandat de prélèvement, suspension maintenue, prélèvement réglé, levée et e-mails. Recette restant à faire dans
 l'environnement de test de Qonto : repasser une facture « non payée » (`unmark_as_paid`).

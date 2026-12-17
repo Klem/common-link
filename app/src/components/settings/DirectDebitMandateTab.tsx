@@ -154,7 +154,8 @@ function formatDay(day: string | null, locale: string): string {
  * the signer form; an action row outside a card keeps a card's bottom margin (`sdd-actions block`).
  *
  * Billing sprint part 2, point 4: while a curator suspends the collection for non-payment (`nonPaymentSuspendedOn`),
- * banner B4c comes first in every state, in the J3 alert's style; nothing is shown at its lifting.
+ * banner B4c comes first in every state, in the J3 alert's style, with a second line from `invoicesToPayByTransfer`
+ * (bank details) or else `dueInvoicesDebitOn` (announced debit day); nothing is shown at its lifting.
  */
 export function DirectDebitMandateTab({
   state,
@@ -580,13 +581,21 @@ export function DirectDebitMandateTab({
   );
 
   // Banner B4c (billing sprint part 2, point 4): suspended for non-payment, in every state, in the place and style of
-  // the J3 alert; nothing at the lifting.
+  // the J3 alert; nothing at the lifting. Julian's words of 17/12 (never « impayé »): the bank details line when an
+  // invoice is to pay by transfer, else the announced debit day of the invoices taken up on a new mandate, else nothing.
   const nonPaymentBanner = state.nonPaymentSuspendedOn && (
     <div className="card no-hover warn">
       <div className="card-b">
         <div className="pp-row missing" role="alert">
           <div className="pp-row-ic">!</div>
-          <div className="pp-row-lbl">{t('nonPaymentSuspended', { date: formatDay(state.nonPaymentSuspendedOn, locale) })}</div>
+          <div className="pp-row-lbl">
+            <p>{t('nonPaymentSuspended', { date: formatDay(state.nonPaymentSuspendedOn, locale) })}</p>
+            {state.invoicesToPayByTransfer ? (
+              <p>{t('nonPaymentSuspendedTransfer')}</p>
+            ) : state.dueInvoicesDebitOn && (
+              <p>{t('nonPaymentSuspendedDebit', { date: formatDay(state.dueInvoicesDebitOn, locale) })}</p>
+            )}
+          </div>
         </div>
       </div>
     </div>

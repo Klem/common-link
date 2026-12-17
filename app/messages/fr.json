@@ -1068,6 +1068,14 @@
         "sortAscendingAria": "Trier par {column}, ordre croissant",
         "sortDescendingAria": "Trier par {column}, ordre décroissant",
         "contestedOn": "Contestée le {date}",
+        "contestHistory": {
+          "label": "Contestations de la facture de {month}",
+          "messageSent": "Message de l'association envoyé le {date}, contestation enregistrée le {recordedOn} par {curator}.",
+          "acknowledgeBy": "Accusé de réception au plus tard le {date}",
+          "answerBy": "Réponse au plus tard le {date}",
+          "lifted": "Reprise le {date} par {curator}.",
+          "answer": "Réponse : {answer}"
+        },
         "status": {
           "CALCULATED": "Calculée, pas encore émise",
           "ISSUING": "En cours d'émission",
@@ -1110,25 +1118,43 @@
           "resumeMessage": "Facture n° {number} de {month}, {amount}. Le règlement reprend là où il en était. Si la date de rappel du prélèvement annoncé est passée, la facture est présentée de nouveau, pour le même montant, avec un e-mail à l'association.",
           "resumeConfirm": "Reprendre la facture"
         },
+        "contest": {
+          "messageSentOn": "Message de l'association envoyé le (obligatoire)",
+          "messageSentOnHint": "Les délais de l'article 36 partent de ce jour.",
+          "messageSentOnRequired": "Indiquez la date d'envoi du message de l'association.",
+          "messageSentOnInFuture": "La date d'envoi ne peut pas être postérieure à aujourd'hui.",
+          "invalidMessageSentOn": "Contestation refusée : la date d'envoi est obligatoire et ne peut pas être postérieure à aujourd'hui.",
+          "answer": "Réponse donnée à l'association (obligatoire)",
+          "answerHint": "{count} / {max} caractères. Conservée avec la contestation.",
+          "answerRequired": "Indiquez la réponse donnée à l'association.",
+          "answerTooLong": "La réponse ne doit pas dépasser {max} caractères.",
+          "invalidAnswer": "Réponse refusée : elle est obligatoire et ne doit pas dépasser {max} caractères."
+        },
         "debitAlreadySent": "Facture n° {number} de {month} contestée, mais son prélèvement était déjà parti vers la banque : il ne peut plus être arrêté. Si la contestation est fondée, l'association est remboursée par virement, à la main.",
         "toPayByTransferSince": "À régler par virement depuis le {date}",
         "suspension": {
           "error": "Impossible de lire la suspension pour impayé de l'association.",
           "suspendedSince": "Collecte suspendue pour impayé depuis le {date}, par {curator}.",
           "reasonLine": "Motif : {reason}",
+          "formalNoticeLine": "Préavis envoyé le {date}",
           "suspend": "Suspendre pour impayé",
           "lift": "Lever la suspension",
           "suspendTitle": "Suspendre la collecte pour impayé",
-          "suspendMessage": "Les dons aux campagnes de l'association sont refusés et aucune campagne ne peut être publiée tant que dure la suspension ; les campagnes gardent leur statut. Le délai de 15 jours après le préavis n'est pas vérifié par l'application. Aucun e-mail n'est envoyé à l'association. La suspension est levée automatiquement dès qu'aucune facture n'est plus « À régler par virement ».",
+          "suspendMessage": "Les dons aux campagnes de l'association sont refusés et aucune campagne ne peut être publiée tant que dure la suspension ; les campagnes gardent leur statut. Le préavis doit avoir été envoyé au moins 15 jours avant. Un e-mail informe l'association de la suspension (dans l'heure, sans le motif). La suspension est levée automatiquement dès que plus rien n'est dû : aucune facture « À régler par virement », ni facture reprise sur un nouveau mandat de prélèvement et pas encore réglée ; un e-mail en informe alors l'association, sauf si sa collecte reste arrêtée pour une autre raison.",
           "suspendConfirm": "Suspendre la collecte",
           "liftTitle": "Lever la suspension pour impayé",
-          "liftMessage": "La collecte des dons et la publication des campagnes sont rétablies, même si des factures restent « À régler par virement » (par exemple après un échéancier). Aucun e-mail n'est envoyé à l'association.",
+          "liftMessage": "La suspension pour impayé est levée, même si des factures restent dues (par exemple après un échéancier) : la collecte des dons et la publication des campagnes reprennent, sauf si elles restent arrêtées pour une autre raison (mandat de prélèvement révoqué, association suspendue par la conformité). Un e-mail informe l'association de la reprise (dans l'heure), sauf dans ce cas. Si l'e-mail de suspension n'était pas encore parti, aucun des deux n'est envoyé.",
           "liftConfirm": "Lever la suspension",
           "reason": "Motif (obligatoire)",
           "reasonHint": "{count} / {max} caractères. Conservé au journal de conformité, jamais envoyé à l'association.",
           "reasonRequired": "Indiquez le motif.",
           "reasonTooLong": "Le motif ne doit pas dépasser {max} caractères.",
-          "invalidReason": "Motif refusé : il est obligatoire et ne doit pas dépasser {max} caractères."
+          "invalidReason": "Motif refusé : il est obligatoire et ne doit pas dépasser {max} caractères.",
+          "formalNotice": "Préavis envoyé le (obligatoire)",
+          "formalNoticeHint": "La suspension est possible {days} jours après l'envoi du préavis.",
+          "formalNoticeRequired": "Indiquez la date d'envoi du préavis.",
+          "formalNoticeInFuture": "La date du préavis ne peut pas être postérieure à aujourd'hui.",
+          "formalNoticeTooRecent": "Préavis trop récent : la suspension est possible à partir du {date}, {days} jours après le préavis."
         }
       }
     },
@@ -1606,7 +1632,9 @@
             "blockedByInvoice": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une facture reste à régler."
           },
           "revokeHint": "Révocation possible quand aucune campagne n'est publiée ou en pause et qu'aucune facture n'est due.",
-          "nonPaymentSuspended": "Collecte de vos campagnes suspendue pour impayé depuis le {date}. Réglez les factures « À régler par virement » pour la rétablir."
+          "nonPaymentSuspended": "Collecte de vos campagnes suspendue depuis le {date}. Elle reprend dès que vos factures dues sont réglées.",
+          "nonPaymentSuspendedTransfer": "Coordonnées du virement dans le détail de chaque facture.",
+          "nonPaymentSuspendedDebit": "Elles seront prélevées le {date}."
         },
         "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },
@@ -2045,7 +2073,9 @@
           "lapsed": "Mandat de prélèvement caduc depuis le {date}. Signez-en un nouveau avant de publier votre prochaine campagne.",
           "loading": "Chargement du mandat de prélèvement…",
           "loadError": "Impossible de charger votre mandat de prélèvement. Réessayez dans quelques instants.",
-          "nonPaymentSuspended": "Collecte de vos campagnes suspendue pour impayé depuis le {date}. Réglez les factures « À régler par virement » pour la rétablir."
+          "nonPaymentSuspended": "Collecte de vos campagnes suspendue depuis le {date}. Elle reprend dès que vos factures dues sont réglées.",
+          "nonPaymentSuspendedTransfer": "Coordonnées du virement dans le détail de chaque facture.",
+          "nonPaymentSuspendedDebit": "Elles seront prélevées le {date}."
         },
         "invoices": {
           "title": "Vos factures",
@@ -2703,7 +2733,7 @@
           "directDebitMissing": "Mandat de prélèvement non signé — requis pour publier",
           "directDebitLapsed": "Mandat de prélèvement caduc (aucun prélèvement depuis 36 mois) — à renouveler pour publier",
           "signDirectDebit": "Signer",
-          "billingSuspended": "Collecte suspendue pour impayé — aucune publication tant que les factures « À régler par virement » ne sont pas réglées",
+          "billingSuspended": "Votre collecte est suspendue : vous pourrez publier dès que vos factures dues seront réglées.",
           "viewBilling": "Voir la facturation"
         },
         "add": "Ajouter",
@@ -4469,7 +4499,7 @@
           "fees": {
             "q": "Combien ça coûte ?",
             "payment": "<strong>Côté paiement, rien</strong> : HelloAsso ne facture aucun frais à votre association.",
-            "platform": "CommonLink perçoit 8 % HT, soit 9,6 % TTC, des dons encaissés dans le mois. Une facture vous est envoyée le 1er du mois suivant, puis prélevée le 15 sur le mandat de prélèvement SEPA que vous signez avant de publier une campagne : vous pouvez utiliser l'argent avant de la régler. Un virement ne vous est demandé que si le prélèvement est impossible. Rien n'est jamais déduit des dons."
+            "platform": "CommonLink perçoit 8 % HT, soit 9,6 % TTC, des dons encaissés dans le mois. Une facture vous est envoyée le 1er du mois suivant, puis prélevée le 15 sur le mandat de prélèvement SEPA que vous signez avant de publier une campagne : vous utilisez donc l'argent collecté avant de régler la facture. Un virement ne vous est demandé que si le prélèvement est impossible. Rien n'est jamais déduit des dons."
           },
           "whyKey": {
             "q": "Pourquoi une clé, et pas un bouton « Se connecter » ?",

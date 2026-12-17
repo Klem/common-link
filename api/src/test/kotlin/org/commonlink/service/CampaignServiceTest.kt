@@ -1456,6 +1456,7 @@ class CampaignServiceTest {
         billingSuspensionRepository.save(
             org.commonlink.entity.BillingSuspension(
                 associationId = assoc.id!!, suspendedAt = java.time.Instant.now(), suspendedBy = otherUserId, reason = "Impayé",
+                formalNoticeSentOn = java.time.LocalDate.of(2026, 11, 1),
             ),
         )
         val campaign = campaignService.createCampaign(
@@ -1512,6 +1513,7 @@ class CampaignServiceTest {
         billingSuspensionRepository.save(
             org.commonlink.entity.BillingSuspension(
                 associationId = assoc.id!!, suspendedAt = java.time.Instant.now(), suspendedBy = otherUserId, reason = "Impayé",
+                formalNoticeSentOn = java.time.LocalDate.of(2026, 11, 1),
             ),
         )
     }

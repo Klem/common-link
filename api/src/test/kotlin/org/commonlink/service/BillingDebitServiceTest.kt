@@ -196,6 +196,30 @@ class BillingDebitServiceTest {
     }
 
     @Test
+    fun `new mandate - offered to the suspension alert once it is taken up, even with nothing to take, never when it was taken up already`() {
+        emptyPass()
+        val takenUp = mandate()
+        val nothingDue = mandate()
+        val already = mandate()
+        every { mandateRepository.findApprovedDueToAnnounce() } returns listOf(takenUp, nothingDue, already)
+        every { newMandates.takeUp(takenUp.id!!, any()) } returns 2
+        every { newMandates.takeUp(nothingDue.id!!, any()) } returns 0
+        every { newMandates.takeUp(already.id!!, any()) } returns null
+
+        assertEquals(2, service().runPending()!!.takenUp)
+
+        verify(exactly = 1) { suspensions.alertMandateSignedWhileSuspended(takenUp) }
+        verify(exactly = 1) { suspensions.alertMandateSignedWhileSuspended(nothingDue) }
+        verify(exactly = 0) { suspensions.alertMandateSignedWhileSuspended(already) }
+        // The alert comes before the mandate's e-mail and before the automatic lifting of the same pass.
+        verify(ordering = io.mockk.Ordering.ORDERED) {
+            suspensions.alertMandateSignedWhileSuspended(takenUp)
+            mandateNotices.sendDue(pass)
+            suspensions.suspendedAssociationIds()
+        }
+    }
+
+    @Test
     fun `suspensions for non-payment (point 4) - each one in force offered to the automatic lifting after the Qonto steps, counted, a failure alerted and the others go on`() {
         emptyPass()
         val lifted = UUID.randomUUID()

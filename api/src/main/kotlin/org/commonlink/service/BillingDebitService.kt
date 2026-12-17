@@ -77,8 +77,9 @@ data class BillingDebitPassReport(
  *    own « paid » must not be read as a transfer), then the mandates the bank revoked (a debit rejected MD01 or AC06)
  *    canceled at Qonto ([BillingRevocationService.cancelRevokedByBank], F6 bis), then the revoked mandates' effects
  *    applied ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7
- *    queued), the invoices due taken up on the mandates newly signed ([BillingNewMandateStore.takeUp], F6 bis plan H)
- *    and the e-mails about the mandates sent ([DirectDebitMandateNoticeService.sendDue]: e-mail 7, new mandate),
+ *    queued), the invoices due taken up on the mandates newly signed ([BillingNewMandateStore.takeUp], F6 bis plan H;
+ *    a mandate signed while its association is suspended for non-payment alerted to finances@ once,
+ *    [BillingSuspensionService.alertMandateSignedWhileSuspended]) and the e-mails about the mandates sent ([DirectDebitMandateNoticeService.sendDue]: e-mail 7, new mandate),
  *    then the invoices still due re-read at Qonto, at most once an hour,
  *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
  *    debited for them; then the scheduled debits of the contested invoices canceled
@@ -88,8 +89,9 @@ data class BillingDebitPassReport(
  * 5. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
  * 6. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto (no
  *    automatic end of the mandate afterwards: Julian, 15/12, option 2);
- * 7. the suspensions for non-payment lifted when no invoice of their association is « à régler par virement » any more
- *    ([BillingSuspensionService.liftIfNothingDue], billing sprint part 2, point 4: database only, so it runs even when
+ * 7. the suspensions for non-payment lifted when nothing of their association is due any more: no invoice « à régler
+ *    par virement », none taken up on a new mandate and unpaid ([BillingSuspensionService.liftIfNothingDue], billing
+ *    sprint part 2, point 4, rule C of 17/12/2026: database only, so it runs even when
  *    the Qonto connection was lost during the steps above; not when the debits are off or Qonto is not usable at the
  *    start of the pass), each alerted to finances@;
  * 8. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
@@ -261,7 +263,17 @@ class BillingDebitService(
                 if (!runOne(mandate.id!!) { if (revocationService.apply(mandate, pass)) revocations++ }) failed++
             }
             mandateRepository.findApprovedDueToAnnounce().forEach { mandate ->
-                if (!runOne(mandate.id!!) { takenUp += newMandateStore.takeUp(mandate.id!!, now()) ?: 0 }) failed++
+                if (!runOne(mandate.id!!) {
+                        val taken = newMandateStore.takeUp(mandate.id!!, now())
+                        if (taken != null) {
+                            takenUp += taken
+                            // Once per mandate: takeUp answers non-null only the first time (due_announced_at).
+                            suspensionService.alertMandateSignedWhileSuspended(mandate)
+                        }
+                    }
+                ) {
+                    failed++
+                }
             }
             mandateNotices = mandateNoticeService.sendDue(pass)
             invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->

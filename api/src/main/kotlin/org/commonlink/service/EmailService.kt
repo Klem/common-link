@@ -282,4 +282,21 @@ interface EmailService {
      * @param email The recipient, the new mandate, the debit date and the invoices.
      */
     fun sendMandateSigned(email: MandateSignedEmail)
+
+    /**
+     * Sends the e-mail of a suspension of the collection for non-payment (Julian's text of 17/12/2026): the formal notice
+     * date, the suspension date, the invoices due and the Billing screen link; never the curator's reason. Throws when
+     * the send fails: the caller releases its lease and retries at the next sweep.
+     *
+     * @param email The recipient and the content.
+     */
+    fun sendCollectionSuspended(email: CollectionSuspendedEmail)
+
+    /**
+     * Sends the e-mail of the lifting of a suspension for non-payment (Julian's text of 17/12/2026: « La collecte de vos
+     * campagnes reprend »). Throws when the send fails: the caller releases its lease and retries at the next sweep.
+     *
+     * @param email The recipient.
+     */
+    fun sendCollectionResumed(email: CollectionResumedEmail)
 }

@@ -39,6 +39,7 @@ export default function AssociationBillingPage() {
             loadFailed={mandateFailed}
             hasInvoiceToPayByTransfer={summary?.hasInvoiceToPayByTransfer ?? mandate?.invoicesToPayByTransfer ?? false}
             nonPaymentSuspendedOn={summary?.nonPaymentSuspendedOn ?? mandate?.nonPaymentSuspendedOn ?? null}
+            dueInvoicesDebitOn={summary?.dueInvoicesDebitOn ?? mandate?.dueInvoicesDebitOn ?? null}
           />
         </div>
         <InvoicesTable

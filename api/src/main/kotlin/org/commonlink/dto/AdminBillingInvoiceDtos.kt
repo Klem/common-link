@@ -2,14 +2,18 @@ package org.commonlink.dto
 
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingDebitStatus
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceContest
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.BillingInvoiceStatus
 import org.commonlink.entity.BillingInvoiceTransferReason
+import org.commonlink.service.BillingContestDeadlines
+import org.commonlink.service.BillingContestService
 import org.commonlink.service.BillingInvoiceDisplay
 import org.commonlink.service.BillingSuspensionService
 import java.math.BigDecimal
@@ -19,7 +23,8 @@ import java.util.UUID
 
 /**
  * One invoice of an association as the curator sees it (billing sprint F6, plan F, C13): where its settlement stands,
- * whether it is contested, and its last debit. No IBAN, no e-mail.
+ * whether it is contested, its contestations past and in force ([AdminBillingContestDto]), and its last debit. No IBAN,
+ * no e-mail of the association.
  */
 @Schema(description = "An association's monthly invoice, curator view (billing sprint F6)")
 data class AdminBillingInvoiceDto(
@@ -52,6 +57,61 @@ data class AdminBillingInvoiceDto(
             "entry into TRANSFER_DUE or SETTLEMENT_FAILED; null when not to pay by transfer or not recorded (before V124)",
     )
     val toPayByTransferSince: Instant?,
+    @field:Schema(description = "Its contestations, oldest first, the one in force (not lifted) included; empty when never contested")
+    val contests: List<AdminBillingContestDto>,
+)
+
+/**
+ * One contestation of an invoice as the curator sees it (article 36 of the terms, Julian's request of 17/12/2026), kept
+ * after its lifting. The two deadlines are computed by [BillingContestDeadlines], for information only.
+ */
+@Schema(description = "A contestation of an invoice, kept after its lifting (article 36)")
+data class AdminBillingContestDto(
+    @field:Schema(description = "Day the association sent its message (Paris day)")
+    val messageSentOn: LocalDate,
+    @field:Schema(description = "When the curator recorded the contestation")
+    val contestedAt: Instant,
+    @field:Schema(description = "E-mail of the curator who recorded it; null when the user no longer exists")
+    val contestedByEmail: String?,
+    @field:Schema(description = "When it was lifted; null while in force")
+    val liftedAt: Instant?,
+    @field:Schema(description = "E-mail of the curator who lifted it; null while in force or when the user no longer exists")
+    val liftedByEmail: String?,
+    @field:Schema(description = "Answer given to the association, entered at the lifting; null while in force")
+    val answer: String?,
+    @field:Schema(
+        description = "Last day to acknowledge the message: messageSentOn + 10 working days (Monday to Saturday, French " +
+            "public holidays excluded); shown, never enforced",
+    )
+    val acknowledgeBy: LocalDate,
+    @field:Schema(description = "Last day to answer the message: messageSentOn + 2 months; shown, never enforced")
+    val answerBy: LocalDate,
+)
+
+/**
+ * Body of `POST /api/admin/associations/{associationId}/billing/invoices/{invoiceId}/contest`.
+ *
+ * @property messageSentOn the day the association sent its message (`YYYY-MM-DD`); mandatory (422 by bean validation when
+ *   missing, nullable for that reason); not after today, Europe/Paris (422 with `code`
+ *   `BILLING_CONTEST_MESSAGE_IN_FUTURE`, checked by [BillingContestService.contest]; mirrored by the curator card).
+ */
+data class BillingContestRequest(
+    @field:NotNull
+    val messageSentOn: LocalDate? = null,
+)
+
+/**
+ * Body of `POST /api/admin/associations/{associationId}/billing/invoices/{invoiceId}/resume`.
+ *
+ * @property answer the answer given to the association; mandatory, non-blank, at most
+ *   [BillingContestService.ANSWER_MAX_LENGTH] characters, stored trimmed (mirrored by the curator card, which sends it
+ *   trimmed); kept in the contestation's row, never sent by the application nor logged. Nullable so that a missing answer
+ *   is a 422 (bean validation) like a blank one, not a 400.
+ */
+data class BillingContestLiftRequest(
+    @field:NotBlank
+    @field:Size(max = BillingContestService.ANSWER_MAX_LENGTH)
+    val answer: String? = null,
 )
 
 /** The outcome of a contestation (billing sprint F6, plan F). */
@@ -65,8 +125,20 @@ data class BillingContestResultDto(
     val debitAlreadySent: Boolean,
 )
 
-/** Curator view of this invoice, with its [lastDebit] (null when never debited). */
-fun BillingInvoice.toAdminDto(lastDebit: BillingDebit?) = AdminBillingInvoiceDto(
+/** Curator view of this contestation; [emails]: e-mail by user id (a user that no longer exists is absent). */
+fun BillingInvoiceContest.toAdminDto(emails: Map<UUID, String>) = AdminBillingContestDto(
+    messageSentOn = messageSentOn,
+    contestedAt = contestedAt,
+    contestedByEmail = emails[contestedBy],
+    liftedAt = liftedAt,
+    liftedByEmail = liftedBy?.let { emails[it] },
+    answer = answer,
+    acknowledgeBy = BillingContestDeadlines.acknowledgeBy(messageSentOn),
+    answerBy = BillingContestDeadlines.answerBy(messageSentOn),
+)
+
+/** Curator view of this invoice, with its [lastDebit] (null when never debited) and its [contests], oldest first. */
+fun BillingInvoice.toAdminDto(lastDebit: BillingDebit?, contests: List<AdminBillingContestDto>) = AdminBillingInvoiceDto(
     id = id,
     number = qontoInvoiceNumber,
     periodMonth = periodMonth.toString(),
@@ -83,6 +155,7 @@ fun BillingInvoice.toAdminDto(lastDebit: BillingDebit?) = AdminBillingInvoiceDto
     lastDebitCollectionDate = lastDebit?.collectionDate,
     toPayByTransfer = BillingInvoiceDisplay.isToPayByTransfer(this),
     toPayByTransferSince = BillingInvoiceDisplay.toPayByTransferSince(this),
+    contests = contests,
 )
 
 /**
@@ -101,17 +174,37 @@ data class AdminBillingSuspensionDto(
     val reason: String?,
     @field:Schema(description = "Whether an invoice is « À régler par virement » (the condition of a suspension)")
     val hasInvoiceToPayByTransfer: Boolean,
+    @field:Schema(description = "Day the formal notice was sent to the association (Paris day); null when not suspended")
+    val formalNoticeSentOn: LocalDate? = null,
 )
 
 /**
- * Body of `POST` (suspension) and `DELETE` (manual lifting) `/api/admin/associations/{associationId}/billing/suspension`.
+ * Body of `POST /api/admin/associations/{associationId}/billing/suspension` (suspension for non-payment).
  *
- * @property reason why the curator suspends or lifts; mandatory, non-blank, at most
- *   [BillingSuspensionService.REASON_MAX_LENGTH] characters after trim (mirrored by the curator card); kept in the
- *   suspension row and the compliance journal, never sent to the association. Nullable so that a missing reason is a
- *   422 (bean validation) like a blank one, not a 400.
+ * @property reason why the curator suspends; mandatory, non-blank, at most [BillingSuspensionService.REASON_MAX_LENGTH]
+ *   characters after trim (mirrored by the curator card); kept in the suspension row and the compliance journal, never
+ *   sent to the association. Nullable so that a missing reason is a 422 (bean validation) like a blank one, not a 400.
+ * @property formalNoticeSentOn the day the formal notice was sent to the association (`YYYY-MM-DD`); mandatory (422 by
+ *   bean validation when missing, nullable for that reason); not after today and at least
+ *   [BillingSuspensionService.FORMAL_NOTICE_MIN_DAYS] days ago, Europe/Paris (422 with a `code`, checked by the service;
+ *   mirrored by the curator card).
  */
-data class BillingSuspensionRequest(
+data class BillingSuspendRequest(
+    @field:NotBlank
+    @field:Size(max = BillingSuspensionService.REASON_MAX_LENGTH)
+    val reason: String? = null,
+    @field:NotNull
+    val formalNoticeSentOn: LocalDate? = null,
+)
+
+/**
+ * Body of `DELETE /api/admin/associations/{associationId}/billing/suspension` (manual lifting).
+ *
+ * @property reason why the curator lifts; mandatory, non-blank, at most [BillingSuspensionService.REASON_MAX_LENGTH]
+ *   characters after trim (mirrored by the curator card); kept in the suspension row and the compliance journal, never
+ *   sent to the association. Nullable so that a missing reason is a 422 (bean validation) like a blank one, not a 400.
+ */
+data class BillingSuspensionLiftRequest(
     @field:NotBlank
     @field:Size(max = BillingSuspensionService.REASON_MAX_LENGTH)
     val reason: String? = null,

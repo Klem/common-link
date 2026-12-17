@@ -156,6 +156,12 @@ export interface AssociationBillingSummaryDto {
   hasInvoiceToPayByTransfer: boolean;
   /** Day (`yyyy-MM-dd`, Paris) since which the collection is suspended for non-payment (banner B4c); null otherwise. */
   nonPaymentSuspendedOn: string | null;
+  /**
+   * The single debit day (`yyyy-MM-dd`) announced for the invoices taken up on a new direct debit mandate and not paid,
+   * while the suspension is in force: second line of banner B4c when no invoice is to pay by transfer. Null otherwise,
+   * when none is announced yet or when their dates differ.
+   */
+  dueInvoicesDebitOn: string | null;
 }
 
 /** Query of `GET /invoices`. */

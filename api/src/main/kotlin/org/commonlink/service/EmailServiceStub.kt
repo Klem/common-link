@@ -170,6 +170,19 @@ class EmailServiceStub : EmailService {
         )
     }
 
+    /** Logs the suspension e-mail (counts and dates only, never the address). */
+    override fun sendCollectionSuspended(email: CollectionSuspendedEmail) {
+        logger.info(
+            "Collection suspended e-mail — would send (suspended on {}, {} invoices, by transfer: {}) to 1 recipient",
+            email.suspendedOn, email.invoiceNumbers.size, email.byTransfer,
+        )
+    }
+
+    /** Logs the lifting e-mail (never the address). */
+    override fun sendCollectionResumed(email: CollectionResumedEmail) {
+        logger.info("Collection resumed e-mail — would send to 1 recipient")
+    }
+
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         logger.info(
             "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",

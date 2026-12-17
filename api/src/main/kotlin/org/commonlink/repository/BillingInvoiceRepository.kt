@@ -142,11 +142,12 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
     ): BillingInvoice?
 
     /**
-     * The invoices of [associationId] in [statuses], not contested: the candidates of « À régler par virement » of the
-     * summary, decided by [org.commonlink.service.BillingInvoiceDisplay.isToPayByTransfer]. Served by
-     * `uq_billing_invoices_association_period` (leading column).
+     * The invoices of [associationId] in [statuses], not contested, oldest month first: the candidates of « À régler par
+     * virement » of the summary ([org.commonlink.service.BillingInvoiceDisplay.isToPayByTransfer]) and of the invoices due
+     * under a suspension for non-payment ([org.commonlink.service.BillingTransferDueReader.isDue]), decided in Kotlin.
+     * Served by `uq_billing_invoices_association_period` (association, billed month): filter and order in one index.
      */
-    fun findByAssociationIdAndStatusInAndContestedAtIsNull(
+    fun findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(
         associationId: UUID,
         statuses: Collection<BillingInvoiceStatus>,
     ): List<BillingInvoice>

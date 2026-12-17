@@ -305,11 +305,29 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
     BILLING_DEBIT_STEP_FAILED("Prélèvement de facture : échec inattendu", "ERROR"),
 
     /**
-     * The debit pass lifted a suspension for non-payment because no invoice is « à régler par virement » any more
-     * (billing sprint part 2, point 4, F9): collection and publication are restored; no e-mail is sent to the
-     * association (B4b). Copied to finances@.
+     * The debit pass lifted a suspension for non-payment because nothing is due any more (billing sprint part 2, point 4,
+     * F9; rule C of Julian's answers of 17/12/2026: no invoice « à régler par virement », none taken up on a new mandate
+     * and unpaid). The detail says whether the collection is restored or stays stopped for another reason (mandate
+     * revoked, association suspended by compliance), and whether the e-mail « La collecte de vos campagnes reprend » is
+     * queued for the association or not (collection still stopped, or the suspension e-mail had not left). Copied to
+     * finances@.
      */
     BILLING_SUSPENSION_LIFTED("Suspension pour impayé levée automatiquement", "WARN", finance = true),
+
+    /**
+     * The debit pass took up a direct debit mandate signed while the association's collection is suspended for
+     * non-payment (Julian's answers of 17/12/2026, once per mandate): the invoices taken up (number, amount), what
+     * happened, next step — the suspension stays in force until they are paid; the curator decides to lift it or not.
+     * Copied to finances@.
+     */
+    BILLING_MANDATE_SIGNED_WHILE_SUSPENDED("Nouveau mandat de prélèvement signé pendant une suspension pour impayé", "WARN", finance = true),
+
+    /**
+     * An e-mail of a suspension for non-payment (suspension or lifting) does not leave: no contact e-mail, nothing due to
+     * name, refused by the mail server, or an unexpected failure (Julian's answers of 17/12/2026). Retried at each sweep.
+     * Copied to finances@: the suspension e-mail is the association's notification of article 31.
+     */
+    BILLING_SUSPENSION_NOTICE_WAITING("E-mail de suspension pour impayé en attente", "WARN", finance = true),
 
     /** The whole debit pass failed (F5); retried at the next sweep. */
     BILLING_DEBIT_PASS_FAILED("Prélèvement de facture : passage en échec", "ERROR"),

@@ -14,7 +14,7 @@ interface Props {
   loadFailed: boolean;
   /**
    * An invoice is « À régler par virement » (`summary.hasInvoiceToPayByTransfer`): the J3 sentence on invoices due is
-   * shown only then.
+   * shown only then, and it selects the bank details line of banner B4c (over the announced debit day).
    */
   hasInvoiceToPayByTransfer: boolean;
   /**
@@ -22,6 +22,11 @@ interface Props {
    * the top of the panel, whatever the mandate state; null when not suspended (nothing shown at the lifting).
    */
   nonPaymentSuspendedOn: string | null;
+  /**
+   * Debit day announced for the invoices taken up on a new mandate (`dueInvoicesDebitOn`): second line of banner B4c
+   * when no invoice is to pay by transfer; null when none is announced or the dates differ.
+   */
+  dueInvoicesDebitOn: string | null;
 }
 
 /** Settings, tab « Mandat de prélèvement ». */
@@ -43,9 +48,18 @@ function day(value: string | null, locale: string): string {
  * - NONE, SIGNATURE_IN_PROGRESS, LAPSED (absent from the mockup, approved texts): a sentence and a link to the tab.
  *
  * While the collection is suspended for non-payment, banner B4c (`pay-alert`, the alert of the revocation J3) comes
- * first, above any of these.
+ * first, above any of these, in Julian's words of 17/12 (never « impayé »): since when and « reprend dès que vos factures
+ * dues sont réglées », then the bank details line when an invoice is to pay by transfer, else the announced debit day of
+ * the invoices taken up on a new mandate when there is one, else no second line.
  */
-export function BillingPaymentPanel({ mandate, isLoading, loadFailed, hasInvoiceToPayByTransfer, nonPaymentSuspendedOn }: Props) {
+export function BillingPaymentPanel({
+  mandate,
+  isLoading,
+  loadFailed,
+  hasInvoiceToPayByTransfer,
+  nonPaymentSuspendedOn,
+  dueInvoicesDebitOn,
+}: Props) {
   const t = useTranslations('dashboard.association.billing.pay');
   const locale = useLocale();
   const href = (path: string) => `/${locale}${path}`;
@@ -126,7 +140,14 @@ export function BillingPaymentPanel({ mandate, isLoading, loadFailed, hasInvoice
     <section className="panel" aria-labelledby="billing-pay-title">
       <h2 id="billing-pay-title">{t('title')}</h2>
       {nonPaymentSuspendedOn && (
-        <p className="pay-alert" role="alert">{t('nonPaymentSuspended', { date: formatDay(nonPaymentSuspendedOn, locale) })}</p>
+        <div className="pay-alert" role="alert">
+          <p>{t('nonPaymentSuspended', { date: formatDay(nonPaymentSuspendedOn, locale) })}</p>
+          {hasInvoiceToPayByTransfer ? (
+            <p>{t('nonPaymentSuspendedTransfer')}</p>
+          ) : dueInvoicesDebitOn && (
+            <p>{t('nonPaymentSuspendedDebit', { date: formatDay(dueInvoicesDebitOn, locale) })}</p>
+          )}
+        </div>
       )}
       {body}
     </section>
