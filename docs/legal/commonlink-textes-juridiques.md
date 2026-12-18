@@ -526,11 +526,11 @@ Il n'existe aucun autre frais : ni abonnement, ni frais d'ouverture, ni frais pa
 
 #### Article 22. Facturation et règlement
 
-La commission est facturée le 1er du mois suivant, sur la base des dons encaissés au cours du mois. Aucune facture n'est émise pour un mois sans don. Les factures sont émises et transmises sous forme électronique.
+La commission est facturée le 1er du mois suivant, sur la base des dons encaissés au cours du mois. Aucune facture n'est émise s'il n'y a aucun don à facturer. Les factures sont émises et transmises sous forme électronique.
 
-Elle est prélevée le 15 de ce mois, par prélèvement SEPA, sur le compte désigné dans le mandat de prélèvement signé par l'organisme. La facture indique le montant et la date du prélèvement. Elle vaut notification préalable : l'organisme accepte qu'elle lui parvienne au moins dix jours avant le prélèvement. Un rappel lui est envoyé cinq jours avant.
+Elle est prélevée le 15 de ce mois, par prélèvement SEPA, sur le compte désigné dans le mandat de prélèvement signé par l'organisme. Le courrier électronique qui transmet la facture indique le montant et la date du prélèvement. Il vaut notification préalable : l'organisme accepte qu'il lui parvienne au moins dix jours avant le prélèvement. S'il part moins de dix jours avant le 15, le prélèvement a lieu le 15 suivant. Un rappel lui est envoyé cinq jours avant.
 
-L'organisme signe le mandat de prélèvement en ligne, sur la page de Qonto, la banque de CommonLink, avant de publier une campagne. Après la clôture d'une campagne, si aucune autre de ses campagnes n'est publiée ou en pause, CommonLink met fin au mandat de prélèvement une fois toutes ses factures réglées, sans démarche de l'organisme. Si l'organisme révoque le mandat de prélèvement alors qu'une campagne est publiée ou en pause, ou qu'une facture reste due, la collecte de ses campagnes est suspendue jusqu'à la signature d'un nouveau mandat de prélèvement. Tant qu'aucun nouveau mandat n'est signé, il règle les factures dues par virement. Une fois ce nouveau mandat signé, les factures encore dues sont prélevées le 15, au plus tôt dix jours après la signature, et CommonLink l'en informe lors de la signature. Un mandat de prélèvement qui n'a donné lieu à aucun prélèvement pendant trente-six mois devient caduc : l'organisme en signe un nouveau avant de publier une nouvelle campagne.
+L'organisme signe le mandat de prélèvement en ligne, sur la page de Qonto, la banque de CommonLink, avant de publier une campagne. Si l'organisme révoque le mandat de prélèvement alors qu'une campagne est publiée ou en pause, ou qu'une facture reste due, la collecte de ses campagnes est suspendue jusqu'à la signature d'un nouveau mandat de prélèvement. Tant qu'aucun nouveau mandat n'est signé, il règle les factures dues par virement. Une fois ce nouveau mandat signé, les factures encore dues sont prélevées le 15, au plus tôt dix jours après la signature, et CommonLink l'en informe lors de la signature. Un mandat de prélèvement qui n'a donné lieu à aucun prélèvement pendant trente-six mois devient caduc : l'organisme en signe un nouveau avant de publier une nouvelle campagne.
 
 La commission n'est jamais déduite des dons.
 
@@ -542,7 +542,11 @@ En cas de retard de paiement, des pénalités sont exigibles de plein droit, san
 
 Une indemnité forfaitaire pour frais de recouvrement de quarante euros est également due par facture en retard. Lorsque les frais de recouvrement exposés sont supérieurs à ce montant, une indemnisation complémentaire peut être demandée sur justificatifs.
 
-En cas de rejet d'un prélèvement, ou de remboursement d'un prélèvement obtenu par l'organisme auprès de sa banque, CommonLink le présente à nouveau, après en avoir informé l'organisme au moins dix jours avant. Si l'organisme conteste le montant de la facture, CommonLink ne la présente pas à nouveau avant d'avoir répondu à sa contestation. Si cette nouvelle présentation échoue, la somme due est prélevée le 15, au plus tôt dix jours après cet échec, avec la facture du mois s'il y en a une, et CommonLink l'en informe dès cet échec. L'organisme peut aussi la régler plus tôt par virement. Si ce prélèvement échoue encore, l'article 31 s'applique. À défaut de mandat de prélèvement en vigueur, l'organisme règle la somme due par virement.
+En cas de rejet d'un prélèvement, ou de remboursement d'un prélèvement obtenu par l'organisme auprès de sa banque, CommonLink le présente à nouveau, après en avoir informé l'organisme au moins dix jours avant. Si cette nouvelle présentation échoue, la somme due est prélevée le 15, au plus tôt dix jours après cet échec, avec la facture du mois s'il y en a une, et CommonLink l'en informe dès cet échec. L'organisme peut aussi la régler plus tôt par virement, au plus tard à la date indiquée par CommonLink. Si ce prélèvement échoue encore, l'article 31 s'applique.
+
+Par exception, un prélèvement que la banque a remboursé comme non autorisé n'est pas présenté à nouveau : la somme due est réglée par virement. Si l'organisme conteste le montant de la facture auprès de finances@common-link.org, sa contestation est traitée comme une réclamation (article 36), et CommonLink ne présente pas la facture à nouveau avant d'y avoir répondu. Si un prélèvement échoue pour une cause qui ne vient pas de l'organisme, CommonLink le présente à nouveau le 15 suivant, après l'en avoir informé au moins dix jours avant. Aucune pénalité n'est due pour un prélèvement reporté par CommonLink.
+
+À défaut de mandat de prélèvement en vigueur, l'organisme règle la somme due par virement.
 
 #### Article 24. Évolution du prix
 
@@ -592,7 +596,7 @@ CommonLink peut suspendre tout ou partie de l'accès au service dans les cas sui
 
 La suspension est notifiée et motivée. Sauf en cas de fraude, d'usage illicite ou d'obligation légale, elle ne prend effet qu'à l'expiration d'un délai de quinze jours permettant à l'organisme de régulariser.
 
-Par exception, la suspension de la collecte qui suit la révocation du mandat de prélèvement (article 22) prend effet immédiatement, sans notification préalable ni délai de régularisation. Elle prend fin dès la signature d'un nouveau mandat de prélèvement.
+Par exception, la suspension de la collecte qui suit la révocation du mandat de prélèvement (article 22) prend effet immédiatement, sans notification préalable ni délai de régularisation. Elle prend fin dès la signature d'un nouveau mandat de prélèvement. La suspension pour impayé prend fin dès que les sommes dues sont réglées. CommonLink peut aussi la lever plus tôt.
 
 L'organisme est informé des mesures prises, sauf lorsque la loi l'interdit.
 
@@ -900,6 +904,7 @@ Nous ne vous demandons pas votre consentement pour ces traitements, car ils ne r
 | Les éléments d'accès à votre compte HelloAsso | jusqu'à la déconnexion ou la fin du contrat, puis suppression |
 | La trace de votre autorisation | six ans à compter de la fin de l'autorisation, puis suppression |
 | Le mandat de prélèvement et les preuves d'acceptation de nos conditions | pendant toute la durée du contrat, puis cinq ans |
+| Factures et échanges liés à leur règlement | dix ans à compter de la clôture de l'exercice |
 | Les informations sur un paiement reçu d'une association | cinq ans à compter du paiement, puis suppression ; la publication reste visible sur la page de la campagne |
 
 Clôturer un espace personnel ne supprime pas immédiatement toutes les données. Nous conservons celles que la loi nous impose de garder, pendant les durées ci-dessus, puis nous les supprimons.
@@ -912,7 +917,7 @@ Clôturer un espace personnel ne supprime pas immédiatement toutes les données
 
 **Les prestataires de paiement.** HelloAsso ou Mollie, selon l'association que vous soutenez, encaisse votre don. Bridge exécute les virements que les associations font depuis la plateforme. Ils traitent vos données pour leur propre compte, dans les conditions qu'ils publient. Ils ne sont pas nos sous-traitants.
 
-**Notre banque.** Qonto, notre banque, établie en France, qui reçoit la dénomination de l'association, l'adresse de son siège, une adresse électronique et, le cas échéant, son numéro SIREN, pour établir et transmettre nos factures et exécuter les prélèvements.
+**Notre banque.** Qonto, notre banque, établie en France, qui reçoit la dénomination de l'association, l'adresse de son siège, une adresse électronique et son numéro SIREN ou, à défaut, son numéro RNA, pour établir et transmettre nos factures et exécuter les prélèvements.
 
 Nous ne vendons ni ne louons vos données. La plateforme est hébergée dans l'Union européenne. Notre service de messagerie est établi en Suisse, pays reconnu par la Commission européenne comme offrant un niveau de protection adéquat. L'hébergeur du site vitrine, Vercel, est une société établie aux États-Unis : les données de connexion au site vitrine peuvent y être transférées, dans le respect des garanties prévues par le règlement européen sur la protection des données. Aucun autre transfert en dehors de l'Union européenne n'est effectué.
 
