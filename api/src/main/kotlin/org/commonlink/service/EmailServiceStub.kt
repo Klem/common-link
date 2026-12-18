@@ -147,6 +147,42 @@ class EmailServiceStub : EmailService {
     }
 
     /** Logs the monthly invoice e-mail instead of sending it: its number, version and size only, no address, no IBAN. */
+    override fun sendDebitNotice(email: DebitNoticeEmail) {
+        logger.info("Debit notice {} of invoice {} — would send (debit on {}) to 1 recipient", email.kind, email.invoiceNumber, email.collectionDate)
+    }
+
+    override fun sendTransferDue(email: TransferDueEmail) {
+        logger.info("Transfer request of invoice {} — would send to 1 recipient", email.invoiceNumber)
+    }
+
+    /** Logs e-mail 7 instead of sending it: its variant and invoice count only, no address, no IBAN. */
+    override fun sendMandateRevoked(email: MandateRevokedEmail) {
+        logger.info(
+            "Mandate revoked e-mail — would send (suspended: {}, rejection: {}, {} invoices) to 1 recipient",
+            email.collectionSuspended, email.rejectedInvoiceNumber != null, email.invoices.size,
+        )
+    }
+
+    override fun sendMandateSigned(email: MandateSignedEmail) {
+        logger.info(
+            "Mandate signed e-mail — would send ({} invoices due on {}) to 1 recipient",
+            email.invoices.size, email.collectionDate,
+        )
+    }
+
+    /** Logs the suspension e-mail (counts and dates only, never the address). */
+    override fun sendCollectionSuspended(email: CollectionSuspendedEmail) {
+        logger.info(
+            "Collection suspended e-mail — would send (suspended on {}, {} invoices, by transfer: {}) to 1 recipient",
+            email.suspendedOn, email.invoiceNumbers.size, email.byTransfer,
+        )
+    }
+
+    /** Logs the lifting e-mail (never the address). */
+    override fun sendCollectionResumed(email: CollectionResumedEmail) {
+        logger.info("Collection resumed e-mail — would send to 1 recipient")
+    }
+
     override fun sendMonthlyInvoice(email: MonthlyInvoiceEmail) {
         logger.info(
             "Monthly invoice e-mail {} — would send ({}, {}, {} bytes attached) to 1 recipient",

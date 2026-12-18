@@ -5,6 +5,7 @@ import io.mockk.every
 import org.commonlink.controller.QontoMockController
 import org.commonlink.dto.DirectDebitMandateTabState
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.QontoConnection
 import org.commonlink.entity.QontoConnectionState
@@ -280,11 +281,15 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         connect()
         val (mandateId, _) = pendingDemoMandate()
 
-        assertEquals(DirectDebitMandateStatus.CANCELED, mandateService.cancel(mandateId).to)
-        assertThrows(DirectDebitMandateNotCancelableException::class.java) { mandateService.cancel(mandateId) }
+        assertEquals(DirectDebitMandateStatus.CANCELED, mandateService.cancel(mandateId, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION).to)
+        assertThrows(DirectDebitMandateNotCancelableException::class.java) { mandateService.cancel(mandateId, DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION) }
 
         assertEquals(DirectDebitMandateStatus.CANCELED, status(mandateId))
         assertEquals(listOf("CREATE", "CANCEL", "READ", "CANCEL"), kinds(mandateId))
+        // Never signed: no end reason; the request of the refused second cancellation is withdrawn (F6 bis).
+        val end = jdbc.queryForMap("SELECT end_reason, end_reason_requested FROM direct_debit_mandates WHERE id = ?", mandateId)
+        assertNull(end["end_reason"])
+        assertNull(end["end_reason_requested"])
     }
 
     @Test
@@ -334,6 +339,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         val canceled = mandateRepository.findById(mandateId).get()
         assertEquals(DirectDebitMandateStatus.CANCELED, canceled.status)
         assertNotNull(canceled.revokedAt)
+        assertEquals(DirectDebitMandateEndReason.CANCELED_OUTSIDE, canceled.endReason)
         assertTrue(standingService.standing(associationId).collectSuspended)
         assertFalse(standingService.standing(associationId).canPublish)
         assertTrue(mandateRepository.findApproved().isEmpty())
@@ -445,6 +451,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         assertNotNull(mandateRepository.findById(oldId).get().revokedAt)
         awaitUntil("the cancellation of the replaced mandate") { status(oldId) == DirectDebitMandateStatus.CANCELED }
         assertEquals(1, count(oldId, "CANCEL"))
+        assertEquals(DirectDebitMandateEndReason.REPLACED, mandateRepository.findById(oldId).get().endReason)
         assertEquals(DirectDebitMandateStatus.APPROVED, status(newId))
         assertNotNull(documentRepository.findByMandateId(newId), "the replacement has its own PDF")
         assertFalse(standingService.standing(associationId).collectSuspended)
@@ -462,6 +469,7 @@ class DirectDebitMandateWebhookPostgresTest : RealPostgresTest() {
         val revoked = mandateRepository.findById(mandateId).get()
         assertEquals(DirectDebitMandateStatus.CANCELED, revoked.status)
         assertNotNull(revoked.revokedAt)
+        assertEquals(DirectDebitMandateEndReason.REVOKED_BY_ASSOCIATION, revoked.endReason)
         assertTrue(standingService.standing(associationId).collectSuspended)
         assertFalse(standingService.standing(associationId).canPublish)
         val tab = standingService.stateFor(userId)

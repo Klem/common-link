@@ -35,7 +35,11 @@ import java.time.temporal.ChronoUnit
  * On ingestion failure: `last_attempt_at` is committed (the attempt is on record);
  * `last_success_at` and `last_publication_date` are left unchanged (screening continues on the
  * last known register). The failure is logged at ERROR with an actionable message and written
- * to the compliance audit journal via [ComplianceAuditLogService.appendSyncFailure].
+ * to the compliance audit journal via [ComplianceAuditLogService.appendSyncFailure]. A publication refused as
+ * untrustworthy ([org.commonlink.exception.SanctionPublicationRejectedException]) is such a failure.
+ *
+ * A publication applied with unreadable entries counts as a success (the readable ones are up to date), but is journaled
+ * and alerted in the same way: a new measure may be among the unreadable ones.
  */
 @Service
 class SanctionSyncExecutor(
@@ -57,7 +61,7 @@ class SanctionSyncExecutor(
         state.lastAttemptAt = now
 
         try {
-            runner.run()
+            val result = runner.run()
             state.lastSuccessAt = now
             state.lastPublicationDate = sanctionedEntityRepo.findMaxPublicationDate()
             stateRepo.save(state)
@@ -65,22 +69,24 @@ class SanctionSyncExecutor(
                 "LCB-FT sanctions: scheduled sync complete — publication {}, last success {}",
                 state.lastPublicationDate, now,
             )
+            if (result.unreadableEntries > 0) {
+                notifySyncProblem("${result.unreadableEntries} unreadable entries in the publication; no measure removed", now)
+            }
         } catch (ex: Exception) {
             stateRepo.save(state) // commit lastAttemptAt; lastSuccessAt unchanged
             log.error(
                 "LCB-FT sanctions: scheduled sync FAILED — screening continues on last known register " +
-                    "(last success: {}). ACTION REQUIRED: verify DG Trésor registry availability and network access.",
+                    "(last success: {}). ACTION REQUIRED: verify DG Trésor registry availability, network access and the " +
+                    "content of its publication.",
                 state.lastSuccessAt, ex,
             )
-            notifySyncFailure(ex, state.lastSuccessAt)
+            notifySyncProblem("${ex.javaClass.simpleName}: ${ex.message?.take(500) ?: "no message"}", state.lastSuccessAt)
         }
     }
 
-    private fun notifySyncFailure(ex: Exception, lastSuccessAt: Instant?) {
-        val auditEntry = auditLog.appendSyncFailure(
-            reason = "${ex.javaClass.simpleName}: ${ex.message?.take(500) ?: "no message"}",
-            lastSuccessAt = lastSuccessAt,
-        )
+    /** Journals [reason] and opens the `SYNC_FAILURE` compliance alert, unless one is already open. */
+    private fun notifySyncProblem(reason: String, lastSuccessAt: Instant?) {
+        val auditEntry = auditLog.appendSyncFailure(reason = reason, lastSuccessAt = lastSuccessAt)
         alertService.createOrIgnore(
             origin = ComplianceAlertOrigin.SYNC_FAILURE,
             subjectType = ComplianceAlertSubjectType.SYSTEM,

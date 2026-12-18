@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 interface ConfirmDialogProps {
@@ -21,6 +22,10 @@ interface ConfirmDialogProps {
    * {@link onCancel}, which the caller then points at the same action).
    */
   hideCancel?: boolean;
+  /** Content shown under the message, e.g. a reason field the confirmation needs (the caller validates it on confirm). */
+  children?: ReactNode;
+  /** Disables the confirm button (a request in flight). */
+  confirmDisabled?: boolean;
   /** Called when the user confirms the action. */
   onConfirm: () => void;
   /** Called when the user cancels or dismisses the dialog. */
@@ -41,6 +46,8 @@ export function ConfirmDialog({
   cancelLabel,
   variant = 'danger',
   hideCancel = false,
+  children,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -76,6 +83,7 @@ export function ConfirmDialog({
         </div>
         <div className="modal-body">
           <p className="text-sm text-text-2">{message}</p>
+          {children}
         </div>
         <div className="modal-footer">
           {!hideCancel && (
@@ -83,7 +91,7 @@ export function ConfirmDialog({
               {cancelLabel ?? t('cancel')}
             </button>
           )}
-          <button onClick={onConfirm} className={confirmBtnClass}>
+          <button onClick={onConfirm} className={confirmBtnClass} disabled={confirmDisabled}>
             {confirmLabel ?? t('confirm')}
           </button>
         </div>

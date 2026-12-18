@@ -75,7 +75,8 @@ class PublicWidgetService(
      * receipt signature, legal object, head-office address). The receipt is generated automatically once the payment
      * is confirmed, so it must be guaranteed before the donor pays, not after. **And** the collection is not suspended
      * by the revocation of the association's SEPA direct debit mandate
-     * ([DirectDebitMandateStandingService.isCollectSuspended], decision 17); a lapsed mandate never suspends it.
+     * ([DirectDebitMandateStandingService.isCollectSuspended], decision 17), nor by a curator's suspension for
+     * non-payment (billing sprint part 2, point 4, same reader); a lapsed mandate never suspends it.
      *
      * Single gate for every donation entry point ([createDonation]) and for the donate button ([getWidget]
      * `collectAvailable`, [getLanding] `donationsEnabled`). Database reads only, no network call (contract of

@@ -3,6 +3,7 @@ package org.commonlink.service
 import org.commonlink.repository.BillableDonationRow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
@@ -153,5 +154,50 @@ class BillingPeriodTest {
         // Saturday 15/05/2027, sent as is (C75): Tuesday 11/05 and Wednesday 12/05.
         assertEquals(LocalDate.of(2027, 5, 11), BillingPeriod.debitCreationDayOf(LocalDate.of(2027, 5, 15)))
         assertEquals(LocalDate.of(2027, 5, 12), BillingPeriod.lastDebitCreationDayOf(LocalDate.of(2027, 5, 15)))
+    }
+
+    @Test
+    fun `new presentation - first TARGET2 business day 10 days after the notice (F6, C4)`() {
+        // Monday 11/01/2027 -> Thursday 21/01.
+        assertEquals(LocalDate.of(2027, 1, 21), BillingPeriod.representationDateOf(LocalDate.of(2027, 1, 11)))
+        // Wednesday 13/01/2027 -> Saturday 23/01 -> Monday 25/01.
+        assertEquals(LocalDate.of(2027, 1, 25), BillingPeriod.representationDateOf(LocalDate.of(2027, 1, 13)))
+        // Tuesday 22/12/2026 -> Friday 01/01/2027, TARGET2 closed, then the weekend -> Monday 04/01.
+        assertEquals(LocalDate.of(2027, 1, 4), BillingPeriod.representationDateOf(LocalDate.of(2026, 12, 22)))
+    }
+
+    @Test
+    fun `postponement - first 15th 10 days after the notice, kept as is (F6, decision 7, C4)`() {
+        assertEquals(LocalDate.of(2027, 1, 15), BillingPeriod.postponementDateOf(LocalDate.of(2027, 1, 5)))
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.postponementDateOf(LocalDate.of(2027, 1, 6)))
+        assertEquals(LocalDate.of(2027, 2, 15), BillingPeriod.postponementDateOf(LocalDate.of(2027, 1, 11)))
+        assertEquals(LocalDate.of(2027, 1, 15), BillingPeriod.postponementDateOf(LocalDate.of(2026, 12, 20)))
+        // Saturday 15/05/2027 stays the 15th, as the monthly invoices.
+        assertEquals(LocalDate.of(2027, 5, 15), BillingPeriod.postponementDateOf(LocalDate.of(2027, 4, 20)))
+    }
+
+    @Test
+    fun `every notice date - reminder after the notice, creation window still open, transfer deadline not past (F6, C10)`() {
+        // Plan G: no reminder to send again and no guard needed - checked on every notice day of 2027 and 2028.
+        // Over the holidays the window may open on the notice day itself (22/12/2028 -> 02/01/2029): the debit is then
+        // created by the same pass, after the notice.
+        var day = LocalDate.of(2027, 1, 1)
+        while (day.year < 2029) {
+            listOf(BillingPeriod.representationDateOf(day), BillingPeriod.postponementDateOf(day)).forEach { date ->
+                assertTrue(BillingPeriod.reminderDayOf(date).isAfter(day), "reminder of $date announced on $day")
+                assertFalse(BillingPeriod.lastDebitCreationDayOf(date).isBefore(day), "creation window of $date announced on $day")
+            }
+            // The transfer deadline is given by e-mail 5 only (postponement).
+            val postponed = BillingPeriod.postponementDateOf(day)
+            assertFalse(BillingPeriod.transferDeadlineOf(postponed).isBefore(day), "transfer deadline of $postponed announced on $day")
+            day = day.plusDays(1)
+        }
+    }
+
+    @Test
+    fun `transfer deadline - business day before the debit creation day (F6, C7)`() {
+        assertEquals(LocalDate.of(2027, 1, 8), BillingPeriod.transferDeadlineOf(LocalDate.of(2027, 1, 15)))
+        assertEquals(LocalDate.of(2027, 2, 8), BillingPeriod.transferDeadlineOf(LocalDate.of(2027, 2, 15)))
+        assertEquals(LocalDate.of(2027, 5, 10), BillingPeriod.transferDeadlineOf(LocalDate.of(2027, 5, 15)))
     }
 }

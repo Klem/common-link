@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class SanctionIngestionRunner(private val service: SanctionIngestionService) {
 
+    /** Runs [SanctionIngestionService.ingest] in its own transaction and returns its outcome. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    fun run() = service.ingest()
+    fun run(): SanctionIngestionResult = service.ingest()
 }

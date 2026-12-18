@@ -5,7 +5,6 @@
       "approved": "Dossier approuvé.",
       "cancel": "Annuler",
       "confirmApprove": "Confirmer l'approbation ?",
-      "notPending": "Ce dossier n'est plus en attente — il a peut-être déjà été traité. Rechargement...",
       "reasonLabel": "Motif de rejet (obligatoire)",
       "reasonRequired": "Le motif de rejet est obligatoire.",
       "reasonTooLong": "Maximum 1000 caractères.",
@@ -168,7 +167,7 @@
     },
     "qonto": {
       "title": "Qonto",
-      "subtitle": "Connexion de l'organisation Qonto de CommonLink : mandats de prélèvement SEPA, puis facturation.",
+      "subtitle": "Connexion de l'organisation Qonto de CommonLink : mandats de prélèvement SEPA, factures mensuelles des associations et leur prélèvement.",
       "loading": "Chargement…",
       "loadError": "Impossible de lire l'état de la connexion Qonto.",
       "demoMode": "Mode démo",
@@ -443,7 +442,9 @@
       "serverError": "Une erreur est survenue. Veuillez réessayer.",
       "sessionExpired": "Votre session a expiré. Veuillez vous reconnecter.",
       "sirenAlreadyRegistered": "Ce SIREN est déjà rattaché à une autre association sur CommonLink. Contactez-nous si vous pensez qu'il s'agit d'une erreur.",
-      "sirenRnaMismatch": "D'après le registre des entreprises, ce SIREN appartient à une autre association que votre numéro RNA. Vérifiez-le, ou contactez-nous."
+      "sirenRnaMismatch": "D'après le registre des entreprises, ce SIREN appartient à une autre association que votre numéro RNA. Vérifiez-le, ou contactez-nous.",
+      "billingInvoiceChanged": "Cette facture a changé entre-temps : la liste a été rechargée.",
+      "billingSuspensionChanged": "La situation de l'association a changé entre-temps : la carte a été actualisée."
     },
     "landingConfigSaved": "Landing page mise à jour.",
     "landingLogoSaved": "Logo enregistré.",
@@ -524,7 +525,11 @@
     "donorsExportError": "Impossible de télécharger la liste des donateurs. Réessayez.",
     "directDebitMandateSigned": "Mandat de prélèvement signé. Une copie PDF vous est envoyée par e-mail.",
     "directDebitMandateReplaced": "Nouveau mandat de prélèvement signé, l'ancien est révoqué. Une copie PDF vous est envoyée par e-mail.",
-    "directDebitMandateRevoked": "Mandat de prélèvement révoqué. La collecte est suspendue."
+    "directDebitMandateRevoked": "Mandat de prélèvement révoqué.",
+    "billingIbanCopied": "IBAN copié.",
+    "billingReferenceCopied": "Numéro de facture copié.",
+    "billingCopyFailed": "Copie impossible. Sélectionnez le texte pour le copier.",
+    "verificationNotPending": "Ce dossier n'est plus en attente — il a peut-être déjà été traité. Rechargement..."
   },
   "compliance": {
     "alerts": {
@@ -621,7 +626,8 @@
           "SCHEDULE_MISSING": "Date de début ou de fin non renseignée",
           "FISCAL_MANDATE_MISSING": "Mandat fiscal non signé",
           "RECEIPT_PREREQUISITES_MISSING": "Informations des reçus fiscaux incomplètes (signature, objet social ou adresse du siège)",
-          "DIRECT_DEBIT_MANDATE_MISSING": "Aucun mandat de prélèvement SEPA en vigueur (jamais signé, révoqué ou caduc)"
+          "DIRECT_DEBIT_MANDATE_MISSING": "Aucun mandat de prélèvement SEPA en vigueur (jamais signé, révoqué ou caduc)",
+          "BILLING_SUSPENDED": "Collecte suspendue pour impayé par un curateur"
         },
         "title": "Historique des tentatives de publication"
       },
@@ -733,7 +739,16 @@
       "empty": "Aucune entrée.",
       "error": "Erreur lors du chargement.",
       "loading": "Chargement du journal...",
-      "title": "Journal d'audit récent"
+      "pagination": {
+        "next": "Page suivante",
+        "pageOf": "Page {current} / {total}",
+        "previous": "Page précédente"
+      },
+      "payload": {
+        "close": "Fermer",
+        "title": "Entrée n° {seq} — {event}"
+      },
+      "title": "Journal d'audit"
     },
     "dashboard": {
       "alertCount": {
@@ -1036,6 +1051,111 @@
         "invalidReason": "Motif refusé : obligatoire, {max} caractères maximum.",
         "failed": "Le changement a échoué. Réessayez.",
         "targetOption": "{provider} — {readiness}"
+      },
+      "billing": {
+        "title": "Factures CommonLink",
+        "caption": "Factures mensuelles CommonLink de l'association",
+        "loading": "Chargement des factures…",
+        "error": "Impossible de charger les factures de l'association.",
+        "empty": "Aucune facture CommonLink pour cette association.",
+        "month": "Mois",
+        "number": "Numéro",
+        "amount": "Montant TTC",
+        "statusColumn": "Statut",
+        "announcedDate": "Date annoncée",
+        "contestation": "Contestation",
+        "actions": "Action",
+        "sortAscendingAria": "Trier par {column}, ordre croissant",
+        "sortDescendingAria": "Trier par {column}, ordre décroissant",
+        "contestedOn": "Contestée le {date}",
+        "contestHistory": {
+          "label": "Contestations de la facture de {month}",
+          "messageSent": "Message de l'association envoyé le {date}, contestation enregistrée le {recordedOn} par {curator}.",
+          "acknowledgeBy": "Accusé de réception au plus tard le {date}",
+          "answerBy": "Réponse au plus tard le {date}",
+          "lifted": "Reprise le {date} par {curator}.",
+          "answer": "Réponse : {answer}"
+        },
+        "status": {
+          "CALCULATED": "Calculée, pas encore émise",
+          "ISSUING": "En cours d'émission",
+          "ISSUED": "Émise, pas encore envoyée",
+          "SENT": "Envoyée",
+          "DEBITING": "Prélèvement en cours",
+          "NOTICE_DUE": "Nouvelle présentation à annoncer",
+          "TRANSFER_DUE": "À régler par virement",
+          "PAID": "Réglée",
+          "SETTLEMENT_FAILED": "Règlement en échec",
+          "BLOCKED": "Bloquée"
+        },
+        "transferReason": {
+          "POSTPONEMENT_FAILED": "Le prélèvement reporté a lui aussi échoué.",
+          "REFUND_WITHOUT_MANDATE": "Le prélèvement a été remboursé à l'association et aucun mandat de prélèvement n'est plus en vigueur.",
+          "MANDATE_REVOKED": "Le prélèvement a été rejeté : le mandat de prélèvement est révoqué ou bloqué.",
+          "NO_MANDATE_IN_FORCE": "Plus aucun mandat de prélèvement en vigueur au moment de la présentation suivante."
+        },
+        "settlementProblem": {
+          "NO_MANDATE_IN_FORCE": "Aucun mandat de prélèvement en vigueur à la date du prélèvement.",
+          "MANDATE_REPLACED": "Mandat de prélèvement signé après l'envoi de la facture : jamais annoncé, donc pas prélevé.",
+          "QONTO_INVOICE_NOT_PAYABLE": "La facture n'est plus payable chez Qonto (annulée).",
+          "DEBIT_REVERSED": "Le prélèvement a été remboursé à l'association comme non autorisé."
+        },
+        "announced": {
+          "DIRECT_DEBIT": "Prélèvement le {date}",
+          "TRANSFER": "Virement au plus tard le {date}"
+        },
+        "action": {
+          "contest": "Contestation en cours",
+          "contestAria": "Contestation en cours : facture de {month}",
+          "resume": "Reprendre",
+          "resumeAria": "Reprendre la facture de {month}"
+        },
+        "confirm": {
+          "contestTitle": "Marquer la facture comme contestée",
+          "contestMessage": "Facture n° {number} de {month}, {amount}. Tant que la contestation est en cours, rien n'est prélevé, rappelé ni annoncé à l'association pour cette facture. Un prélèvement programmé est annulé chez Qonto au prochain passage ; un prélèvement déjà parti vers la banque ne peut plus être arrêté.",
+          "contestConfirm": "Confirmer la contestation",
+          "resumeTitle": "Reprendre la facture",
+          "resumeMessage": "Facture n° {number} de {month}, {amount}. Le règlement reprend là où il en était. Si la date de rappel du prélèvement annoncé est passée, la facture est présentée de nouveau, pour le même montant, avec un e-mail à l'association.",
+          "resumeConfirm": "Reprendre la facture"
+        },
+        "contest": {
+          "messageSentOn": "Message de l'association envoyé le (obligatoire)",
+          "messageSentOnHint": "Les délais de l'article 36 partent de ce jour.",
+          "messageSentOnRequired": "Indiquez la date d'envoi du message de l'association.",
+          "messageSentOnInFuture": "La date d'envoi ne peut pas être postérieure à aujourd'hui.",
+          "invalidMessageSentOn": "Contestation refusée : la date d'envoi est obligatoire et ne peut pas être postérieure à aujourd'hui.",
+          "answer": "Réponse donnée à l'association (obligatoire)",
+          "answerHint": "{count} / {max} caractères. Conservée avec la contestation.",
+          "answerRequired": "Indiquez la réponse donnée à l'association.",
+          "answerTooLong": "La réponse ne doit pas dépasser {max} caractères.",
+          "invalidAnswer": "Réponse refusée : elle est obligatoire et ne doit pas dépasser {max} caractères."
+        },
+        "debitAlreadySent": "Facture n° {number} de {month} contestée, mais son prélèvement était déjà parti vers la banque : il ne peut plus être arrêté. Si la contestation est fondée, l'association est remboursée par virement, à la main.",
+        "toPayByTransferSince": "À régler par virement depuis le {date}",
+        "suspension": {
+          "error": "Impossible de lire la suspension pour impayé de l'association.",
+          "suspendedSince": "Collecte suspendue pour impayé depuis le {date}, par {curator}.",
+          "reasonLine": "Motif : {reason}",
+          "formalNoticeLine": "Préavis envoyé le {date}",
+          "suspend": "Suspendre pour impayé",
+          "lift": "Lever la suspension",
+          "suspendTitle": "Suspendre la collecte pour impayé",
+          "suspendMessage": "Les dons aux campagnes de l'association sont refusés et aucune campagne ne peut être publiée tant que dure la suspension ; les campagnes gardent leur statut. Le préavis doit avoir été envoyé au moins 15 jours avant. Un e-mail informe l'association de la suspension (dans l'heure, sans le motif). La suspension est levée automatiquement dès que plus rien n'est dû : aucune facture « À régler par virement », ni facture reprise sur un nouveau mandat de prélèvement et pas encore réglée ; un e-mail en informe alors l'association, sauf si sa collecte reste arrêtée pour une autre raison.",
+          "suspendConfirm": "Suspendre la collecte",
+          "liftTitle": "Lever la suspension pour impayé",
+          "liftMessage": "La suspension pour impayé est levée, même si des factures restent dues (par exemple après un échéancier) : la collecte des dons et la publication des campagnes reprennent, sauf si elles restent arrêtées pour une autre raison (mandat de prélèvement révoqué, association suspendue par la conformité). Un e-mail informe l'association de la reprise (dans l'heure), sauf dans ce cas. Si l'e-mail de suspension n'était pas encore parti, aucun des deux n'est envoyé.",
+          "liftConfirm": "Lever la suspension",
+          "reason": "Motif (obligatoire)",
+          "reasonHint": "{count} / {max} caractères. Conservé au journal de conformité, jamais envoyé à l'association.",
+          "reasonRequired": "Indiquez le motif.",
+          "reasonTooLong": "Le motif ne doit pas dépasser {max} caractères.",
+          "invalidReason": "Motif refusé : il est obligatoire et ne doit pas dépasser {max} caractères.",
+          "formalNotice": "Préavis envoyé le (obligatoire)",
+          "formalNoticeHint": "La suspension est possible {days} jours après l'envoi du préavis.",
+          "formalNoticeRequired": "Indiquez la date d'envoi du préavis.",
+          "formalNoticeInFuture": "La date du préavis ne peut pas être postérieure à aujourd'hui.",
+          "formalNoticeTooRecent": "Préavis trop récent : la suspension est possible à partir du {date}, {days} jours après le préavis."
+        }
       }
     },
     "freezeScreen": {
@@ -1221,7 +1341,7 @@
           },
           "legalText": {
             "object": {
-              "body": "Par la signature électronique ci-dessous, l'association mandate CommonLink (SAS, RCS Bordeaux) pour émettre, en son nom et pour son compte, les reçus fiscaux relatifs aux dons reçus via la plateforme.",
+              "body": "Par la signature électronique ci-dessous, l'association mandate CommonLink (SAS, RCS Antibes 105 153 928) pour émettre, en son nom et pour son compte, les reçus fiscaux relatifs aux dons reçus via la plateforme.",
               "title": "Objet du mandat."
             },
             "responsibility": {
@@ -1437,7 +1557,7 @@
               "required": "Indiquez le lieu de signature."
             },
             "tooLong": "{max} caractères au plus.",
-            "authorised": "Je suis habilité(e) à autoriser les prélèvements sur le compte de l'association {name}.",
+            "authorised": "Je suis habilité(e) à autoriser les prélèvements sur le compte de {name}.",
             "authorisedRequired": "Cochez cette case pour signer le mandat de prélèvement.",
             "submit": "Signer le mandat de prélèvement",
             "opening": "Ouverture de la page Qonto…",
@@ -1447,14 +1567,15 @@
           },
           "signing": {
             "title": "Signature en cours sur la page Qonto",
-            "replacingTitle": "Nouveau mandat de prélèvement en attente de signature",
+            "replacingTitle": "Nouveau mandat de prélèvement à signer",
             "text": "Terminez la signature sur la page Qonto ouverte dans un autre onglet.",
             "replacingText": "Le mandat de prélèvement actuel reste actif jusqu'à la signature du nouveau, puis il est révoqué.",
             "update": "Cet onglet se met à jour dès que Qonto nous confirme la signature.",
             "requested": "Demandée le {date} à {time} par {name}, {role}.",
             "suspended": "La collecte de vos campagnes reste suspendue jusqu'à cette signature.",
             "resume": "Reprendre la signature",
-            "resumeNote": "Rouvre la page Qonto dans un nouvel onglet."
+            "resumeNote": "Rouvre la page Qonto dans un nouvel onglet.",
+            "cancelRequest": "Annuler cette demande"
           },
           "active": {
             "title": "Mandat de prélèvement actif",
@@ -1478,7 +1599,7 @@
             "lapsedSince": "Caduc depuis le",
             "revokedOn": "Révoqué le"
           },
-          "pdf": "Télécharger le mandat de prélèvement (PDF)",
+          "pdf": "Récapitulatif du mandat de prélèvement (PDF)",
           "change": "Changer de compte",
           "revoke": "Révoquer le mandat de prélèvement",
           "lapsed": {
@@ -1488,13 +1609,14 @@
           },
           "revoked": {
             "warning": "Mandat de prélèvement révoqué le {date}. La collecte de vos campagnes est suspendue.",
-            "invoices": "Les factures déjà émises restent dues et se règlent par virement.",
+            "invoices": "Les factures dues se règlent par virement. Coordonnées dans le détail de chaque facture.",
             "signNew": "Signer un nouveau mandat de prélèvement",
-            "title": "Mandat de prélèvement révoqué"
+            "title": "Mandat de prélèvement révoqué",
+            "byAssociation": "Mandat de prélèvement révoqué le {date}. Signez-en un nouveau avant de publier une campagne."
           },
           "revokeModal": {
             "title": "Révoquer le mandat de prélèvement ?",
-            "suspend": "La collecte de vos campagnes sera suspendue jusqu'à la signature d'un nouveau mandat de prélèvement.",
+            "text": "Vous devrez signer un nouveau mandat de prélèvement avant de publier une campagne.",
             "cancel": "Annuler",
             "confirm": "Confirmer la révocation",
             "close": "Fermer"
@@ -1505,8 +1627,14 @@
             "bankFirst": "Terminez d'abord l'étape « Encaissement des dons ».",
             "stateChanged": "Votre mandat de prélèvement a changé entre-temps : l'onglet est à jour.",
             "notCancelable": "Ce mandat de prélèvement ne peut pas être annulé en raison d'un prélèvement en cours de traitement. Veuillez réessayer plus tard.",
-            "generic": "Une erreur est survenue. Réessayez dans quelques instants."
-          }
+            "generic": "Une erreur est survenue. Réessayez dans quelques instants.",
+            "blockedByCampaign": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une campagne est publiée ou en pause.",
+            "blockedByInvoice": "Le mandat de prélèvement ne peut pas être révoqué tant qu'une facture reste à régler."
+          },
+          "revokeHint": "Révocation possible quand aucune campagne n'est publiée ou en pause et qu'aucune facture n'est due.",
+          "nonPaymentSuspended": "Collecte de vos campagnes suspendue depuis le {date}. Elle reprend dès que vos factures dues sont réglées.",
+          "nonPaymentSuspendedTransfer": "Coordonnées du virement dans le détail de chaque facture.",
+          "nonPaymentSuspendedDebit": "Elles seront prélevées le {date}."
         },
         "sirenFinalOnceSaved": "Une fois enregistré, le SIREN ne pourra plus être modifié."
       },
@@ -1901,6 +2029,120 @@
             "q": "Date d’opération, date de paiement : quelle différence ?",
             "text": "<strong>Date d’opération</strong> : le jour du don, ou de l’exécution d’un paiement. <strong>Date de paiement</strong> : le jour où l’argent est arrivé sur votre compte (pour un don HelloAsso, le jour où HelloAsso l’a viré) ou en est parti. Pour un paiement, les deux dates sont les mêmes. Le fichier BasiCompta contient les deux ; dans votre propre format, ajoutez la colonne « Date de paiement »."
           }
+        }
+      },
+      "billing": {
+        "title": "Facturation",
+        "estimate": {
+          "title": "Ce mois-ci",
+          "period": "{month}, mois en cours",
+          "unit": "HT estimés",
+          "sub": "{total} TTC sur {base} de dons",
+          "none": "Aucun don encaissé ce mois-ci.",
+          "nextNone": "Pas de facture le 1er {month} sans don.",
+          "nextDebit": "Facture le 1er {invoiceMonth}, prélèvement le 15 {debitMonth}.",
+          "nextTransfer": "Facture le 1er {month}, à régler par virement.",
+          "show": "{count, plural, one {Voir le don du mois} other {Voir les # dons du mois}}",
+          "hide": "Masquer les dons",
+          "donationsCaption": "Dons du mois en cours",
+          "loading": "Chargement de l'estimation…",
+          "loadError": "Impossible de charger l'estimation du mois. Réessayez dans quelques instants."
+        },
+        "pay": {
+          "title": "Comment vous payez",
+          "activeLead": "Prélèvement le 15 de chaque mois.",
+          "account": "Compte prélevé",
+          "changeAccount": "Changer de compte",
+          "how": "Comment ça marche ?",
+          "step1": "<strong>Le 1er du mois.</strong> Vous recevez par e-mail la facture du mois précédent, avec le montant et la date du prélèvement.",
+          "step2": "<strong>5 jours avant.</strong> Rappel par e-mail.",
+          "step3": "<strong>Le 15.</strong> Prélèvement sur votre compte.",
+          "step4": "<strong>Fonds arrivés.</strong> La facture passe à « Réglée ».",
+          "refusedNote": "<strong>Si votre banque refuse :</strong> nouvelle tentative annoncée par e-mail au moins 10 jours avant, puis report au prélèvement suivant.",
+          "mandate": "Mandat de prélèvement",
+          "signedOn": "Signé le {date}",
+          "rum": "Référence du mandat de prélèvement (RUM)",
+          "revokedByAssociation": "Mandat de prélèvement révoqué le {date}. Signez-en un nouveau avant de publier une campagne.",
+          "revoked": "Mandat de prélèvement révoqué le {date}. La collecte de vos campagnes est suspendue.",
+          "revokedTransfer": "Les factures dues se règlent par virement. Coordonnées dans le détail de chaque facture.",
+          "signNew": "Signer un nouveau mandat de prélèvement",
+          "noneLead": "Aucun mandat de prélèvement signé. Il est nécessaire pour publier une campagne.",
+          "sign": "Signer le mandat de prélèvement",
+          "inProgressLead": "Signature du mandat de prélèvement en cours sur la page Qonto.",
+          "view": "Voir le mandat de prélèvement",
+          "lapsed": "Mandat de prélèvement caduc depuis le {date}. Signez-en un nouveau avant de publier votre prochaine campagne.",
+          "loading": "Chargement du mandat de prélèvement…",
+          "loadError": "Impossible de charger votre mandat de prélèvement. Réessayez dans quelques instants.",
+          "nonPaymentSuspended": "Collecte de vos campagnes suspendue depuis le {date}. Elle reprend dès que vos factures dues sont réglées.",
+          "nonPaymentSuspendedTransfer": "Coordonnées du virement dans le détail de chaque facture.",
+          "nonPaymentSuspendedDebit": "Elles seront prélevées le {date}."
+        },
+        "invoices": {
+          "title": "Vos factures",
+          "caption": "Vos factures mensuelles",
+          "month": "Mois",
+          "amount": "Montant TTC",
+          "status": "Statut",
+          "download": "Télécharger",
+          "sortAscendingAria": "Trier par {column}, ordre croissant",
+          "sortDescendingAria": "Trier par {column}, ordre décroissant",
+          "loading": "Chargement des factures…",
+          "empty": "Aucune facture pour l'instant.",
+          "loadError": "Impossible de charger vos factures. Réessayez dans quelques instants.",
+          "pdf": "PDF",
+          "pdfAria": "Télécharger la facture de {month} (PDF)",
+          "pagination": "Pagination des factures",
+          "previous": "Précédent",
+          "next": "Suivant",
+          "pageOf": "Page {page} sur {totalPages}"
+        },
+        "status": {
+          "DEBIT_SCHEDULED": "Prélèvement prévu le {date}",
+          "DEBIT_SENT": "Prélèvement envoyé le {date}",
+          "SETTLED": "Réglée le {date}",
+          "REFUSED_RETRY": "Refusé, nouvelle tentative le {date}",
+          "REFUNDED_RETRY": "Remboursé par votre banque, nouvelle tentative le {date}",
+          "POSTPONED": "Reporté au prélèvement du {date}",
+          "REFUSED": "Refusé",
+          "REFUNDED": "Remboursé par votre banque",
+          "CONTESTED": "Contestée",
+          "TO_PAY_BY_TRANSFER": "À régler par virement"
+        },
+        "statusUndated": {
+          "DEBIT_SCHEDULED": "Prélèvement prévu",
+          "DEBIT_SENT": "Prélèvement envoyé",
+          "SETTLED": "Réglée",
+          "POSTPONED": "Reporté au prochain prélèvement"
+        },
+        "detail": {
+          "title": "Facture n° {number}",
+          "loading": "Chargement de la facture…",
+          "loadError": "Impossible de charger le détail de cette facture. Réessayez dans quelques instants.",
+          "designation": "Désignation",
+          "amount": "Montant",
+          "monthLine": "{rate} HT des dons encaissés du {from} au {to} (base : {base})",
+          "lateLine": "Dons encaissés en {month} non facturés jusqu'ici (base : {base})",
+          "vat": "TVA ({rate})",
+          "total": "Total TTC",
+          "monthDonations": "Dons du mois",
+          "lateDonations": "Dons de {month} non facturés jusqu'ici",
+          "date": "Date",
+          "campaign": "Campagne",
+          "donation": "Don",
+          "donationsTotal": "Total des dons (base)",
+          "contested": "Nous ne la prélèverons pas avant de vous avoir répondu.",
+          "transfer": "Régler par virement",
+          "beneficiary": "Bénéficiaire",
+          "iban": "IBAN",
+          "bic": "BIC",
+          "transferAmount": "Montant",
+          "reference": "Référence",
+          "copy": "Copier",
+          "copyIbanAria": "Copier l'IBAN",
+          "copyReferenceAria": "Copier la référence du virement",
+          "transferNote": "Le numéro de la facture sert de référence du virement.",
+          "transferEarly": "Régler plus tôt par virement",
+          "transferEarlyNote": "Virement à faire au plus tard le {date}. Après cette date, le prélèvement part quand même, et nous vous remboursons le virement."
         }
       }
     },
@@ -2490,7 +2732,9 @@
           "mandateMissing": "Mandat fiscal non signé — requis pour publier",
           "directDebitMissing": "Mandat de prélèvement non signé — requis pour publier",
           "directDebitLapsed": "Mandat de prélèvement caduc (aucun prélèvement depuis 36 mois) — à renouveler pour publier",
-          "signDirectDebit": "Signer"
+          "signDirectDebit": "Signer",
+          "billingSuspended": "Votre collecte est suspendue : vous pourrez publier dès que vos factures dues seront réglées.",
+          "viewBilling": "Voir la facturation"
         },
         "add": "Ajouter",
         "cgu": {
@@ -2945,7 +3189,8 @@
       "payees": "Bénéficiaires",
       "reporting": "Mon reporting",
       "settings": "Paramètres",
-      "accounting": "Comptabilité"
+      "accounting": "Comptabilité",
+      "billing": "Facturation"
     },
     "payees": {
       "addPayee": "Ajouter un bénéficiaire",
@@ -4254,7 +4499,7 @@
           "fees": {
             "q": "Combien ça coûte ?",
             "payment": "<strong>Côté paiement, rien</strong> : HelloAsso ne facture aucun frais à votre association.",
-            "platform": "CommonLink perçoit une commission de 8 % HT, soit 9,6 % TTC, sur les dons payés dans le mois. Elle vous est facturée à part le 1er du mois suivant et prélevée le 15 : vous pouvez utiliser l'argent avant de la régler. Elle n'est jamais déduite des dons."
+            "platform": "CommonLink perçoit 8 % HT, soit 9,6 % TTC, des dons encaissés dans le mois. Une facture vous est envoyée le 1er du mois suivant, puis prélevée le 15 sur le mandat de prélèvement SEPA que vous signez avant de publier une campagne : vous utilisez donc l'argent collecté avant de régler la facture. Un virement ne vous est demandé que si le prélèvement est impossible. Rien n'est jamais déduit des dons."
           },
           "whyKey": {
             "q": "Pourquoi une clé, et pas un bouton « Se connecter » ?",

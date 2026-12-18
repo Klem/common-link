@@ -207,7 +207,11 @@ app:
     invoice-issue:
       enabled: ${BILLING_INVOICE_ISSUE_ENABLED:false}
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:false}
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+    # Our bank details on the Billing screen (F8). See application.yml. Required: no default.
+    transfer:
+      iban: ${BILLING_TRANSFER_IBAN}
+      bic: ${BILLING_TRANSFER_BIC}
     # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
     # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
     # reminded; stops the debits without stopping the invoices.
@@ -316,6 +320,9 @@ commonlink:
       score-threshold: 0.85
       use-test-data: false  # must not use fixture in staging — ingest from live DG Trésor registry
       registry-url: https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-xml
+      # Largest share of the stored register one publication may remove (0 to 1); above it the publication is refused as
+      # truncated and the stored register is kept, with a compliance alert.
+      max-removal-ratio: 0.10
     sync:
       fixed-delay-ms: 86400000   # 24 h — minimum compliant frequency
       initial-delay-ms: 60000

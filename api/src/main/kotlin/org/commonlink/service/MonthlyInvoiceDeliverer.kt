@@ -8,6 +8,7 @@ import org.commonlink.entity.BillingInvoiceIssueProblem
 import org.commonlink.entity.BillingInvoiceSendChannel
 import org.commonlink.entity.BillingInvoiceSettlement
 import org.commonlink.entity.BillingInvoiceStatus
+import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
@@ -17,6 +18,7 @@ import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.util.IbanMask
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
@@ -92,6 +94,7 @@ class MonthlyInvoiceDeliverer(
     private val alerts: TechnicalAlertService,
     private val properties: BillingProperties,
     private val creditor: SepaCreditorProperties,
+    @Value("\${app.frontend-url}") private val frontendUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -99,6 +102,13 @@ class MonthlyInvoiceDeliverer(
     internal var clock: Clock = Clock.systemUTC()
 
     companion object {
+        /**
+         * Whether the invoice e-mail announces a direct debit with [mandate] (C12): an `APPROVED` mandate with its RUM.
+         * The single rule of the e-mail and of the Billing screen's next debit date (F8), so they never disagree.
+         */
+        fun announcesDebit(mandate: DirectDebitMandate?): Boolean =
+            mandate != null && mandate.status == DirectDebitMandateStatus.APPROVED && !mandate.uniqueMandateReference.isNullOrBlank()
+
         /** Name of the stored and attached PDF: `facture-<Qonto number>.pdf`, anything but letters, digits and `-` replaced. */
         fun fileName(number: String): String = "facture-${number.replace(Regex("[^A-Za-z0-9-]"), "-")}.pdf"
 
@@ -224,12 +234,14 @@ class MonthlyInvoiceDeliverer(
         settlementDate: LocalDate,
     ): MonthlyInvoiceEmail {
         val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(invoice.associationId, listOf(DirectDebitMandateStatus.APPROVED))
-            ?.takeIf { !it.uniqueMandateReference.isNullOrBlank() }
+            ?.takeIf { announcesDebit(it) }
         val pdf = if (channel == BillingInvoiceSendChannel.EMAIL) documentRepository.findById(invoice.id).orElseThrow() else null
         return MonthlyInvoiceEmail(
             recipient = recipient,
             invoiceNumber = invoice.qontoInvoiceNumber!!,
             billedMonth = invoice.periodMonth,
+            baseAmount = invoice.baseAmount,
+            feeRate = invoice.feeRate,
             totalAmount = invoice.totalAmount,
             dueDate = invoice.dueDate!!,
             settlementDate = settlementDate,
@@ -237,12 +249,12 @@ class MonthlyInvoiceDeliverer(
             settlement = if (mandate != null) BillingInvoiceSettlement.DIRECT_DEBIT else BillingInvoiceSettlement.TRANSFER,
             uniqueMandateReference = mandate?.uniqueMandateReference,
             maskedIban = mandate?.let { IbanMask.mask(it.iban) ?: DirectDebitMandatePdfService.NOT_PROVIDED },
-            creditorName = creditor.name,
             creditorIcs = creditor.ics,
             creditorIban = if (mandate == null) account.iban else null,
             creditorBic = if (mandate == null) account.bic else null,
             pdfFileName = pdf?.fileName,
             pdfBytes = pdf?.pdfBytes,
+            invoicesPageUrl = frontendUrl.trimEnd('/') + properties.invoiceIssue.invoicesPagePath,
         )
     }
 

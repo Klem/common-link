@@ -114,6 +114,30 @@ class DirectDebitMandate(
     @Column(name = "last_debit_presented_at")
     var lastDebitPresentedAt: Instant? = null,
 
+    /**
+     * Why the mandate ended (F6 bis, V121), written when it leaves `APPROVED`; null while in force, and on the mandates
+     * ended before F6 bis (read as a revocation by the tab, never by the billing effects of a revocation).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "end_reason", length = 30)
+    var endReason: DirectDebitMandateEndReason? = null,
+
+    /**
+     * The reason written before CommonLink asks Qonto to cancel the mandate (F6 bis, V121): the end reason recorded
+     * whichever re-read moves it to `CANCELED` first; cleared when Qonto refuses.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "end_reason_requested", length = 30)
+    var endReasonRequested: DirectDebitMandateEndReason? = null,
+
+    /** When the billing pass applied this mandate's revocation (invoices due by transfer, e-mail 7); once (F6 bis). */
+    @Column(name = "revocation_applied_at")
+    var revocationAppliedAt: Instant? = null,
+
+    /** When the billing pass took up the invoices still due on this new signed mandate, even none (F6 bis). */
+    @Column(name = "due_announced_at")
+    var dueAnnouncedAt: Instant? = null,
+
     /** Creation time of the row. */
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,

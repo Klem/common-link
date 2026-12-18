@@ -109,6 +109,12 @@ class CampaignServiceTest {
     @Autowired
     private lateinit var directDebitMandateRepository: DirectDebitMandateRepository
 
+    @Autowired
+    private lateinit var billingSuspensionRepository: org.commonlink.repository.BillingSuspensionRepository
+
+    @Autowired
+    private lateinit var directDebitMandateStandingService: DirectDebitMandateStandingService
+
     private lateinit var userId: UUID
     private lateinit var otherUserId: UUID
 
@@ -1439,6 +1445,36 @@ class CampaignServiceTest {
         assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
     }
 
+    /**
+     * A suspension for non-payment (billing sprint part 2, point 4) blocks the publication even with a mandate in force,
+     * journaled under its own reason (not DIRECT_DEBIT_MANDATE_MISSING); the campaign keeps its status.
+     */
+    @Test
+    fun `publish - a suspension for non-payment is refused and journaled with BILLING_SUSPENDED`() {
+        linkMollie(userId)
+        val assoc = associationProfileRepository.findByUserId(userId).get()
+        billingSuspensionRepository.save(
+            org.commonlink.entity.BillingSuspension(
+                associationId = assoc.id!!, suspendedAt = java.time.Instant.now(), suspendedBy = otherUserId, reason = "Impayé",
+                formalNoticeSentOn = java.time.LocalDate.of(2026, 11, 1),
+            ),
+        )
+        val campaign = campaignService.createCampaign(
+            userId, CreateCampaignRequest(name = "Suspended for non-payment", goal = BigDecimal("10000"))
+        )
+        makePublishable(userId, campaign.id)
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.updateCampaign(userId, campaign.id, UpdateCampaignRequest(status = CampaignStatus.LIVE, cguAccepted = true, cguVersion = "test", privacyAccepted = true, privacyVersion = "test"))
+        }
+
+        assertEquals("Collection is suspended for non-payment: no campaign can go live", ex.message)
+        val payload = complianceAuditLogService.findCampaignReviewHistory(campaign.id).single().payload
+        assertTrue(payload.contains("BILLING_SUSPENDED"))
+        assertFalse(payload.contains("DIRECT_DEBIT_MANDATE_MISSING"))
+        assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
+    }
+
     /** A lapsed mandate (36 months without a debit) blocks the next publication, with the same reason (decision 16). */
     @Test
     fun `publish - a lapsed direct debit mandate is refused with DIRECT_DEBIT_MANDATE_MISSING`() {
@@ -1457,6 +1493,138 @@ class CampaignServiceTest {
         }
 
         assertTrue(complianceAuditLogService.findCampaignReviewHistory(campaign.id).single().payload.contains("DIRECT_DEBIT_MANDATE_MISSING"))
+    }
+
+    // ── resume after a pause, admin move to LIVE ─────────────────────────────
+
+    /** Publishes a new campaign of [userId] (every publication check met) and pauses it; returns its id. */
+    private fun publishedThenPaused(name: String): UUID {
+        linkMollie(userId)
+        val campaign = campaignService.createCampaign(userId, CreateCampaignRequest(name = name, goal = BigDecimal("10000")))
+        makePublishable(userId, campaign.id)
+        campaignService.updateCampaign(userId, campaign.id, UpdateCampaignRequest(status = CampaignStatus.LIVE, cguAccepted = true, cguVersion = "test", privacyAccepted = true, privacyVersion = "test"))
+        campaignService.updateCampaign(userId, campaign.id, UpdateCampaignRequest(status = CampaignStatus.PAUSED))
+        return campaign.id
+    }
+
+    /** Puts association [ownerId] under a suspension for non-payment in force (billing sprint part 2, point 4). */
+    private fun suspendForNonPayment(ownerId: UUID) {
+        val assoc = associationProfileRepository.findByUserId(ownerId).get()
+        billingSuspensionRepository.save(
+            org.commonlink.entity.BillingSuspension(
+                associationId = assoc.id!!, suspendedAt = java.time.Instant.now(), suspendedBy = otherUserId, reason = "Impayé",
+                formalNoticeSentOn = java.time.LocalDate.of(2026, 11, 1),
+            ),
+        )
+    }
+
+    private fun unpauseJobs(campaignId: UUID) =
+        onchainJobRepository.findAll().filter { it.action == OnchainJobAction.UNPAUSE_CAMPAIGN && it.payloadJson.contains(campaignId.toString()) }
+
+    /**
+     * A paused campaign is not put back online while the collection is suspended for non-payment: it would be online
+     * with every donation refused. Status unchanged, no UNPAUSE job, nothing journaled (not a project review).
+     */
+    @Test
+    fun `resume - a suspension for non-payment keeps the campaign paused, without journal entry`() {
+        val campaignId = publishedThenPaused("Resume while suspended")
+        suspendForNonPayment(userId)
+        val journaled = complianceAuditLogService.findCampaignReviewHistory(campaignId).size
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.updateCampaign(userId, campaignId, UpdateCampaignRequest(status = CampaignStatus.LIVE))
+        }
+
+        assertEquals("Collection is suspended for non-payment: no campaign can go live", ex.message)
+        assertEquals(CampaignStatus.PAUSED, campaignService.getCampaign(userId, campaignId).status)
+        assertTrue(unpauseJobs(campaignId).isEmpty())
+        assertEquals(journaled, complianceAuditLogService.findCampaignReviewHistory(campaignId).size)
+    }
+
+    /** A revoked mandate suspends the collection: the paused campaign is not put back online either. */
+    @Test
+    fun `resume - a revoked direct debit mandate keeps the campaign paused`() {
+        val campaignId = publishedThenPaused("Resume after revocation")
+        val assoc = associationProfileRepository.findByUserId(userId).get()
+        directDebitMandateRepository.findByAssociationIdOrderByCreatedAtDesc(assoc.id!!).forEach {
+            it.status = org.commonlink.entity.DirectDebitMandateStatus.CANCELED
+            directDebitMandateRepository.save(it)
+        }
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.updateCampaign(userId, campaignId, UpdateCampaignRequest(status = CampaignStatus.LIVE))
+        }
+
+        assertEquals("An active direct debit mandate is required before going live", ex.message)
+        assertEquals(CampaignStatus.PAUSED, campaignService.getCampaign(userId, campaignId).status)
+    }
+
+    /** A lapse never stops a live campaign from collecting, so it does not block a resume either (only a publication). */
+    @Test
+    fun `resume - a lapsed direct debit mandate does not block`() {
+        val campaignId = publishedThenPaused("Resume with lapsed mandate")
+        val assoc = associationProfileRepository.findByUserId(userId).get()
+        directDebitMandateRepository.findByAssociationIdOrderByCreatedAtDesc(assoc.id!!).forEach {
+            it.signedAt = java.time.Instant.now().minus(java.time.Duration.ofDays(3 * 366))
+            directDebitMandateRepository.save(it)
+        }
+        assertTrue(directDebitMandateStandingService.standing(assoc.id!!).lapsed)
+
+        val result = campaignService.updateCampaign(userId, campaignId, UpdateCampaignRequest(status = CampaignStatus.LIVE))
+
+        assertEquals(CampaignStatus.LIVE, result.status)
+        assertEquals(1, unpauseJobs(campaignId).size)
+    }
+
+    /** In good standing, a paused campaign goes back online and its UNPAUSE job is enqueued. */
+    @Test
+    fun `resume - in good standing the campaign goes back online`() {
+        val campaignId = publishedThenPaused("Resume in good standing")
+
+        val result = campaignService.updateCampaign(userId, campaignId, UpdateCampaignRequest(status = CampaignStatus.LIVE))
+
+        assertEquals(CampaignStatus.LIVE, result.status)
+        assertEquals(1, unpauseJobs(campaignId).size)
+    }
+
+    /** The curator's move to LIVE checks the suspension too; the controller then enqueues nothing (it throws first). */
+    @Test
+    fun `adminTransition - LIVE while suspended for non-payment is refused`() {
+        val campaignId = publishedThenPaused("Admin unpause while suspended")
+        suspendForNonPayment(userId)
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.adminTransition(campaignId, CampaignStatus.LIVE)
+        }
+
+        assertEquals("Collection is suspended for non-payment: no campaign can go live", ex.message)
+        assertEquals(CampaignStatus.PAUSED, campaignService.getCampaign(userId, campaignId).status)
+    }
+
+    /**
+     * A draft is published by its association through every publication check (KYB, budget, terms...), never by an
+     * admin: the admin move to LIVE only resumes a paused campaign. Nothing enqueued, the campaign stays a draft.
+     */
+    @Test
+    fun `adminTransition - LIVE on a draft is refused`() {
+        val campaign = campaignService.createCampaign(userId, CreateCampaignRequest(name = "Admin publish draft", goal = BigDecimal("10000")))
+
+        val ex = assertThrows<UnprocessableEntityException> {
+            campaignService.adminTransition(campaign.id, CampaignStatus.LIVE)
+        }
+
+        assertEquals("Only a paused campaign can be put back online by an admin (current: DRAFT)", ex.message)
+        assertEquals(CampaignStatus.DRAFT, campaignService.getCampaign(userId, campaign.id).status)
+    }
+
+    /** Without suspension the curator's move to LIVE goes through. */
+    @Test
+    fun `adminTransition - LIVE in good standing goes through`() {
+        val campaignId = publishedThenPaused("Admin unpause in good standing")
+
+        campaignService.adminTransition(campaignId, CampaignStatus.LIVE)
+
+        assertEquals(CampaignStatus.LIVE, campaignService.getCampaign(userId, campaignId).status)
     }
 
     /** A mandate without signature, legal object or full head-office address cannot issue a complete receipt. */

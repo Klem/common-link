@@ -248,4 +248,55 @@ interface EmailService {
      * @param email The recipient, the debit date, the invoices debited that day and the mandate's references.
      */
     fun sendDirectDebitReminder(email: DirectDebitReminderEmail)
+
+    /**
+     * Sends the notice of the next presentation of a failed debit (billing sprint F6, e-mails 3, 4 and 5, and the retry
+     * of a debit not presented through no fault of the association). Throws when
+     * the send fails: the caller releases its lease and retries at the next pass.
+     *
+     * @param email The recipient, the invoice, the new date and the mandate's references.
+     */
+    fun sendDebitNotice(email: DebitNoticeEmail)
+
+    /**
+     * Sends the request to pay an invoice by transfer (billing sprint F6, e-mail 6). Throws when the send fails: the
+     * caller releases its lease and retries at the next pass.
+     *
+     * @param email The recipient, the invoice and our transfer details.
+     */
+    fun sendTransferDue(email: TransferDueEmail)
+
+    /**
+     * Sends the e-mail of a revoked direct debit mandate (billing sprint F6 bis, e-mail 7). Throws when the send fails:
+     * the caller releases its lease and retries at the next pass.
+     *
+     * @param email The recipient, the revocation, the suspension, the invoices to pay and our transfer details.
+     */
+    fun sendMandateRevoked(email: MandateRevokedEmail)
+
+    /**
+     * Sends the e-mail announcing the invoices due taken up on a newly signed direct debit mandate (billing sprint F6 bis,
+     * plan H; prior notification of their debits). Throws when the send fails: the caller releases its lease and
+     * retries at the next pass.
+     *
+     * @param email The recipient, the new mandate, the debit date and the invoices.
+     */
+    fun sendMandateSigned(email: MandateSignedEmail)
+
+    /**
+     * Sends the e-mail of a suspension of the collection for non-payment (Julian's text of 17/12/2026): the formal notice
+     * date, the suspension date, the invoices due and the Billing screen link; never the curator's reason. Throws when
+     * the send fails: the caller releases its lease and retries at the next sweep.
+     *
+     * @param email The recipient and the content.
+     */
+    fun sendCollectionSuspended(email: CollectionSuspendedEmail)
+
+    /**
+     * Sends the e-mail of the lifting of a suspension for non-payment (Julian's text of 17/12/2026: « La collecte de vos
+     * campagnes reprend »). Throws when the send fails: the caller releases its lease and retries at the next sweep.
+     *
+     * @param email The recipient.
+     */
+    fun sendCollectionResumed(email: CollectionResumedEmail)
 }

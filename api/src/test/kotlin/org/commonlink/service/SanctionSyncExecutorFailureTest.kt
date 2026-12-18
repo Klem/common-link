@@ -11,6 +11,7 @@ import org.commonlink.service.ComplianceAuditLogService.Companion.SANCTION_SYNC_
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -21,6 +22,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.DefaultTransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
+import java.time.LocalDate
 
 /**
  * Integration tests for [SanctionSyncExecutor] — failure path.
@@ -100,6 +102,25 @@ class SanctionSyncExecutorFailureTest {
         verify(exactly = 1) { runner.run() }
 
         // Cleanup — audit entries and the alert created by the failure
+        requiresNewTx.execute {
+            auditRepo.deleteAllById(newEntries.map { it.id })
+            alertRepo.deleteAll()
+        }
+    }
+
+    @Test
+    fun `publication applied with unreadable entries - success recorded, journaled and alerted`() {
+        every { runner.run() } returns SanctionIngestionResult(LocalDate.of(2026, 12, 9), unreadableEntries = 2)
+        val auditCountBefore = auditRepo.count()
+
+        executor.execute()
+
+        assertNotNull(stateRepo.findById(1.toShort()).orElseThrow().lastSuccessAt, "the readable entries are up to date")
+        val newEntries = auditRepo.findAllByOrderBySequenceNoAsc().drop(auditCountBefore.toInt())
+        val failure = newEntries.single { it.eventType == SANCTION_SYNC_FAILURE }
+        assertTrue(failure.payload.toString().contains("2 unreadable entries"))
+        assertEquals(1, newEntries.count { it.eventType == ALERT_OPENED })
+
         requiresNewTx.execute {
             auditRepo.deleteAllById(newEntries.map { it.id })
             alertRepo.deleteAll()

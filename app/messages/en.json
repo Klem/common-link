@@ -5,7 +5,6 @@
       "approved": "Dossier approved.",
       "cancel": "Cancel",
       "confirmApprove": "Confirm approval?",
-      "notPending": "This dossier is no longer pending — it may have been processed by someone else. Reloading...",
       "reasonLabel": "Rejection reason (required)",
       "reasonRequired": "Rejection reason is required.",
       "reasonTooLong": "Maximum 1000 characters.",
@@ -168,7 +167,7 @@
     },
     "qonto": {
       "title": "Qonto",
-      "subtitle": "Connection of CommonLink's Qonto organization: SEPA direct debit mandates, then invoicing.",
+      "subtitle": "Connection of CommonLink's Qonto organization: SEPA direct debit mandates, monthly invoices of the associations and their direct debit.",
       "loading": "Loading…",
       "loadError": "Unable to read the Qonto connection state.",
       "demoMode": "Demo mode",
@@ -443,7 +442,9 @@
       "serverError": "An error occurred. Please try again.",
       "sessionExpired": "Your session has expired. Please log in again.",
       "sirenAlreadyRegistered": "This SIREN is already linked to another association on CommonLink. Contact us if you think this is a mistake.",
-      "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us."
+      "sirenRnaMismatch": "According to the business registry, this SIREN belongs to an association other than your RNA number. Check it, or contact us.",
+      "billingInvoiceChanged": "This invoice changed in the meantime: the list was reloaded.",
+      "billingSuspensionChanged": "The association's situation changed in the meantime: the card was refreshed."
     },
     "landingConfigSaved": "Landing page updated.",
     "landingLogoSaved": "Logo saved.",
@@ -524,7 +525,11 @@
     "donorsExportError": "Could not download the donor list. Please try again.",
     "directDebitMandateSigned": "Direct debit mandate signed. A PDF copy is sent to you by e-mail.",
     "directDebitMandateReplaced": "New direct debit mandate signed, the previous one is revoked. A PDF copy is sent to you by e-mail.",
-    "directDebitMandateRevoked": "Direct debit mandate revoked. Collection is suspended."
+    "directDebitMandateRevoked": "Direct debit mandate revoked.",
+    "billingIbanCopied": "IBAN copied.",
+    "billingReferenceCopied": "Invoice number copied.",
+    "billingCopyFailed": "Could not copy. Select the text to copy it.",
+    "verificationNotPending": "This dossier is no longer pending — it may have been processed by someone else. Reloading..."
   },
   "compliance": {
     "alerts": {
@@ -621,7 +626,8 @@
           "SCHEDULE_MISSING": "Start or end date missing",
           "FISCAL_MANDATE_MISSING": "Fiscal mandate not signed",
           "RECEIPT_PREREQUISITES_MISSING": "Tax receipt information incomplete (signature, purpose or registered office address)",
-          "DIRECT_DEBIT_MANDATE_MISSING": "No SEPA direct debit mandate in force (never signed, revoked or lapsed)"
+          "DIRECT_DEBIT_MANDATE_MISSING": "No SEPA direct debit mandate in force (never signed, revoked or lapsed)",
+          "BILLING_SUSPENDED": "Collection suspended for non-payment by a curator"
         },
         "title": "Publish-attempt history"
       },
@@ -733,7 +739,16 @@
       "empty": "No entries.",
       "error": "Error loading audit log.",
       "loading": "Loading audit log...",
-      "title": "Recent audit log"
+      "pagination": {
+        "next": "Next page",
+        "pageOf": "Page {current} of {total}",
+        "previous": "Previous page"
+      },
+      "payload": {
+        "close": "Close",
+        "title": "Entry no. {seq} — {event}"
+      },
+      "title": "Audit log"
     },
     "dashboard": {
       "alertCount": {
@@ -1036,6 +1051,111 @@
         "invalidReason": "Reason refused: mandatory, {max} characters maximum.",
         "failed": "The change failed. Please try again.",
         "targetOption": "{provider} — {readiness}"
+      },
+      "billing": {
+        "title": "CommonLink invoices",
+        "caption": "The association's monthly CommonLink invoices",
+        "loading": "Loading invoices…",
+        "error": "Unable to load the association's invoices.",
+        "empty": "No CommonLink invoice for this association.",
+        "month": "Month",
+        "number": "Number",
+        "amount": "Amount incl. VAT",
+        "statusColumn": "Status",
+        "announcedDate": "Announced date",
+        "contestation": "Contestation",
+        "actions": "Action",
+        "sortAscendingAria": "Sort by {column}, ascending",
+        "sortDescendingAria": "Sort by {column}, descending",
+        "contestedOn": "Contested on {date}",
+        "contestHistory": {
+          "label": "Contestations of the invoice of {month}",
+          "messageSent": "Association's message sent on {date}, contestation recorded on {recordedOn} by {curator}.",
+          "acknowledgeBy": "Acknowledgement of receipt by {date}",
+          "answerBy": "Answer by {date}",
+          "lifted": "Resumed on {date} by {curator}.",
+          "answer": "Answer: {answer}"
+        },
+        "status": {
+          "CALCULATED": "Calculated, not issued yet",
+          "ISSUING": "Being issued",
+          "ISSUED": "Issued, not sent yet",
+          "SENT": "Sent",
+          "DEBITING": "Direct debit in progress",
+          "NOTICE_DUE": "New presentation to announce",
+          "TRANSFER_DUE": "To pay by bank transfer",
+          "PAID": "Paid",
+          "SETTLEMENT_FAILED": "Settlement failed",
+          "BLOCKED": "Blocked"
+        },
+        "transferReason": {
+          "POSTPONEMENT_FAILED": "The postponed direct debit failed too.",
+          "REFUND_WITHOUT_MANDATE": "The direct debit was refunded to the association and no direct debit mandate is in force any more.",
+          "MANDATE_REVOKED": "The direct debit was rejected: the direct debit mandate is revoked or blocked.",
+          "NO_MANDATE_IN_FORCE": "No direct debit mandate in force any more when the next presentation was due."
+        },
+        "settlementProblem": {
+          "NO_MANDATE_IN_FORCE": "No direct debit mandate in force on the debit date.",
+          "MANDATE_REPLACED": "Direct debit mandate signed after the invoice was sent: never announced, so not debited.",
+          "QONTO_INVOICE_NOT_PAYABLE": "The invoice can no longer be paid at Qonto (canceled).",
+          "DEBIT_REVERSED": "The direct debit was refunded to the association as unauthorised."
+        },
+        "announced": {
+          "DIRECT_DEBIT": "Direct debit on {date}",
+          "TRANSFER": "Bank transfer by {date}"
+        },
+        "action": {
+          "contest": "Contestation in progress",
+          "contestAria": "Contestation in progress: invoice of {month}",
+          "resume": "Resume",
+          "resumeAria": "Resume the invoice of {month}"
+        },
+        "confirm": {
+          "contestTitle": "Mark the invoice as contested",
+          "contestMessage": "Invoice no. {number} of {month}, {amount}. While the contestation is in progress, nothing is debited, reminded or announced to the association for this invoice. A scheduled direct debit is canceled at Qonto on the next pass; a direct debit already sent to the bank can no longer be stopped.",
+          "contestConfirm": "Confirm the contestation",
+          "resumeTitle": "Resume the invoice",
+          "resumeMessage": "Invoice no. {number} of {month}, {amount}. Settlement resumes where it stood. If the reminder date of the announced direct debit has passed, the invoice is presented again, for the same amount, with an e-mail to the association.",
+          "resumeConfirm": "Resume the invoice"
+        },
+        "contest": {
+          "messageSentOn": "Association's message sent on (required)",
+          "messageSentOnHint": "The delays of article 36 start on that day.",
+          "messageSentOnRequired": "Give the day the association sent its message.",
+          "messageSentOnInFuture": "The day it was sent cannot be after today.",
+          "invalidMessageSentOn": "Contestation refused: the day the message was sent is required and cannot be after today.",
+          "answer": "Answer given to the association (required)",
+          "answerHint": "{count} / {max} characters. Kept with the contestation.",
+          "answerRequired": "Give the answer given to the association.",
+          "answerTooLong": "The answer must not exceed {max} characters.",
+          "invalidAnswer": "Answer refused: it is required and must not exceed {max} characters."
+        },
+        "debitAlreadySent": "Invoice no. {number} of {month} contested, but its direct debit had already been sent to the bank: it can no longer be stopped. If the contestation is founded, the association is refunded by bank transfer, by hand.",
+        "toPayByTransferSince": "To pay by transfer since {date}",
+        "suspension": {
+          "error": "Unable to read the association's suspension for non-payment.",
+          "suspendedSince": "Collection suspended for non-payment since {date}, by {curator}.",
+          "reasonLine": "Reason: {reason}",
+          "formalNoticeLine": "Formal notice sent on {date}",
+          "suspend": "Suspend for non-payment",
+          "lift": "Lift the suspension",
+          "suspendTitle": "Suspend the collection for non-payment",
+          "suspendMessage": "Donations to the association's campaigns are refused and no campaign can be published while the suspension lasts; the campaigns keep their status. The formal notice must have been sent at least 15 days before. An e-mail tells the association of the suspension (within the hour, without the reason). The suspension is lifted automatically as soon as nothing is due any more: no invoice “To pay by transfer”, nor any invoice taken up on a new direct debit mandate and not paid yet; an e-mail then tells the association, unless its collection stays stopped for another reason.",
+          "suspendConfirm": "Suspend the collection",
+          "liftTitle": "Lift the suspension for non-payment",
+          "liftMessage": "The suspension for non-payment is lifted, even if invoices remain due (for example after a payment plan): donation collection and campaign publication resume, unless they stay stopped for another reason (direct debit mandate revoked, association suspended by compliance). An e-mail tells the association that the collection resumes (within the hour), except in that case. If the suspension e-mail had not left yet, neither e-mail is sent.",
+          "liftConfirm": "Lift the suspension",
+          "reason": "Reason (required)",
+          "reasonHint": "{count} / {max} characters. Kept in the compliance log, never sent to the association.",
+          "reasonRequired": "Give the reason.",
+          "reasonTooLong": "The reason must not exceed {max} characters.",
+          "invalidReason": "Reason refused: it is required and must not exceed {max} characters.",
+          "formalNotice": "Formal notice sent on (required)",
+          "formalNoticeHint": "The suspension is allowed {days} days after the formal notice was sent.",
+          "formalNoticeRequired": "Give the day the formal notice was sent.",
+          "formalNoticeInFuture": "The formal notice date cannot be after today.",
+          "formalNoticeTooRecent": "Formal notice too recent: the suspension is allowed from {date}, {days} days after the notice."
+        }
       }
     },
     "freezeScreen": {
@@ -1221,7 +1341,7 @@
           },
           "legalText": {
             "object": {
-              "body": "By the electronic signature below, the association mandates CommonLink (SAS, RCS Bordeaux) to issue, in its name and on its behalf, tax receipts relating to donations received via the platform.",
+              "body": "By the electronic signature below, the association mandates CommonLink (SAS, RCS Antibes 105 153 928) to issue, in its name and on its behalf, tax receipts relating to donations received via the platform.",
               "title": "Mandate object."
             },
             "responsibility": {
@@ -1437,7 +1557,7 @@
               "required": "Enter the place of signature."
             },
             "tooLong": "{max} characters at most.",
-            "authorised": "I am authorised to approve direct debits on the account of the association {name}.",
+            "authorised": "I am authorised to approve direct debits on the account of {name}.",
             "authorisedRequired": "Tick this box to sign the direct debit mandate.",
             "submit": "Sign the direct debit mandate",
             "opening": "Opening the Qonto page…",
@@ -1447,14 +1567,15 @@
           },
           "signing": {
             "title": "Signature in progress on the Qonto page",
-            "replacingTitle": "New direct debit mandate awaiting signature",
+            "replacingTitle": "New direct debit mandate to sign",
             "text": "Finish signing on the Qonto page opened in another tab.",
             "replacingText": "The current direct debit mandate stays active until the new one is signed, then it is revoked.",
             "update": "This tab updates as soon as Qonto confirms the signature.",
             "requested": "Requested on {date} at {time} by {name}, {role}.",
             "suspended": "Collection for your campaigns stays suspended until this signature.",
             "resume": "Resume the signature",
-            "resumeNote": "Reopens the Qonto page in a new tab."
+            "resumeNote": "Reopens the Qonto page in a new tab.",
+            "cancelRequest": "Cancel this request"
           },
           "active": {
             "title": "Active direct debit mandate",
@@ -1478,7 +1599,7 @@
             "lapsedSince": "Lapsed since",
             "revokedOn": "Revoked on"
           },
-          "pdf": "Download the direct debit mandate (PDF)",
+          "pdf": "Direct debit mandate summary (PDF)",
           "change": "Change account",
           "revoke": "Revoke the direct debit mandate",
           "lapsed": {
@@ -1488,13 +1609,14 @@
           },
           "revoked": {
             "warning": "Direct debit mandate revoked on {date}. Collection for your campaigns is suspended.",
-            "invoices": "Invoices already issued remain due and are paid by bank transfer.",
+            "invoices": "Invoices due are paid by bank transfer. Bank details are in the detail of each invoice.",
             "signNew": "Sign a new direct debit mandate",
-            "title": "Revoked direct debit mandate"
+            "title": "Revoked direct debit mandate",
+            "byAssociation": "Direct debit mandate revoked on {date}. Sign a new one before publishing a campaign."
           },
           "revokeModal": {
             "title": "Revoke the direct debit mandate?",
-            "suspend": "Collection for your campaigns will be suspended until a new direct debit mandate is signed.",
+            "text": "You will have to sign a new direct debit mandate before publishing a campaign.",
             "cancel": "Cancel",
             "confirm": "Confirm the revocation",
             "close": "Close"
@@ -1505,8 +1627,14 @@
             "bankFirst": "First complete the \"Donation collection\" step.",
             "stateChanged": "Your direct debit mandate changed in the meantime: the tab is up to date.",
             "notCancelable": "This direct debit mandate cannot be canceled because a direct debit is being processed. Please try again later.",
-            "generic": "Something went wrong. Please try again in a moment."
-          }
+            "generic": "Something went wrong. Please try again in a moment.",
+            "blockedByCampaign": "The direct debit mandate cannot be revoked while a campaign is published or paused.",
+            "blockedByInvoice": "The direct debit mandate cannot be revoked while an invoice remains to be paid."
+          },
+          "revokeHint": "Revocation is possible when no campaign is published or paused and no invoice is due.",
+          "nonPaymentSuspended": "Donation collection for your campaigns suspended since {date}. It resumes as soon as your invoices due are paid.",
+          "nonPaymentSuspendedTransfer": "Bank transfer details in the detail of each invoice.",
+          "nonPaymentSuspendedDebit": "They will be debited on {date}."
         },
         "sirenFinalOnceSaved": "Once saved, the SIREN can no longer be changed."
       },
@@ -1901,6 +2029,120 @@
             "q": "Operation date, payment date: what is the difference?",
             "text": "<strong>Operation date</strong>: the day of the donation, or of the execution of a payment. <strong>Payment date</strong>: the day the money reached your account (for a HelloAsso donation, the day HelloAsso transferred it) or left it. For a payment, both dates are the same. The BasiCompta file holds both; in your own format, add the « Payment date » column."
           }
+        }
+      },
+      "billing": {
+        "title": "Billing",
+        "estimate": {
+          "title": "This month",
+          "period": "{month}, current month",
+          "unit": "excl. VAT, estimated",
+          "sub": "{total} incl. VAT on {base} of donations",
+          "none": "No donation collected this month.",
+          "nextNone": "No invoice on {month} 1 without a donation.",
+          "nextDebit": "Invoice on {invoiceMonth} 1, direct debit on {debitMonth} 15.",
+          "nextTransfer": "Invoice on {month} 1, to pay by bank transfer.",
+          "show": "{count, plural, one {Show this month's donation} other {Show this month's # donations}}",
+          "hide": "Hide the donations",
+          "donationsCaption": "Donations of the current month",
+          "loading": "Loading the estimate…",
+          "loadError": "The estimate of the month could not be loaded. Please try again in a few moments."
+        },
+        "pay": {
+          "title": "How you pay",
+          "activeLead": "Direct debit on the 15th of every month.",
+          "account": "Debited account",
+          "changeAccount": "Change account",
+          "how": "How does it work?",
+          "step1": "<strong>On the 1st of the month.</strong> You receive the previous month's invoice by e-mail, with the amount and the date of the direct debit.",
+          "step2": "<strong>5 days before.</strong> Reminder by e-mail.",
+          "step3": "<strong>On the 15th.</strong> Direct debit from your account.",
+          "step4": "<strong>Funds received.</strong> The invoice turns to \"Paid\".",
+          "refusedNote": "<strong>If your bank refuses:</strong> a new attempt announced by e-mail at least 10 days ahead, then postponed to the next direct debit.",
+          "mandate": "Direct debit mandate",
+          "signedOn": "Signed on {date}",
+          "rum": "Direct debit mandate reference (UMR)",
+          "revokedByAssociation": "Direct debit mandate revoked on {date}. Sign a new one before publishing a campaign.",
+          "revoked": "Direct debit mandate revoked on {date}. Donation collection for your campaigns is suspended.",
+          "revokedTransfer": "Invoices due are paid by bank transfer. Bank details in each invoice's detail.",
+          "signNew": "Sign a new direct debit mandate",
+          "noneLead": "No direct debit mandate signed. It is required to publish a campaign.",
+          "sign": "Sign the direct debit mandate",
+          "inProgressLead": "Direct debit mandate signature in progress on the Qonto page.",
+          "view": "View the direct debit mandate",
+          "lapsed": "Direct debit mandate lapsed since {date}. Sign a new one before publishing your next campaign.",
+          "loading": "Loading the direct debit mandate…",
+          "loadError": "Your direct debit mandate could not be loaded. Please try again in a few moments.",
+          "nonPaymentSuspended": "Donation collection for your campaigns suspended since {date}. It resumes as soon as your invoices due are paid.",
+          "nonPaymentSuspendedTransfer": "Bank transfer details in the detail of each invoice.",
+          "nonPaymentSuspendedDebit": "They will be debited on {date}."
+        },
+        "invoices": {
+          "title": "Your invoices",
+          "caption": "Your monthly invoices",
+          "month": "Month",
+          "amount": "Amount incl. VAT",
+          "status": "Status",
+          "download": "Download",
+          "sortAscendingAria": "Sort by {column}, ascending",
+          "sortDescendingAria": "Sort by {column}, descending",
+          "loading": "Loading the invoices…",
+          "empty": "No invoice yet.",
+          "loadError": "Your invoices could not be loaded. Please try again in a few moments.",
+          "pdf": "PDF",
+          "pdfAria": "Download the invoice of {month} (PDF)",
+          "pagination": "Invoice pagination",
+          "previous": "Previous",
+          "next": "Next",
+          "pageOf": "Page {page} of {totalPages}"
+        },
+        "status": {
+          "DEBIT_SCHEDULED": "Direct debit scheduled on {date}",
+          "DEBIT_SENT": "Direct debit sent on {date}",
+          "SETTLED": "Paid on {date}",
+          "REFUSED_RETRY": "Refused, new attempt on {date}",
+          "REFUNDED_RETRY": "Refunded by your bank, new attempt on {date}",
+          "POSTPONED": "Postponed to the direct debit of {date}",
+          "REFUSED": "Refused",
+          "REFUNDED": "Refunded by your bank",
+          "CONTESTED": "Disputed",
+          "TO_PAY_BY_TRANSFER": "To pay by bank transfer"
+        },
+        "statusUndated": {
+          "DEBIT_SCHEDULED": "Direct debit scheduled",
+          "DEBIT_SENT": "Direct debit sent",
+          "SETTLED": "Paid",
+          "POSTPONED": "Postponed to the next direct debit"
+        },
+        "detail": {
+          "title": "Invoice no. {number}",
+          "loading": "Loading the invoice…",
+          "loadError": "The detail of this invoice could not be loaded. Please try again in a few moments.",
+          "designation": "Description",
+          "amount": "Amount",
+          "monthLine": "{rate} excl. VAT of the donations collected from {from} to {to} (base: {base})",
+          "lateLine": "Donations collected in {month} not invoiced until now (base: {base})",
+          "vat": "VAT ({rate})",
+          "total": "Total incl. VAT",
+          "monthDonations": "Donations of the month",
+          "lateDonations": "Donations of {month} not invoiced until now",
+          "date": "Date",
+          "campaign": "Campaign",
+          "donation": "Donation",
+          "donationsTotal": "Total of the donations (base)",
+          "contested": "We will not debit it before answering you.",
+          "transfer": "Pay by bank transfer",
+          "beneficiary": "Beneficiary",
+          "iban": "IBAN",
+          "bic": "BIC",
+          "transferAmount": "Amount",
+          "reference": "Reference",
+          "copy": "Copy",
+          "copyIbanAria": "Copy the IBAN",
+          "copyReferenceAria": "Copy the transfer reference",
+          "transferNote": "The invoice number is the transfer reference.",
+          "transferEarly": "Pay earlier by bank transfer",
+          "transferEarlyNote": "Make the transfer by {date} at the latest. After that date, the direct debit goes ahead anyway, and we refund your transfer."
         }
       }
     },
@@ -2490,7 +2732,9 @@
           "mandateMissing": "Fiscal mandate not signed — required to publish",
           "directDebitMissing": "Direct debit mandate not signed — required to publish",
           "directDebitLapsed": "Direct debit mandate lapsed (no direct debit for 36 months) — to renew before publishing",
-          "signDirectDebit": "Sign"
+          "signDirectDebit": "Sign",
+          "billingSuspended": "Your collection is suspended: you will be able to publish as soon as your invoices due are paid.",
+          "viewBilling": "View billing"
         },
         "add": "Add",
         "cgu": {
@@ -2945,7 +3189,8 @@
       "payees": "Beneficiaries",
       "reporting": "Reporting",
       "settings": "Settings",
-      "accounting": "Accounting"
+      "accounting": "Accounting",
+      "billing": "Billing"
     },
     "payees": {
       "addPayee": "Add a beneficiary",
@@ -4254,7 +4499,7 @@
           "fees": {
             "q": "How much does it cost?",
             "payment": "<strong>On the payment side, nothing</strong>: HelloAsso charges your association no fees.",
-            "platform": "CommonLink charges a commission of 8% excl. VAT (9.6% incl. VAT) on donations paid during the month. It is invoiced separately on the 1st of the following month and collected by direct debit on the 15th, so you can use the money before paying it. It is never deducted from donations."
+            "platform": "CommonLink charges 8% excl. VAT (9.6% incl. VAT) of the donations collected during the month. An invoice is sent to you on the 1st of the following month, then collected on the 15th under the SEPA direct debit mandate you sign before publishing a campaign: you therefore use the money collected before paying the invoice. A bank transfer is only requested if the direct debit cannot be made. Nothing is ever deducted from donations."
           },
           "whyKey": {
             "q": "Why a key, and not a “Log in” button?",

@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.entity.DirectDebitMandateStatus.APPROVED
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus.CANCELED
 import org.commonlink.entity.DirectDebitMandateStatus.CREATION_FAILED
 import org.commonlink.entity.DirectDebitMandateStatus.DECLINED
@@ -64,6 +65,12 @@ class DirectDebitMandateTransition(
  * mandate; S6.1, decision 26): the previous one becomes [REPLACED] in the same transaction, before the new one is
  * written (`uq_direct_debit_mandates_approved` allows one [APPROVED] row and PostgreSQL checks it row by row), and
  * [DirectDebitMandateReplacedEvent] has it canceled at Qonto after the commit.
+ *
+ * **End reason** (billing sprint F6 bis): a signed mandate leaving for [CANCELED] gets its `end_reason` here, from the
+ * reason its caller wrote before calling Qonto ([requestEnd]), so that a webhook or the daily re-read applying the
+ * cancellation first still records the right one; without a request, [DirectDebitMandateEndReason.CANCELED_OUTSIDE]
+ * (canceled outside the platform), or [DirectDebitMandateEndReason.REPLACED] for a replaced mandate. A replacement writes
+ * [DirectDebitMandateEndReason.REPLACED] at once. An end reason once written is never overwritten.
  */
 @Service
 class DirectDebitMandateStateApplier(
@@ -121,7 +128,8 @@ class DirectDebitMandateStateApplier(
      * Applies [qonto] (a creation or re-read answer) to mandate [mandateId].
      *
      * On an [allowed] move, writes the status and what Qonto returns (mandate and client ids, RUM, signature date,
-     * IBAN), and `revoked_at` when a signed mandate becomes [CANCELED]. Without a move, only fills fields still empty.
+     * IBAN), `revoked_at` when a signed mandate becomes [CANCELED], and the end reason of a signed or replaced mandate
+     * becoming [CANCELED] ([endReasonOf]). Without a move, only fills fields still empty.
      * A move to [APPROVED] publishes [DirectDebitMandateApprovedEvent], in this transaction; it first replaces the
      * association's previous [APPROVED] mandate, if any ([replacePrevious]).
      *
@@ -146,6 +154,7 @@ class DirectDebitMandateStateApplier(
             signatureInstantOf(qonto.signatureDate)?.let { mandate.signedAt = it }
             qonto.iban?.let { mandate.iban = it }
             if (from == APPROVED && target == CANCELED) mandate.revokedAt = now
+            if (target == CANCELED && mandate.endReason == null) endReasonOf(mandate, from)?.let { mandate.endReason = it }
             mandate.status = target
             DirectDebitMandateTransition(mandateId, from, target)
         } else {
@@ -158,6 +167,37 @@ class DirectDebitMandateStateApplier(
         if (transition.changed) log.info("Direct debit mandate {}: {} → {}", mandateId, from, transition.to)
         if (transition.changed && transition.to == APPROVED) events.publishEvent(DirectDebitMandateApprovedEvent(mandateId))
         return transition
+    }
+
+    /**
+     * Writes [reason] as the end requested for mandate [mandateId], before its caller asks Qonto to cancel it: the move
+     * to [CANCELED], whichever path applies it, records it as the end reason. Committed on its own (no caller
+     * transaction: the cancellation is an HTTP call).
+     *
+     * @throws NotFoundException when the mandate does not exist.
+     */
+    @Transactional
+    fun requestEnd(mandateId: UUID, reason: DirectDebitMandateEndReason) {
+        val mandate = lock(mandateId)
+        mandate.endReasonRequested = reason
+        mandate.updatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        mandateRepository.save(mandate)
+    }
+
+    /**
+     * Withdraws the end [reason] requested for mandate [mandateId] when Qonto refused the cancellation (or still shows
+     * the mandate in force): a later cancellation outside the platform must not inherit it. Another request, or none, is
+     * left as is.
+     *
+     * @throws NotFoundException when the mandate does not exist.
+     */
+    @Transactional
+    fun withdrawEndRequest(mandateId: UUID, reason: DirectDebitMandateEndReason) {
+        val mandate = lock(mandateId)
+        if (mandate.endReasonRequested != reason) return
+        mandate.endReasonRequested = null
+        mandate.updatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        mandateRepository.save(mandate)
     }
 
     /**
@@ -205,6 +245,7 @@ class DirectDebitMandateStateApplier(
         if (previous.status != APPROVED) return
         previous.status = REPLACED
         previous.revokedAt = now
+        if (previous.endReason == null) previous.endReason = DirectDebitMandateEndReason.REPLACED
         previous.updatedAt = now
         mandateRepository.saveAndFlush(previous)
         log.info("Direct debit mandate {}: APPROVED → REPLACED by {}", previousId, mandate.id)
@@ -222,6 +263,18 @@ class DirectDebitMandateStateApplier(
         log.info("Direct debit mandate {}: REQUESTED → CREATION_FAILED", mandateId)
         return DirectDebitMandateTransition(mandateId, from, CREATION_FAILED)
     }
+
+    /**
+     * The end reason of [mandate] moving from [from] to [CANCELED]: the requested one, else
+     * [DirectDebitMandateEndReason.REPLACED] for a replaced mandate, [DirectDebitMandateEndReason.CANCELED_OUTSIDE] for a
+     * signed one; null for a mandate never signed (a request canceled before its signature has no end reason).
+     */
+    private fun endReasonOf(mandate: DirectDebitMandate, from: DirectDebitMandateStatus): DirectDebitMandateEndReason? =
+        when (from) {
+            APPROVED -> mandate.endReasonRequested ?: DirectDebitMandateEndReason.CANCELED_OUTSIDE
+            REPLACED -> DirectDebitMandateEndReason.REPLACED
+            else -> null
+        }
 
     /** Fills the Qonto fields of [mandate] that are still empty; never overwrites one. */
     private fun fillEmpty(mandate: DirectDebitMandate, qonto: QontoMandate) {

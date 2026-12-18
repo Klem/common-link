@@ -76,13 +76,16 @@ class HelloAssoDonationFundsRepositoryTest : RealPostgresTest() {
         val atProvider = tracked(campaignA, FundsState.AT_PROVIDER)
         val preparing = tracked(campaignA, FundsState.PAYOUT_PREPARING)
         val inTransit = tracked(campaignA, FundsState.IN_TRANSIT)
-        tracked(campaignA, FundsState.AVAILABLE, availableAt = Instant.now())
-        tracked(campaignA, FundsState.WITHDRAWN)
+        val available = tracked(campaignA, FundsState.AVAILABLE, availableAt = Instant.now())
+        val withdrawn = tracked(campaignA, FundsState.WITHDRAWN)
         val other = tracked(campaignOther, FundsState.AT_PROVIDER)
         entityManager.flush()
         entityManager.clear()
 
-        val all = fundsRepository.findTrackable().map { it.donationId }
+        // findTrackable reads every association: the container is shared with the other RealPostgresTest classes, whose
+        // committed rows may be trackable too, so only this test's rows are compared.
+        val ours = setOf(atProvider, preparing, inTransit, available, withdrawn, other).map { it.donationId }.toSet()
+        val all = fundsRepository.findTrackable().map { it.donationId }.filter { it in ours }
         assertEquals(setOf(atProvider.donationId, preparing.donationId, inTransit.donationId, other.donationId), all.toSet())
         assertEquals(associationA, fundsRepository.findTrackable().first { it.donationId == atProvider.donationId }.donation.campaign.association.id)
 

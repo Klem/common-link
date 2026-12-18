@@ -178,6 +178,59 @@ class BillingInvoiceRepositoryTest(
     }
 
     @Test
+    fun `revocation guard reads - published campaign, invoice not paid, donation still to bill since the floor`() {
+        val id = association.id!!
+        assertTrue(campaignRepository.existsByAssociationIdAndStatusIn(id, setOf(CampaignStatus.LIVE, CampaignStatus.PAUSED)))
+        assertFalse(campaignRepository.existsByAssociationIdAndStatusIn(id, setOf(CampaignStatus.PAUSED, CampaignStatus.REVERT_REQUESTED)))
+
+        assertFalse(invoiceRepository.existsByAssociationIdAndStatusNot(id, BillingInvoiceStatus.PAID))
+        val paid = persisted(invoice(id, YearMonth.of(2026, 11)).apply { status = BillingInvoiceStatus.PAID })
+        assertFalse(invoiceRepository.existsByAssociationIdAndStatusNot(id, BillingInvoiceStatus.PAID))
+        persisted(invoice(id, YearMonth.of(2026, 12)).apply { status = BillingInvoiceStatus.SENT })
+        assertTrue(invoiceRepository.existsByAssociationIdAndStatusNot(id, BillingInvoiceStatus.PAID))
+
+        donation(floor.minusSeconds(1))
+        donation(null)
+        assertFalse(invoiceRepository.existsBillableDonationSince(id, floor))
+        val billed = donation(floor)
+        linked(billed, paid)
+        assertFalse(invoiceRepository.existsBillableDonationSince(id, floor))
+        donation(floor.plusSeconds(1))
+        assertTrue(invoiceRepository.existsBillableDonationSince(id, floor))
+        assertFalse(invoiceRepository.existsBillableDonationSince(association("billing-guard-other").id!!, floor))
+    }
+
+    @Test
+    fun `invoices of e-mail 7 - to pay by transfer or sent as a transfer invoice, not contested, numbered, oldest month first`() {
+        val id = association.id!!
+        fun numbered(month: YearMonth, status: BillingInvoiceStatus, settlement: BillingInvoiceSettlement? = null) =
+            persisted(
+                invoice(id, month).apply {
+                    this.status = status
+                    qontoInvoiceNumber = "F-$month"
+                    announcedSettlement = settlement
+                },
+            )
+        val transferDue = numbered(YearMonth.of(2026, 10), BillingInvoiceStatus.TRANSFER_DUE)
+        val transferInvoice = numbered(YearMonth.of(2026, 9), BillingInvoiceStatus.SENT, BillingInvoiceSettlement.TRANSFER)
+        numbered(YearMonth.of(2026, 8), BillingInvoiceStatus.SENT, BillingInvoiceSettlement.DIRECT_DEBIT)
+        numbered(YearMonth.of(2026, 7), BillingInvoiceStatus.PAID, BillingInvoiceSettlement.TRANSFER)
+        numbered(YearMonth.of(2026, 6), BillingInvoiceStatus.SETTLEMENT_FAILED)
+        persisted(invoice(id, YearMonth.of(2026, 5)).apply { status = BillingInvoiceStatus.TRANSFER_DUE })
+        numbered(YearMonth.of(2026, 4), BillingInvoiceStatus.TRANSFER_DUE).apply {
+            contestedAt = now
+            contestedBy = UUID.randomUUID()
+            entityManager.flush()
+        }
+        persisted(invoice(association("billing-email7-other").id!!, YearMonth.of(2026, 10)).apply {
+            status = BillingInvoiceStatus.TRANSFER_DUE
+            qontoInvoiceNumber = "F-other"
+        })
+
+        assertEquals(listOf(transferInvoice.id, transferDue.id), invoiceRepository.findPayableByTransfer(id).map { it.id })
+    }
+
+    @Test
     fun `unbilled below floor - counted per association, billed and recent donations not counted`() {
         donation(floor.minusSeconds(1))
         donation(floor.minus(40, ChronoUnit.DAYS))

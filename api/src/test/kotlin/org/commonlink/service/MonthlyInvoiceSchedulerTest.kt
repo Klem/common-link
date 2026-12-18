@@ -18,7 +18,8 @@ import java.time.Duration
  * with the same defaults in the three yml files as in [BillingProperties], disabled in tests; the issue pass (F4) runs
  * after the pass of the 1st, each failure alerted on its own, never escaping the scheduler thread and never stopping the
  * other pass; the issue switches of F4 per environment (C14, C21); the debit pass (F5, C89) runs last, alerted with
- * its own kind, and its switch is on in production only (C90).
+ * its own kind, and its switch is on in production only (C90); the suspension e-mails (17/12/2026) are a step of their
+ * own after it, whatever it did.
  */
 class MonthlyInvoiceSchedulerTest {
 
@@ -27,14 +28,15 @@ class MonthlyInvoiceSchedulerTest {
     private fun yml(file: String) = javaClass.classLoader.getResource(file)!!.readText()
 
     @Test
-    fun `interval and initial delay are the bare configured properties, set in the 3 yml files`() {
+    fun `interval and initial delay are the bare configured properties, set in the 3 yml files - one hour in prod`() {
         val sweep = MonthlyInvoiceScheduler::class.java.getMethod("sweep").getAnnotation(Scheduled::class.java)
 
         assertEquals("\${app.billing.invoice-sweep.delay:PT15M}", sweep.fixedDelayString)
         assertEquals("\${app.billing.invoice-sweep.initial-delay:PT5M}", sweep.initialDelayString)
         ymlFiles.forEach { file ->
             val yml = yml(file)
-            assertTrue(yml.contains("delay: \${BILLING_INVOICE_SWEEP_DELAY:PT15M}"), file)
+            val delay = if (file == "application-prod.yml") "PT1H" else "PT15M"
+            assertTrue(yml.contains("delay: \${BILLING_INVOICE_SWEEP_DELAY:$delay}"), file)
             assertTrue(yml.contains("initial-delay: \${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}"), file)
             assertTrue(yml.contains("grace: \${BILLING_INVOICE_SWEEP_GRACE:PT1H}"), file)
             assertTrue(yml.contains("enabled: \${BILLING_INVOICE_SWEEP_ENABLED:true}"), file)
@@ -52,15 +54,15 @@ class MonthlyInvoiceSchedulerTest {
     }
 
     /**
-     * C14: off locally and on staging, on in production; e-invoicing off on staging only; the dashboard home as the
-     * e-mail's link everywhere, the Billing tab not existing yet (C21, conventions review R6).
+     * C14: off locally and on staging, on in production; e-invoicing off on staging only; the Billing screen as the
+     * e-mail's link everywhere (billing sprint F8).
      */
     @Test
     fun `issue switches per environment - Kotlin defaults off, local off, staging off, prod on`() {
         val defaults = BillingProperties().invoiceIssue
         assertFalse(defaults.enabled)
         assertFalse(defaults.eInvoicingEnabled)
-        assertEquals("/fr/dashboard/association", defaults.invoicesPagePath)
+        assertEquals("/fr/dashboard/association/billing", defaults.invoicesPagePath)
 
         val expected = mapOf(
             "application.yml" to ("false" to "true"),
@@ -71,8 +73,7 @@ class MonthlyInvoiceSchedulerTest {
             val yml = yml(file)
             assertTrue(yml.contains("enabled: \${BILLING_INVOICE_ISSUE_ENABLED:${switches.first}}"), file)
             assertTrue(yml.contains("e-invoicing-enabled: \${BILLING_E_INVOICING_ENABLED:${switches.second}}"), file)
-            assertTrue(yml.contains("invoices-page-path: \${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}"), file)
-            assertFalse(yml.contains("dashboard/association/billing"), "$file: the Billing tab does not exist yet")
+            assertTrue(yml.contains("invoices-page-path: \${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}"), file)
         }
     }
 
@@ -98,13 +99,41 @@ class MonthlyInvoiceSchedulerTest {
         val debit = mockk<BillingDebitService>()
         every { debit.runPending() } returns null
 
-        MonthlyInvoiceScheduler(service, issue, debit, mockk(relaxed = true)).sweep()
+        MonthlyInvoiceScheduler(service, issue, debit, mockk(relaxed = true), mockk(relaxed = true)).sweep()
 
         verifyOrder {
             service.run()
             issue.issuePending()
             debit.runPending()
         }
+    }
+
+    @Test
+    fun `the suspension e-mails leave after the debit pass - even when it did nothing (debits off, Qonto unusable) or failed`() {
+        val debit = mockk<BillingDebitService>()
+        val notices = mockk<BillingSuspensionNoticeService>()
+        every { notices.sendDue() } returns 1
+        listOf<() -> BillingDebitPassReport?>({ null }, { throw IllegalStateException("database down") }).forEach { outcome ->
+            every { debit.runPending() } answers { outcome() }
+            MonthlyInvoiceScheduler(mockk(relaxed = true), mockk(relaxed = true), debit, notices, mockk(relaxed = true)).sweep()
+        }
+        verify(exactly = 2) { notices.sendDue() }
+        verifyOrder {
+            debit.runPending()
+            notices.sendDue()
+        }
+    }
+
+    @Test
+    fun `failed suspension e-mails are alerted with their own kind, never thrown to the scheduler thread`() {
+        val notices = mockk<BillingSuspensionNoticeService>()
+        val alerts = mockk<TechnicalAlertService>(relaxed = true)
+        val failure = IllegalStateException("database down")
+        every { notices.sendDue() } throws failure
+
+        MonthlyInvoiceScheduler(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), notices, alerts).sweep()
+
+        verify(exactly = 1) { alerts.reportFailure(TechnicalAlertKind.BILLING_SUSPENSION_NOTICE_WAITING, null, null, failure) }
     }
 
     @Test
@@ -116,7 +145,7 @@ class MonthlyInvoiceSchedulerTest {
         every { service.run() } throws failure
         every { issue.issuePending() } returns null
 
-        MonthlyInvoiceScheduler(service, issue, mockk(relaxed = true), alerts).sweep()
+        MonthlyInvoiceScheduler(service, issue, mockk(relaxed = true), mockk(relaxed = true), alerts).sweep()
 
         verify(exactly = 1) { service.run() }
         verify(exactly = 1) { issue.issuePending() }
@@ -132,7 +161,7 @@ class MonthlyInvoiceSchedulerTest {
         every { service.run() } returns null
         every { issue.issuePending() } throws failure
 
-        MonthlyInvoiceScheduler(service, issue, mockk(relaxed = true), alerts).sweep()
+        MonthlyInvoiceScheduler(service, issue, mockk(relaxed = true), mockk(relaxed = true), alerts).sweep()
 
         verify(exactly = 1) { alerts.reportFailure(TechnicalAlertKind.BILLING_INVOICE_ISSUE_PASS_FAILED, null, null, failure) }
         verify(exactly = 0) { alerts.reportFailure(TechnicalAlertKind.BILLING_INVOICE_PASS_FAILED, any(), any(), any()) }
@@ -149,7 +178,7 @@ class MonthlyInvoiceSchedulerTest {
         every { issue.issuePending() } returns null
         every { debit.runPending() } throws failure
 
-        MonthlyInvoiceScheduler(service, issue, debit, alerts).sweep()
+        MonthlyInvoiceScheduler(service, issue, debit, mockk(relaxed = true), alerts).sweep()
 
         verify(exactly = 1) { issue.issuePending() }
         verify(exactly = 1) { alerts.reportFailure(TechnicalAlertKind.BILLING_DEBIT_PASS_FAILED, null, null, failure) }
@@ -157,9 +186,9 @@ class MonthlyInvoiceSchedulerTest {
     }
 
     @Test
-    fun `debit switch per environment - Kotlin default off, local off, staging off, prod on`() {
+    fun `debit switch per environment - Kotlin default off, local on, staging off, prod on`() {
         assertFalse(BillingProperties().debit.enabled)
-        mapOf("application.yml" to "false", "application-staging.yml" to "false", "application-prod.yml" to "true")
+        mapOf("application.yml" to "true", "application-staging.yml" to "false", "application-prod.yml" to "true")
             .forEach { (file, enabled) ->
                 val yml = yml(file)
                 assertTrue(yml.contains("enabled: \${BILLING_DEBIT_ENABLED:$enabled}"), file)

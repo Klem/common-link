@@ -33,6 +33,12 @@ export const DirectDebitMandateErrorCode = {
   MANDATE_NOT_CANCELABLE: 'MANDATE_NOT_CANCELABLE',
   NO_ACTIVE_MANDATE: 'NO_ACTIVE_MANDATE',
   SIGNATURE_LINK_EXPIRED: 'SIGNATURE_LINK_EXPIRED',
+  /** Revocation refused while a signed mandate must stay in force: a campaign is published or paused (F6 bis). */
+  REVOCATION_BLOCKED_BY_CAMPAIGN: 'REVOCATION_BLOCKED_BY_CAMPAIGN',
+  /** Revocation refused while a signed mandate must stay in force: an invoice is not paid, or a donation is still to bill. */
+  REVOCATION_BLOCKED_BY_INVOICE: 'REVOCATION_BLOCKED_BY_INVOICE',
+  /** « Annuler cette demande » with no request awaiting its signature: it was signed, expired or canceled meanwhile (Q6). */
+  NO_PENDING_REQUEST: 'NO_PENDING_REQUEST',
   /** Answered by the Qonto connection check shared with the curator endpoints (`QontoErrorCode` in the API). */
   QONTO_NOT_CONFIGURED: 'QONTO_NOT_CONFIGURED',
 } as const;
@@ -45,6 +51,16 @@ export type DirectDebitMandateErrorCode = typeof DirectDebitMandateErrorCode[key
 export const SIGNER_NAME_MAX = 255;
 export const SIGNER_ROLE_MAX = 100;
 export const SIGNATURE_PLACE_MAX = 100;
+
+/** What keeps the signed mandate in force (`DirectDebitMandateRevocationBlocker` in the API, F6 bis). */
+export const DirectDebitMandateRevocationBlocker = {
+  /** A campaign is published, paused, or waiting for a revert to draft. */
+  CAMPAIGN: 'CAMPAIGN',
+  /** An invoice is not paid yet, or a donation collected and not billed yet will be. */
+  INVOICE: 'INVOICE',
+} as const;
+export type DirectDebitMandateRevocationBlocker =
+  typeof DirectDebitMandateRevocationBlocker[keyof typeof DirectDebitMandateRevocationBlocker];
 
 /** The request awaiting its signature, as CommonLink recorded it. `requestedAt` is an ISO instant. */
 export interface DirectDebitMandatePendingRequest {
@@ -79,6 +95,32 @@ export interface DirectDebitMandateStateDto {
   lastSignerRole: string | null;
   creditorName: string;
   creditorIdentifier: string;
+  /** Whether the revocation would be accepted: a mandate to revoke or cancel, nothing keeping a signed one in force. */
+  revocable: boolean;
+  /** What keeps the signed mandate in force; null without a signed mandate or when nothing does. */
+  revocationBlockedBy: DirectDebitMandateRevocationBlocker | null;
+  /**
+   * The revoked mandate suspending the collection was revoked with the « Révoquer » button: neutral information
+   * (Q4, 15/12) instead of the J3 alert, in the tab and on the Billing screen.
+   */
+  revokedByAssociation: boolean;
+  /**
+   * An invoice is « À régler par virement »: the J3 sentence on invoices is shown only then, and it selects the bank
+   * details line of banner B4c (over `dueInvoicesDebitOn`).
+   */
+  invoicesToPayByTransfer: boolean;
+  /**
+   * Day (`yyyy-MM-dd`, Paris) since which a curator suspended the collection for non-payment (billing sprint part 2,
+   * point 4): banner B4c in the tab and on the Billing screen, publication blocked; null when not suspended.
+   * Independent of `state` and `collectSuspended`, which are about a revocation only.
+   */
+  nonPaymentSuspendedOn: string | null;
+  /**
+   * The single debit day (`yyyy-MM-dd`) announced for the invoices taken up on a new direct debit mandate and not paid,
+   * while the suspension is in force: second line of banner B4c when no invoice is to pay by transfer. Null otherwise,
+   * when none is announced yet or when their dates differ.
+   */
+  dueInvoicesDebitOn: string | null;
 }
 
 /** Body of `POST …/signature` and `POST …/replacement`. */

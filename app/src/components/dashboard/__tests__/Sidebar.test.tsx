@@ -81,7 +81,21 @@ describe('Sidebar', () => {
 
     const gestion = screen.getByText('nav.group.gestion').nextElementSibling as HTMLElement;
     const labels = Array.from(gestion.querySelectorAll('a')).map((a) => a.textContent);
-    expect(labels).toEqual(['📒nav.accounting', '👤nav.payees']);
+    expect(labels).toEqual(['📒nav.accounting', '👤nav.payees', '💶nav.billing']);
+  });
+
+  it('lists Billing last in the Gestion group, after Beneficiaries, active on its page', () => {
+    render(<Sidebar user={associationUser} currentPath="/dashboard/association/billing" />);
+    const billing = screen.getByRole('link', { name: /nav\.billing/ });
+    expect(billing).toHaveAttribute('href', '/fr/dashboard/association/billing');
+    expect(billing).toHaveClass('active');
+    expect(billing).toHaveTextContent('💶');
+    expect(billing.querySelector('.badge-count')).toBeNull();
+  });
+
+  it('does not list Billing for a donor', () => {
+    render(<Sidebar user={donorUser} currentPath="/dashboard/donor" />);
+    expect(screen.queryByText('nav.billing')).not.toBeInTheDocument();
   });
 
   it('renders snav-label group headers for association', () => {

@@ -360,14 +360,18 @@ app:
       # true = an invoice whose client is reachable goes by the e-invoicing network (send_by_einvoice), then our e-mail
       # without PDF; false = always the PDF by our e-mail. On locally for the demo mode.
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
-      # Path, on app.frontend-url, of the link of the invoice e-mail: the association's dashboard home, since the Billing
-      # tab does not exist yet; F8 part 1 switches this default to its tab.
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+      # Path, on app.frontend-url, of the Billing screen: link of the invoice e-mail and of the postponement e-mail.
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+    # CommonLink's bank details in the « Régler par virement » block of the Billing screen (F8): those of the Qonto
+    # account the invoices are paid on, IBAN without spaces. Required in every environment (locally: api/.env.local).
+    transfer:
+      iban: ${BILLING_TRANSFER_IBAN}
+      bic: ${BILLING_TRANSFER_BIC}
     # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
     # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
     # reminded; stops the debits without stopping the invoices.
     debit:
-      enabled: ${BILLING_DEBIT_ENABLED:false}
+      enabled: ${BILLING_DEBIT_ENABLED:true}
 
 commonlink:
   compliance:
@@ -382,6 +386,9 @@ commonlink:
       # Safe for local dev and CI. Must be false in staging and production — enforced by ProdConfigSecurityTest.
       use-test-data: false
       registry-url: https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-xml
+      # Largest share of the stored register one publication may remove (0 to 1); above it the publication is refused as
+      # truncated and the stored register is kept, with a compliance alert.
+      max-removal-ratio: 0.10
     sync:
       # Interval between end of one sync and start of the next (fixedDelay semantics).
       # Default: 86 400 000 ms = 24 h. A stale register is a latent LCB-FT compliance gap.

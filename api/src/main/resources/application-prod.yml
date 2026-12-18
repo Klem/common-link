@@ -306,15 +306,19 @@ app:
     # Monthly invoices (pass of the 1st). See application.yml for the role of each key; same safe defaults.
     invoice-sweep:
       enabled: ${BILLING_INVOICE_SWEEP_ENABLED:true}
-      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT15M}
+      delay: ${BILLING_INVOICE_SWEEP_DELAY:PT1H}
       initial-delay: ${BILLING_INVOICE_SWEEP_INITIAL_DELAY:PT5M}
       grace: ${BILLING_INVOICE_SWEEP_GRACE:PT1H}
     # Issue at Qonto and sending (F4). See application.yml. On in production; BILLING_INVOICE_ISSUE_ENABLED=false stops
-    # the issue without a redeployment. The e-mail links to the dashboard home until F8 part 1 adds the Billing tab.
+    # the issue without a redeployment.
     invoice-issue:
       enabled: ${BILLING_INVOICE_ISSUE_ENABLED:true}
       e-invoicing-enabled: ${BILLING_E_INVOICING_ENABLED:true}
-      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association}
+      invoices-page-path: ${BILLING_INVOICES_PAGE_PATH:/fr/dashboard/association/billing}
+    # Our bank details on the Billing screen (F8). See application.yml. Required: no default.
+    transfer:
+      iban: ${BILLING_TRANSFER_IBAN}
+      bic: ${BILLING_TRANSFER_BIC}
     # Debit of the invoices at Qonto (BillingDebitService, billing sprint F5), run by the same sweep after the
     # issue: reminders 5 days before, debit creation, re-read of the outcome. false = nothing is debited nor
     # reminded; stops the debits without stopping the invoices.
@@ -334,6 +338,9 @@ commonlink:
       # S1: test data must never be active in production — enforced by ProdConfigSecurityTest.
       use-test-data: false
       registry-url: https://gels-avoirs.dgtresor.gouv.fr/ApiPublic/api/v1/publication/derniere-publication-fichier-xml
+      # Largest share of the stored register one publication may remove (0 to 1); above it the publication is refused as
+      # truncated and the stored register is kept, with a compliance alert.
+      max-removal-ratio: 0.10
     sync:
       # S2: sync frequency must not exceed 24 h in production. A stale register is a latent LCB-FT breach.
       fixed-delay-ms: 86400000

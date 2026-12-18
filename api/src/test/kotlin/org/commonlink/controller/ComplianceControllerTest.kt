@@ -26,6 +26,7 @@ import org.commonlink.entity.ComplianceAlert
 import org.commonlink.entity.ComplianceAlertOrigin
 import org.commonlink.entity.ComplianceAlertSeverity
 import org.commonlink.entity.ComplianceAlertSubjectType
+import org.commonlink.entity.ComplianceAuditLog
 import org.commonlink.entity.ComplianceAuditSubjectType
 import org.commonlink.entity.LegalAcceptanceSubjectType
 import org.commonlink.entity.LegalDocumentType
@@ -267,6 +268,61 @@ class ComplianceControllerTest {
             .andExpect(jsonPath("$.content[0].associationName").value("Assoc Test"))
             .andExpect(jsonPath("$.content[0].warningCount").value(2))
             .andExpect(jsonPath("$.totalElements").value(1))
+    }
+
+    // ── Audit journal ────────────────────────────────────────────────────────
+
+    @Test
+    fun `audit-log - returns the requested page with the raw payload of each entry`() {
+        val entry = ComplianceAuditLog(
+            id = UUID.randomUUID(),
+            sequenceNo = 112,
+            eventType = ComplianceAuditLogService.SANCTION_SYNC_FAILURE,
+            subjectType = ComplianceAuditSubjectType.SYSTEM,
+            subjectId = null,
+            payload = """{"reason":"ConnectException: Connection timed out","lastSuccessAt":null}""",
+            actorUserId = null,
+            occurredAt = Instant.parse("2026-12-17T09:59:20Z"),
+            prevHash = null,
+            rowHash = "hash",
+        )
+        every { auditLogService.findEntries(2, 5) } returns PageImpl(listOf(entry), PageRequest.of(2, 5), 11)
+
+        mockMvc.perform(
+            get("/api/compliance/audit-log?page=2&size=5")
+                .with(user(userId.toString()).roles("COMPLIANCE_OFFICER"))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.content[0].sequenceNo").value(112))
+            .andExpect(jsonPath("$.content[0].payload.reason").value("ConnectException: Connection timed out"))
+            .andExpect(jsonPath("$.number").value(2))
+            .andExpect(jsonPath("$.totalPages").value(3))
+            .andExpect(jsonPath("$.totalElements").value(11))
+    }
+
+    @Test
+    fun `audit-log - first page of twenty entries by default`() {
+        every { auditLogService.findEntries(0, 20) } returns PageImpl(emptyList(), PageRequest.of(0, 20), 0)
+
+        mockMvc.perform(get("/api/compliance/audit-log").with(user(userId.toString()).roles("COMPLIANCE_OFFICER")))
+            .andExpect(status().isOk)
+
+        verify(exactly = 1) { auditLogService.findEntries(0, 20) }
+    }
+
+    @Test
+    fun `audit-log - 400 when the service refuses the page`() {
+        every { auditLogService.findEntries(-1, 20) } throws IllegalArgumentException("page")
+
+        mockMvc.perform(get("/api/compliance/audit-log?page=-1").with(user(userId.toString()).roles("COMPLIANCE_OFFICER")))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `audit-log - 401 without a session, 403 for CURATOR`() {
+        mockMvc.perform(get("/api/compliance/audit-log")).andExpect(status().isUnauthorized)
+        mockMvc.perform(get("/api/compliance/audit-log").with(user(userId.toString()).roles("CURATOR")))
+            .andExpect(status().isForbidden)
     }
 
     // ── Alert detail — subject resolution ────────────────────────────────────

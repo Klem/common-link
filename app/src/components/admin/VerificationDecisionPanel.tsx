@@ -109,7 +109,7 @@ export function VerificationDecisionPanel({
           setArmingApprove(false);
         } else {
           // Dossier was processed concurrently — reload
-          addToast('warning', 'admin.decision.notPending');
+          addToast('warning', 'verificationNotPending');
           onNeedRefetch();
         }
       }
@@ -144,7 +144,7 @@ export function VerificationDecisionPanel({
           ? (err as { response?: { status?: number } }).response?.status
           : undefined;
       if (errStatus === 409) {
-        addToast('warning', 'admin.decision.notPending');
+        addToast('warning', 'verificationNotPending');
         onNeedRefetch();
       } else if (errStatus === 422) {
         setReasonError(t('decision.reasonRequired'));

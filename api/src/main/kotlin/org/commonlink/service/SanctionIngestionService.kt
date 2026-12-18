@@ -3,6 +3,7 @@ package org.commonlink.service
 import org.commonlink.config.SanctionsProperties
 import org.commonlink.entity.SanctionedEntity
 import org.commonlink.entity.SanctionedNature
+import org.commonlink.exception.SanctionPublicationRejectedException
 import org.commonlink.repository.SanctionedEntityRepository
 import org.commonlink.util.NameNormalizer
 import org.slf4j.LoggerFactory
@@ -11,9 +12,19 @@ import org.springframework.transaction.annotation.Transactional
 import org.w3c.dom.Element
 import java.io.InputStream
 import java.net.URI
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * Outcome of an applied register publication.
+ *
+ * @property publicationDate   Publication date of the ingested register.
+ * @property unreadableEntries Entries of the publication that could not be read. Above 0, no measure was removed.
+ */
+data class SanctionIngestionResult(val publicationDate: LocalDate, val unreadableEntries: Int)
 
 /**
  * Ingests the national asset-freeze register published by the Direction générale du Trésor.
@@ -22,6 +33,13 @@ import javax.xml.parsers.DocumentBuilderFactory
  * rows. Each ingestion is a full re-synchronisation:
  *  - Existing entries are **upserted** (updated in place if the content changed).
  *  - Entries absent from the new publication are **deleted** (the measure has been lifted).
+ *
+ * A wrongly removed measure is a missed freeze, so a doubtful publication never removes anything:
+ *  - no entry, no readable publication date, a date older than the stored register or in the future, or more than
+ *    [SanctionsProperties.maxRemovalRatio] of the stored register to remove → the whole publication is refused
+ *    ([SanctionPublicationRejectedException]);
+ *  - some entries unreadable → the readable ones are applied, nothing is deleted
+ *    ([SanctionIngestionResult.unreadableEntries]).
  *
  * **Log hygiene** — this service never logs individual subject names or the content of
  * matched entries. Only aggregate counts and the publication date are emitted. Per-screening
@@ -34,16 +52,22 @@ class SanctionIngestionService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    companion object {
+        private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(10)
+        private val READ_TIMEOUT: Duration = Duration.ofSeconds(60)
+    }
+
+    /**
+     * Downloads the latest publication and applies it to the stored register (see the class description).
+     *
+     * @throws SanctionPublicationRejectedException when the publication cannot be trusted; nothing is applied.
+     */
     @Transactional
-    fun ingest() {
-        val (publicationDate, entries) = loadAndParse()
+    fun ingest(): SanctionIngestionResult {
+        val (publicationDate, entries, unreadable) = loadAndParse()
+        requireTrustedPublication(publicationDate, entries)
 
-        if (entries.isEmpty()) {
-            log.warn("LCB-FT sanctions: ingestion produced 0 entries — aborting to prevent full register purge")
-            return
-        }
-
-        val incomingIds = entries.map { it.idRegistre }.toSet()
+        val lifted = if (unreadable > 0) emptyList() else findLifted(entries)
         var created = 0
         var updated = 0
 
@@ -65,7 +89,9 @@ class SanctionIngestionService(
             }
         }
 
-        val lifted = repository.findByIdRegistreNotIn(incomingIds)
+        if (unreadable > 0) {
+            log.warn("LCB-FT sanctions: {} unreadable entries in the publication — no measure removed", unreadable)
+        }
         if (lifted.isNotEmpty()) {
             repository.deleteAll(lifted)
         }
@@ -78,6 +104,33 @@ class SanctionIngestionService(
             updated,
             lifted.size,
         )
+        return SanctionIngestionResult(publicationDate, unreadable)
+    }
+
+    /** Refuses an empty publication, one older than the stored register, and one dated after tomorrow. */
+    private fun requireTrustedPublication(publicationDate: LocalDate, entries: List<SanctionedEntity>) {
+        if (entries.isEmpty()) throw SanctionPublicationRejectedException("The publication has no readable entry")
+        // A future date would make every later publication look older than the stored register.
+        if (publicationDate.isAfter(LocalDate.now().plusDays(1))) {
+            throw SanctionPublicationRejectedException("The publication is dated in the future ($publicationDate)")
+        }
+        val stored = repository.findMaxPublicationDate()
+        if (stored != null && publicationDate.isBefore(stored)) {
+            throw SanctionPublicationRejectedException("The publication ($publicationDate) is older than the stored register ($stored)")
+        }
+    }
+
+    /** The stored entries absent from the publication; refuses the publication when they are too many. */
+    private fun findLifted(entries: List<SanctionedEntity>): List<SanctionedEntity> {
+        val lifted = repository.findByIdRegistreNotIn(entries.map { it.idRegistre }.toSet())
+        if (lifted.isEmpty()) return lifted
+        val stored = repository.count()
+        if (lifted.size > stored * props.maxRemovalRatio) {
+            throw SanctionPublicationRejectedException(
+                "The publication would remove ${lifted.size} of the $stored stored measures (limit ${props.maxRemovalRatio})",
+            )
+        }
+        return lifted
     }
 
     private fun loadAndParse(): ParsedRegister {
@@ -85,20 +138,29 @@ class SanctionIngestionService(
             javaClass.getResourceAsStream("/fixtures/sanctions-test.xml")
                 ?: error("Test fixture not found at classpath:/fixtures/sanctions-test.xml")
         } else {
-            URI.create(props.registryUrl).toURL().openStream()
+            URI.create(props.registryUrl).toURL().openConnection().apply {
+                connectTimeout = CONNECT_TIMEOUT.toMillis().toInt()
+                readTimeout = READ_TIMEOUT.toMillis().toInt()
+            }.getInputStream()
         }
         return stream.use { parseXml(it) }
     }
 
     private fun parseXml(input: InputStream): ParsedRegister {
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isNamespaceAware = false
+        // External entities and DTDs are never loaded: a tampered file must not read our files nor call other hosts.
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isXIncludeAware = false
+            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+            setFeature("http://xml.org/sax/features/external-general-entities", false)
+            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        }
         val doc = factory.newDocumentBuilder().parse(input)
 
         val dateStr = doc.getElementsByTagName("DatePublication").item(0)?.textContent?.trim()
-        val publicationDate = dateStr?.let {
-            try { LocalDate.parse(it.substring(0, 10)) } catch (_: Exception) { LocalDate.now() }
-        } ?: LocalDate.now()
+        val publicationDate = dateStr?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+            ?: throw SanctionPublicationRejectedException("The publication has no readable publication date")
 
         val detailNodes = doc.getElementsByTagName("PublicationDetail")
         val entries = (0 until detailNodes.length).mapNotNull { i ->
@@ -111,7 +173,7 @@ class SanctionIngestionService(
             }
         }
 
-        return ParsedRegister(publicationDate, entries)
+        return ParsedRegister(publicationDate, entries, unreadableEntries = detailNodes.length - entries.size)
     }
 
     private fun parseDetail(detail: Element, publicationDate: LocalDate): SanctionedEntity {
@@ -119,6 +181,7 @@ class SanctionIngestionService(
         val natureStr = detail.getElementsByTagName("Nature").item(0)!!.textContent.trim()
         val nature = SanctionedNature.fromDgtresor(natureStr)
         val nom = detail.getElementsByTagName("Nom").item(0)!!.textContent.trim()
+        require(nom.isNotEmpty()) { "Entry without a name" }
 
         var prenom: String? = null
         var dateOfBirth: String? = null
@@ -241,5 +304,9 @@ class SanctionIngestionService(
         return result.toList()
     }
 
-    private data class ParsedRegister(val publicationDate: LocalDate, val entries: List<SanctionedEntity>)
+    private data class ParsedRegister(
+        val publicationDate: LocalDate,
+        val entries: List<SanctionedEntity>,
+        val unreadableEntries: Int,
+    )
 }

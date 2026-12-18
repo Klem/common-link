@@ -7,12 +7,13 @@ import io.mockk.slot
 import io.mockk.verify
 import org.commonlink.config.BillingProperties
 import org.commonlink.entity.BillingRun
-import org.commonlink.repository.BillableDonationRow
+import org.commonlink.repository.BillableDonationDetailRow
 import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.BillingRunRepository
 import org.commonlink.repository.UnbilledBelowFloorRow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -51,11 +52,12 @@ class MonthlyInvoiceServiceTest {
 
     /** A donation row; collected by default on 5 February 2027, mid-month in Paris. */
     private fun row(amount: String, confirmedAt: Instant = Instant.parse("2027-02-05T10:00:00Z")) =
-        object : BillableDonationRow {
+        object : BillableDonationDetailRow {
             private val id = UUID.randomUUID()
             override fun getId() = id
             override fun getAmount() = BigDecimal(amount)
             override fun getConfirmedAt() = confirmedAt
+            override fun getCampaignTitle() = "Hiver solidaire"
         }
 
     private fun belowFloor(associationId: UUID, count: Long) = object : UnbilledBelowFloorRow {
@@ -186,13 +188,31 @@ class MonthlyInvoiceServiceTest {
     }
 
     @Test
+    fun `donations to bill - from the floor of the first open month, the previous one while it is not closed`() {
+        val associationId = UUID.randomUUID()
+        val now = Instant.parse("2027-02-10T10:00:00Z")
+        val from = slot<Instant>()
+        every { invoiceRepository.existsBillableDonationSince(associationId, capture(from)) } returns true
+
+        assertTrue(service.hasDonationsToBill(associationId, now))
+        // January still open: its pass takes donations from 1 December.
+        assertEquals(Instant.parse("2026-11-30T23:00:00Z"), from.captured)
+
+        every { runRepository.findById(januaryKey) } returns Optional.of(BillingRun(januaryKey, passTime, completedAt = passTime))
+        every { invoiceRepository.existsBillableDonationSince(associationId, capture(from)) } returns false
+        assertFalse(service.hasDonationsToBill(associationId, now))
+        // January closed: February's pass takes donations from 1 January.
+        assertEquals(Instant.parse("2026-12-31T23:00:00Z"), from.captured)
+    }
+
+    @Test
     fun `estimate - previous month closed, late donations of that month are included`() {
         val associationId = UUID.randomUUID()
         val now = Instant.parse("2027-02-10T10:00:00Z")
         every { runRepository.findById(januaryKey) } returns Optional.of(BillingRun(januaryKey, passTime, completedAt = passTime))
         val from = slot<Instant>()
         val to = slot<Instant>()
-        every { invoiceRepository.findBillableDonations(associationId, capture(from), capture(to)) } returns
+        every { invoiceRepository.findBillableDonationDetails(associationId, capture(from), capture(to)) } returns
             listOf(row("10.05"), row("10.05"), row("10.05"))
 
         val estimate = service.estimate(associationId, now)!!
@@ -203,11 +223,25 @@ class MonthlyInvoiceServiceTest {
     }
 
     @Test
+    fun `estimateWithDonations - the totals and the list come from the same rows`() {
+        val associationId = UUID.randomUUID()
+        val rows = listOf(row("1.07", Instant.parse("2027-01-31T22:50:00Z")), row("1.07"))
+        every { invoiceRepository.findBillableDonationDetails(associationId, any(), any()) } returns rows
+
+        val details = service.estimateWithDonations(associationId, Instant.parse("2027-02-10T10:00:00Z"))!!
+
+        assertEquals(rows, details.donations)
+        assertEquals(details.estimate, service.estimate(associationId, Instant.parse("2027-02-10T10:00:00Z")))
+        assertEquals(2, details.estimate.donationCount)
+        verify(exactly = 0) { invoiceRepository.findBillableDonations(any(), any(), any()) }
+    }
+
+    @Test
     fun `estimate - a late donation of the closed previous month is rounded on its own line - 1,07 + 1,07 gives 0,22`() {
         val associationId = UUID.randomUUID()
         val now = Instant.parse("2027-02-10T10:00:00Z")
         every { runRepository.findById(januaryKey) } returns Optional.of(BillingRun(januaryKey, passTime, completedAt = passTime))
-        every { invoiceRepository.findBillableDonations(associationId, any(), any()) } returns
+        every { invoiceRepository.findBillableDonationDetails(associationId, any(), any()) } returns
             listOf(row("1.07", Instant.parse("2027-01-31T22:50:00Z")), row("1.07"))
 
         val estimate = service.estimate(associationId, now)!!
@@ -220,7 +254,7 @@ class MonthlyInvoiceServiceTest {
     fun `estimate - previous month not closed yet, only the current month is taken`() {
         val associationId = UUID.randomUUID()
         val from = slot<Instant>()
-        every { invoiceRepository.findBillableDonations(associationId, capture(from), any()) } returns listOf(row("1.00"))
+        every { invoiceRepository.findBillableDonationDetails(associationId, capture(from), any()) } returns listOf(row("1.00"))
 
         val estimate = service.estimate(associationId, Instant.parse("2027-02-01T00:10:00Z"))!!
 
@@ -230,7 +264,7 @@ class MonthlyInvoiceServiceTest {
 
     @Test
     fun `estimate - no donation, no estimate`() {
-        every { invoiceRepository.findBillableDonations(any(), any(), any()) } returns emptyList()
+        every { invoiceRepository.findBillableDonationDetails(any(), any(), any()) } returns emptyList()
 
         assertNull(service.estimate(UUID.randomUUID(), passTime))
     }

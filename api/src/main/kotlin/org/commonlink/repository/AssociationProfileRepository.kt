@@ -53,4 +53,19 @@ interface AssociationProfileRepository : JpaRepository<AssociationProfile, UUID>
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE AssociationProfile p SET p.qontoClientId = :clientId WHERE p.id = :id AND p.qontoClientId IS NULL")
     fun setQontoClientIdIfAbsent(@Param("id") id: UUID, @Param("clientId") clientId: String): Int
+
+    /**
+     * Replaces the Qonto client id of profile [id] by [clientId] when it is still [deletedClientId], a client deleted at
+     * Qonto. Same bulk update as [setQontoClientIdIfAbsent]: a concurrent replacement is never overwritten.
+     *
+     * @return 1 when replaced, 0 when the profile no longer had [deletedClientId] (or does not exist).
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE AssociationProfile p SET p.qontoClientId = :clientId WHERE p.id = :id AND p.qontoClientId = :deletedClientId")
+    fun replaceQontoClientId(
+        @Param("id") id: UUID,
+        @Param("deletedClientId") deletedClientId: String,
+        @Param("clientId") clientId: String,
+    ): Int
 }

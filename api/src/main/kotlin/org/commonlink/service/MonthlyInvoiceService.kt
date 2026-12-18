@@ -1,6 +1,7 @@
 package org.commonlink.service
 
 import org.commonlink.config.BillingProperties
+import org.commonlink.repository.BillableDonationDetailRow
 import org.commonlink.repository.BillingInvoiceRepository
 import org.commonlink.repository.BillingRunRepository
 import org.slf4j.LoggerFactory
@@ -30,6 +31,18 @@ data class BillingEstimate(
     val vat: BigDecimal,
     val total: BigDecimal,
     val donationCount: Int,
+)
+
+/**
+ * [estimate] with the donations it counts, as read once ([MonthlyInvoiceService.estimateWithDonations]): the totals and
+ * the list of the « Ce mois-ci » block of the Billing screen (billing sprint F8) can never disagree.
+ *
+ * @property estimate  The totals.
+ * @property donations The donations taken, oldest first, with their campaign name.
+ */
+data class BillingEstimateDetails(
+    val estimate: BillingEstimate,
+    val donations: List<BillableDonationDetailRow>,
 )
 
 /**
@@ -147,6 +160,21 @@ class MonthlyInvoiceService(
     }
 
     /**
+     * Whether a coming pass of the 1st will bill a donation of [associationId] at [now]: a donation collected, unbilled,
+     * on or after the floor of the first month still open (the current month when the previous one is closed, else the
+     * previous one). Older unbilled donations are never billed automatically (decision Q2) and do not count.
+     */
+    fun hasDonationsToBill(associationId: UUID): Boolean = hasDonationsToBill(associationId, clock.instant())
+
+    /** [hasDonationsToBill] at [now]. */
+    internal fun hasDonationsToBill(associationId: UUID, now: Instant): Boolean {
+        val current = BillingPeriod.monthOf(now)
+        val previousClosed = runRepository.findByIdOrNull(current.minusMonths(1).atDay(1))?.completedAt != null
+        val firstOpen = if (previousClosed) current else current.minusMonths(1)
+        return invoiceRepository.existsBillableDonationSince(associationId, BillingPeriod.floorOf(firstOpen))
+    }
+
+    /**
      * Estimate of the current Paris month for [associationId] at [now]: the donations the next pass would take for it,
      * i.e. collected, unbilled, in the current month, plus those of the previous month when that month is already
      * closed (late donations, plan F3.5); otherwise they still wait for the previous month's invoice. Grouped into
@@ -155,14 +183,27 @@ class MonthlyInvoiceService(
      *
      * @return the estimate, or null when no donation would be billed.
      */
-    fun estimate(associationId: UUID, now: Instant = clock.instant()): BillingEstimate? {
+    fun estimate(associationId: UUID, now: Instant = clock.instant()): BillingEstimate? =
+        estimateWithDonations(associationId, now)?.estimate
+
+    /**
+     * [estimate] with the donations it takes and their campaign name (Billing screen, billing sprint F8): one read
+     * ([BillingInvoiceRepository.findBillableDonationDetails], the same selection as the pass's
+     * [BillingInvoiceRepository.findBillableDonations]) gives both the totals and the list.
+     *
+     * @return the estimate and its donations, or null when no donation would be billed.
+     */
+    fun estimateWithDonations(associationId: UUID, now: Instant = clock.instant()): BillingEstimateDetails? {
         val current = BillingPeriod.monthOf(now)
         val previousClosed = runRepository.findByIdOrNull(current.minusMonths(1).atDay(1))?.completedAt != null
         val from = if (previousClosed) BillingPeriod.floorOf(current) else BillingPeriod.startOf(current)
-        val donations = invoiceRepository.findBillableDonations(associationId, from, BillingPeriod.endOf(current))
+        val donations = invoiceRepository.findBillableDonationDetails(associationId, from, BillingPeriod.endOf(current))
         if (donations.isEmpty()) return null
         val totals = BillingCalculator.computeInvoice(BillingPeriod.bySourceMonth(donations)).totals
-        return BillingEstimate(totals.base, totals.net, totals.vat, totals.total, donations.size)
+        return BillingEstimateDetails(
+            BillingEstimate(totals.base, totals.net, totals.vat, totals.total, donations.size),
+            donations,
+        )
     }
 
     /**

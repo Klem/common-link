@@ -9,8 +9,10 @@ import org.commonlink.exception.DirectDebitMandateErrorCode
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.DirectDebitMandateVanishedException
+import org.commonlink.exception.QontoApiErrors
 import org.commonlink.exception.QontoException
 import org.commonlink.exception.QontoNotConfiguredException
+import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
 import org.commonlink.repository.DirectDebitMandateRepository
@@ -77,6 +79,9 @@ class DirectDebitMandateSignatureService(
         /** A SIREN: 9 digits. Never the RNA identifier, which is not one. */
         private val SIREN = Regex(SIREN_REGEX)
 
+        /** HTTP status of a client Qonto does not know. */
+        private const val NOT_FOUND = 404
+
         private val IN_FLIGHT = listOf(DirectDebitMandateStatus.REQUESTED, DirectDebitMandateStatus.PENDING_SIGNATURE)
     }
 
@@ -91,7 +96,7 @@ class DirectDebitMandateSignatureService(
      *    pending one is re-read (see the class description);
      * 6. the trace (status `REQUESTED`), then the Qonto client (created once), then the client's mandates at Qonto: a
      *    `pending_signature` mandate unknown to us (an answer lost after a timeout) is taken over, otherwise a mandate
-     *    is created.
+     *    is created. A client deleted at Qonto is created again, once ([createMandate]).
      *
      * @param userId The association user (`principal.username`).
      * @param signerName Full name of the signer, as typed.
@@ -138,11 +143,8 @@ class DirectDebitMandateSignatureService(
         val mandateId = mandate.id!!
         try {
             val accessToken = accessToken()
-            val clientId = knownClientId ?: createClient(
-                associationId,
-                QontoClientDraft(draftName, contactEmail ?: mandate.requestedByEmail, siren),
-                accessToken,
-            )
+            val draft = QontoClientDraft(draftName, contactEmail ?: mandate.requestedByEmail, siren)
+            val clientId = knownClientId ?: createClient(associationId, draft, accessToken)
             val orphan = sync.listForClient(mandateId, clientId, accessToken)
                 .firstOrNull {
                     it.status == "pending_signature" && it.signUrl != null &&
@@ -153,7 +155,7 @@ class DirectDebitMandateSignatureService(
                 sync.adopt(mandateId, orphan)
                 orphan
             } else {
-                sync.create(mandateId, clientId, accessToken)
+                createMandate(mandateId, associationId, clientId, draft, accessToken)
             }
             val signUrl = qonto.signUrl
             if (DirectDebitMandateStateApplier.statusOf(qonto.status) != DirectDebitMandateStatus.PENDING_SIGNATURE ||
@@ -306,13 +308,70 @@ class DirectDebitMandateSignatureService(
     }
 
     /**
+     * Creates the mandate [mandateId] at Qonto for client [clientId]. When Qonto answers `not_found` and a re-read
+     * confirms that the client was deleted there (outside CommonLink), the client is created again from [draft], its new
+     * id replaces the stored one, and the mandate is asked for a second and last time. Any other refusal is rethrown.
+     *
+     * @throws QontoException when Qonto refuses or does not answer.
+     * @throws DirectDebitMandateUpstreamException when the deleted client could not be created again.
+     */
+    private fun createMandate(
+        mandateId: UUID,
+        associationId: UUID,
+        clientId: String,
+        draft: QontoClientDraft,
+        accessToken: String,
+    ): QontoMandate {
+        try {
+            return sync.create(mandateId, clientId, accessToken)
+        } catch (ex: QontoRequestRefusedException) {
+            if (ex.errorCode != QontoApiErrors.NOT_FOUND || !isClientDeleted(clientId, accessToken)) throw ex
+        }
+        log.warn("Qonto client {} of association {} was deleted outside CommonLink: creating it again", clientId, associationId)
+        val newClientId = try {
+            createClient(associationId, draft, accessToken, deletedClientId = clientId)
+        } catch (ex: QontoException) {
+            throw DirectDebitMandateUpstreamException(
+                "The association's Qonto client was deleted at Qonto and could not be created again: ${describe(ex)}",
+            )
+        }
+        technicalAlerts.ifAvailable?.reportForSubject(
+            TechnicalAlertKind.QONTO_CLIENT_RECREATED,
+            "association $associationId",
+            "client $clientId supprimé chez Qonto, remplacé par $newClientId",
+        )
+        return sync.create(mandateId, newClientId, accessToken)
+    }
+
+    /** True only when Qonto answers 404 for [clientId]; a failed re-read proves nothing and counts as false. */
+    private fun isClientDeleted(clientId: String, accessToken: String): Boolean =
+        try {
+            gateway.getClient(accessToken, clientId)
+            log.warn("Qonto refused a mandate with not_found but still knows client {}: not created again", clientId)
+            false
+        } catch (ex: QontoException) {
+            ex is QontoRequestRefusedException && ex.status == NOT_FOUND
+        }
+
+    /**
      * Creates the association as a Qonto client and stores its id (once: a concurrent store keeps the first one).
      *
+     * @param deletedClientId The stored client id to replace, deleted at Qonto; null when the association has none.
      * @return the client id to use.
      */
-    private fun createClient(associationId: UUID, draft: QontoClientDraft, accessToken: String): String {
+    private fun createClient(
+        associationId: UUID,
+        draft: QontoClientDraft,
+        accessToken: String,
+        deletedClientId: String? = null,
+    ): String {
         val created = gateway.createClient(accessToken, draft)
-        if (associationProfileRepository.setQontoClientIdIfAbsent(associationId, created.id) == 1) {
+        val stored = if (deletedClientId == null) {
+            associationProfileRepository.setQontoClientIdIfAbsent(associationId, created.id)
+        } else {
+            associationProfileRepository.replaceQontoClientId(associationId, deletedClientId, created.id)
+        }
+        if (stored == 1) {
             log.info("Association {} is now a Qonto client", associationId)
             return created.id
         }
@@ -361,8 +420,14 @@ class DirectDebitMandateSignatureService(
     /** The 502 of a failed Qonto call, after the technical alert. */
     private fun upstream(associationId: UUID, ex: QontoException): DirectDebitMandateUpstreamException {
         log.warn("Direct debit mandate call to Qonto failed for association {}: {}", associationId, ex.javaClass.simpleName)
-        alert(associationId, ex.message)
+        alert(associationId, describe(ex))
         return DirectDebitMandateUpstreamException("Qonto refused or did not answer the direct debit mandate call")
+    }
+
+    /** [ex] for the technical alert: operation, HTTP status and error code (its message), plus Qonto's `trace_id`. */
+    private fun describe(ex: QontoException): String {
+        val traceId = (ex as? QontoRequestRefusedException)?.traceId
+        return ex.message.orEmpty() + traceId?.let { ", trace_id $it" }.orEmpty()
     }
 
     /** Raises [TechnicalAlertKind.QONTO_MANDATE_FAILURE] for the association; [detail] never holds personal data. */

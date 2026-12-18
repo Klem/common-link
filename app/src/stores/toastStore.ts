@@ -7,7 +7,7 @@ import { create } from 'zustand';
 export interface Toast {
   /** Auto-generated UUID used as a React list key and for targeted removal. */
   id: string;
-  type: 'success' | 'error' | 'warning';
+  type: 'success' | 'error' | 'warning' | 'info';
   /** i18n key resolved by `useTranslations` in the Toast UI component. */
   messageKey: string;
   /** Values interpolated into `messageKey`'s placeholders (e.g. `{seconds}`), if any. */

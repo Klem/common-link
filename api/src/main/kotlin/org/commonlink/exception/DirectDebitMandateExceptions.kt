@@ -59,6 +59,24 @@ enum class DirectDebitMandateErrorCode {
      * needs the "Je suis habilité(e)…" box ticked again.
      */
     SIGNATURE_LINK_EXPIRED,
+
+    /**
+     * Revocation refused while a signed mandate is in force (409, billing sprint F6 bis): a campaign of the association
+     * is published, paused or waiting for a revert to draft. The tab hides the button and shows « Pour arrêter… ».
+     */
+    REVOCATION_BLOCKED_BY_CAMPAIGN,
+
+    /**
+     * Revocation refused while a signed mandate is in force (409, billing sprint F6 bis): an invoice is not paid yet, or a
+     * donation collected and not billed yet will be. The mandate ends by itself once everything is paid.
+     */
+    REVOCATION_BLOCKED_BY_INVOICE,
+
+    /**
+     * « Annuler cette demande » (Q6, 15/12): no signature request awaits its signature (409), it was signed, expired or
+     * canceled meanwhile. The front re-reads the state.
+     */
+    NO_PENDING_REQUEST,
 }
 
 /**
@@ -74,7 +92,10 @@ class DirectDebitMandateInvalidException(val code: DirectDebitMandateErrorCode, 
  *   at Qonto;
  * - `MANDATE_ALREADY_ACTIVE`: a signature request while the association already has a signed mandate;
  * - `NO_ACTIVE_MANDATE`: a replacement request without a signed mandate, or a revocation with nothing to revoke;
- * - `SIGNATURE_LINK_EXPIRED`: a resumed signature with no link to reopen.
+ * - `SIGNATURE_LINK_EXPIRED`: a resumed signature with no link to reopen;
+ * - `REVOCATION_BLOCKED_BY_CAMPAIGN`, `REVOCATION_BLOCKED_BY_INVOICE`: a revocation while the signed mandate must stay
+ *   in force (F6 bis);
+ * - `NO_PENDING_REQUEST`: « Annuler cette demande » with no request awaiting its signature (Q6).
  */
 class DirectDebitMandateConflictException(val code: DirectDebitMandateErrorCode, message: String) :
     CodedAppException(code.name, message, HttpStatus.CONFLICT)

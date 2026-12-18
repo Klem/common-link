@@ -23,6 +23,7 @@ export const ROUTES = {
   ASSOCIATION_CAMPAIGNS: '/dashboard/association/campaigns',
   ASSOCIATION_REPORTING: '/dashboard/association/reporting',
   ASSOCIATION_ACCOUNTING: '/dashboard/association/accounting',
+  ASSOCIATION_BILLING: '/dashboard/association/billing',
   admin: {
     root: '/admin',
     verifications: '/admin/verifications',

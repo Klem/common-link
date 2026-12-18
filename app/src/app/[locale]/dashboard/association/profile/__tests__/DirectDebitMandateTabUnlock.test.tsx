@@ -137,6 +137,12 @@ const state = (tab: DirectDebitMandateTabState): DirectDebitMandateStateDto => (
   lastSignerRole: null,
   creditorName: 'CommonLink SAS',
   creditorIdentifier: 'FR77ZZZ8B4614',
+  revocable: true,
+  revocationBlockedBy: null,
+  revokedByAssociation: false,
+  invoicesToPayByTransfer: false,
+  nonPaymentSuspendedOn: null,
+  dueInvoicesDebitOn: null,
 });
 
 function renderPage(canCollect: boolean) {

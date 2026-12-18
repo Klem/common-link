@@ -167,6 +167,7 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var directDebitMandateDocumentService: org.commonlink.service.DirectDebitMandateDocumentService
     @MockkBean private lateinit var directDebitMandateService: org.commonlink.service.DirectDebitMandateService
     @MockkBean private lateinit var directDebitMandateStandingService: org.commonlink.service.DirectDebitMandateStandingService
+    @MockkBean private lateinit var directDebitMandateRevocationGuard: org.commonlink.service.DirectDebitMandateRevocationGuard
     @MockkBean private lateinit var directDebitMandateWebhookService: org.commonlink.service.DirectDebitMandateWebhookService
     @MockkBean private lateinit var monthlyInvoiceService: org.commonlink.service.MonthlyInvoiceService
     @MockkBean private lateinit var monthlyInvoiceWriter: org.commonlink.service.MonthlyInvoiceWriter
@@ -178,6 +179,20 @@ class CommonLinkApplicationTests {
     @MockkBean private lateinit var billingDebitStore: org.commonlink.service.BillingDebitStore
     @MockkBean private lateinit var billingDebitFollower: org.commonlink.service.BillingDebitFollower
     @MockkBean private lateinit var billingDebitReminderService: org.commonlink.service.BillingDebitReminderService
+    @MockkBean private lateinit var billingNoticeService: org.commonlink.service.BillingNoticeService
+    @MockkBean private lateinit var billingNoticeStore: org.commonlink.service.BillingNoticeStore
+    @MockkBean private lateinit var billingTransferWatcher: org.commonlink.service.BillingTransferWatcher
+    @MockkBean private lateinit var billingContestService: org.commonlink.service.BillingContestService
+    @MockkBean private lateinit var billingSuspensionService: org.commonlink.service.BillingSuspensionService
+    @MockkBean private lateinit var billingSuspensionNoticeService: org.commonlink.service.BillingSuspensionNoticeService
+    @MockkBean private lateinit var billingSuspensionNoticeStore: org.commonlink.service.BillingSuspensionNoticeStore
+    @MockkBean private lateinit var associationBillingService: org.commonlink.service.AssociationBillingService
+    @MockkBean private lateinit var billingContestStore: org.commonlink.service.BillingContestStore
+    @MockkBean private lateinit var billingRevocationService: org.commonlink.service.BillingRevocationService
+    @MockkBean private lateinit var billingRevocationStore: org.commonlink.service.BillingRevocationStore
+    @MockkBean private lateinit var directDebitMandateNoticeService: org.commonlink.service.DirectDebitMandateNoticeService
+    @MockkBean private lateinit var directDebitMandateNoticeStore: org.commonlink.service.DirectDebitMandateNoticeStore
+    @MockkBean private lateinit var billingNewMandateStore: org.commonlink.service.BillingNewMandateStore
     @MockkBean private lateinit var qontoBillingClientService: org.commonlink.service.QontoBillingClientService
     @MockkBean private lateinit var associationSirenRules: org.commonlink.service.AssociationSirenRules
     @MockkBean private lateinit var objectMapper: ObjectMapper

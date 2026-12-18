@@ -22,6 +22,7 @@ import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.DirectDebitMandateNotCancelableException
 import org.commonlink.exception.DirectDebitMandateUpstreamException
 import org.commonlink.exception.QontoNotConfiguredException
+import org.commonlink.exception.QontoRequestRefusedException
 import org.commonlink.exception.QontoUnavailableException
 import org.commonlink.exception.UserNotFoundException
 import org.commonlink.repository.AssociationProfileRepository
@@ -458,6 +459,134 @@ class DirectDebitMandateSignatureServiceTest {
 
         verify { applier.markCreationFailed(newMandateId) }
         verify { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "association $associationId", any()) }
+    }
+
+    /** Qonto's answer of 2026-12-17 (staging) to a mandate asked for a client deleted there. */
+    private fun mandateNotFound() =
+        QontoRequestRefusedException("POST /v2/sepa/direct_debit_mandates", 422, "not_found", traceId = "trace-1")
+
+    /** The association's stored client `cl-old` is refused by the mandate creation; `cl-1` is the one created next. */
+    private fun givenStoredClientRefused() {
+        profile.qontoClientId = "cl-old"
+        every { sync.listForClient(newMandateId, "cl-old", "at") } returns emptyList()
+        every { sync.create(newMandateId, "cl-old", "at") } throws mandateNotFound()
+    }
+
+    private fun givenClientDeleted() {
+        givenStoredClientRefused()
+        every { gateway.getClient("at", "cl-old") } throws QontoRequestRefusedException("GET /v2/clients/{id}", 404, "client_not_found")
+        every { profileRepository.replaceQontoClientId(associationId, "cl-old", "cl-1") } returns 1
+    }
+
+    @Test
+    fun `client deleted at Qonto - created again, its id replaced, the mandate created, WARN alert with both ids`() {
+        givenClientDeleted()
+        val draft = slot<QontoClientDraft>()
+        val detail = slot<String>()
+        every { gateway.createClient("at", capture(draft)) } returns QontoCreatedClient(QontoRawResponse(200, "{}"), "cl-1")
+        every {
+            alerts.reportForSubject(TechnicalAlertKind.QONTO_CLIENT_RECREATED, "association $associationId", capture(detail))
+        } returns Unit
+
+        assertEquals(pendingUrl, request().signUrl)
+
+        assertEquals("Les Restos", draft.captured.name)
+        assertEquals("contact@asso.example", draft.captured.email)
+        assertEquals("775671356", draft.captured.taxIdentificationNumber)
+        assertEquals("client cl-old supprimé chez Qonto, remplacé par cl-1", detail.captured)
+        verify(exactly = 1) { profileRepository.replaceQontoClientId(associationId, "cl-old", "cl-1") }
+        verify(exactly = 0) { profileRepository.setQontoClientIdIfAbsent(any(), any()) }
+        verify(exactly = 0) { applier.markCreationFailed(any()) }
+        verify(exactly = 0) { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, any(), any()) }
+    }
+
+    @Test
+    fun `not_found but the client still exists - no new client, 502, alert with the code and the trace id`() {
+        givenStoredClientRefused()
+        every { gateway.getClient("at", "cl-old") } returns QontoClientInfo("cl-old", false)
+        val detail = slot<String>()
+        every {
+            alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "association $associationId", capture(detail))
+        } returns Unit
+
+        assertThrows<DirectDebitMandateUpstreamException> { request() }
+
+        assertEquals(
+            "Qonto refused POST /v2/sepa/direct_debit_mandates (HTTP 422, not_found), trace_id trace-1",
+            detail.captured,
+        )
+        verify { applier.markCreationFailed(newMandateId) }
+        verify(exactly = 0) { gateway.createClient(any(), any()) }
+    }
+
+    @Test
+    fun `not_found and the client cannot be re-read - nothing proves its deletion, no new client`() {
+        givenStoredClientRefused()
+        every { gateway.getClient("at", "cl-old") } throws QontoUnavailableException("GET /v2/clients/{id}", 503)
+
+        assertThrows<DirectDebitMandateUpstreamException> { request() }
+
+        verify { applier.markCreationFailed(newMandateId) }
+        verify(exactly = 0) { gateway.createClient(any(), any()) }
+    }
+
+    @Test
+    fun `another refusal of the mandate - the client is not even re-read`() {
+        profile.qontoClientId = "cl-1"
+        every { sync.create(newMandateId, "cl-1", "at") } throws
+            QontoRequestRefusedException("POST /v2/sepa/direct_debit_mandates", 422, "invalid_client")
+
+        assertThrows<DirectDebitMandateUpstreamException> { request() }
+
+        verify(exactly = 0) { gateway.getClient(any(), any()) }
+        verify(exactly = 0) { gateway.createClient(any(), any()) }
+    }
+
+    @Test
+    fun `client created again but the mandate refused again - one retry only, 502`() {
+        givenClientDeleted()
+        every { sync.create(newMandateId, "cl-1", "at") } throws mandateNotFound()
+
+        assertThrows<DirectDebitMandateUpstreamException> { request() }
+
+        verify(exactly = 1) { gateway.createClient(any(), any()) }
+        verify(exactly = 1) { sync.create(newMandateId, "cl-1", "at") }
+        verify { applier.markCreationFailed(newMandateId) }
+        verify { alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "association $associationId", any()) }
+    }
+
+    @Test
+    fun `deleted client that cannot be created again - 502, the alert gives the real cause, the stored id is kept`() {
+        givenClientDeleted()
+        every { gateway.createClient("at", any()) } throws
+            QontoRequestRefusedException("POST /v2/clients", 422, "invalid", traceId = "trace-2")
+        val detail = slot<String>()
+        every {
+            alerts.reportForSubject(TechnicalAlertKind.QONTO_MANDATE_FAILURE, "association $associationId", capture(detail))
+        } returns Unit
+
+        assertThrows<DirectDebitMandateUpstreamException> { request() }
+
+        assertEquals(
+            "The association's Qonto client was deleted at Qonto and could not be created again: " +
+                "Qonto refused POST /v2/clients (HTTP 422, invalid), trace_id trace-2",
+            detail.captured,
+        )
+        verify { applier.markCreationFailed(newMandateId) }
+        verify(exactly = 0) { profileRepository.replaceQontoClientId(any(), any(), any()) }
+    }
+
+    @Test
+    fun `deleted client replaced meanwhile by another request - the stored id is used`() {
+        givenClientDeleted()
+        every { profileRepository.replaceQontoClientId(associationId, "cl-old", "cl-1") } returns 0
+        val stored = TestFixtures.associationProfile(TestFixtures.associationUser()).also { it.qontoClientId = "cl-stored" }
+        every { profileRepository.findById(associationId) } returns Optional.of(stored)
+        every { sync.create(newMandateId, "cl-stored", "at") } returns qonto("q-new", "pending_signature", pendingUrl)
+
+        assertEquals(pendingUrl, request().signUrl)
+
+        verify(exactly = 0) { sync.create(newMandateId, "cl-1", any()) }
     }
 
     @Test

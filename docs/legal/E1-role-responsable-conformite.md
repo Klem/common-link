@@ -214,7 +214,12 @@ L'espace de travail du responsable de la conformité a été complété le 12 ao
 désormais un tableau de bord centralisé, accessible exclusivement à ce rôle, donnant accès à un
 résumé du nombre d'alertes en attente, à l'historique des derniers contrôles des registres pour
 l'ensemble des associations de la plateforme, et aux vingt dernières entrées du journal d'audit
-immuable. Les règles d'accès ont été étendues pour garantir l'isolation dans les deux sens : le
+immuable. Depuis le 17 décembre 2026 *(évolution non encore déployée)*, la totalité du journal y est
+consultable, page par page, et chaque entrée peut être ouverte pour lire son contenu brut. Ce contenu
+peut comporter des données personnelles, par exemple l'adresse électronique de l'auteur d'un
+signalement de campagne. Sa lecture est réservée à ce rôle ; **elle n'est pas elle-même inscrite au
+journal d'audit**. Les journaux techniques gardent seulement la trace de l'appel (compte et adresse
+appelée), sans indiquer la page ni les entrées lues. Les règles d'accès ont été étendues pour garantir l'isolation dans les deux sens : le
 responsable de la conformité est automatiquement redirigé vers son espace lorsqu'il tente d'accéder
 à l'espace de modération, et les autres rôles sont bloqués à l'entrée de l'espace de conformité.
 Ces comportements font l'objet de contrôles automatisés supplémentaires vérifiés lors de chaque
@@ -223,5 +228,5 @@ aux donateurs ne donnent accès aux informations de conformité.
 
 ---
 
-*Document établi le 6 août 2026, complété le 21 août 2026 (point 3.1 — faille de cloisonnement constatée et corrigée le 20 août 2026). Une fiche de même nature sera produite pour chaque contrôle du
+*Document établi le 6 août 2026, complété le 21 août 2026 (point 3.1 — faille de cloisonnement constatée et corrigée le 20 août 2026) et le 17 décembre 2026 (consultation du journal d'audit). Une fiche de même nature sera produite pour chaque contrôle du
 dispositif LCB-FT au fur et à mesure de sa réalisation.*

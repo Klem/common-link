@@ -6,6 +6,7 @@ import {
   useDirectDebitMandate,
 } from '@/hooks/dashboard/useDirectDebitMandate';
 import {
+  cancelDirectDebitMandateRequest,
   directDebitMandateFailureOf,
   downloadDirectDebitMandatePdf,
   getDirectDebitMandateState,
@@ -24,6 +25,7 @@ vi.mock('@/lib/api/directDebitMandate', () => ({
   requestDirectDebitMandateSignature: vi.fn(),
   resumeDirectDebitMandateSignature: vi.fn(),
   revokeDirectDebitMandate: vi.fn(),
+  cancelDirectDebitMandateRequest: vi.fn(),
   downloadDirectDebitMandatePdf: vi.fn(),
   directDebitMandateFailureOf: vi.fn(),
 }));
@@ -52,6 +54,12 @@ const dto = (state: DirectDebitMandateTabState, extra: Partial<DirectDebitMandat
   lastSignerRole: null,
   creditorName: 'CommonLink SAS',
   creditorIdentifier: 'FR77ZZZ8B4614',
+  revocable: true,
+  revocationBlockedBy: null,
+  revokedByAssociation: false,
+  invoicesToPayByTransfer: false,
+  nonPaymentSuspendedOn: null,
+  dueInvoicesDebitOn: null,
   ...extra,
 });
 
@@ -231,7 +239,7 @@ describe('useDirectDebitMandate — signature', () => {
 });
 
 describe('useDirectDebitMandate — revocation and PDF', () => {
-  it('applies the revoked state and warns', async () => {
+  it('applies the revoked state with a neutral notification (Q4)', async () => {
     vi.mocked(getDirectDebitMandateState).mockResolvedValue(dto(DirectDebitMandateTabState.ACTIVE));
     vi.mocked(revokeDirectDebitMandate).mockResolvedValue(dto(DirectDebitMandateTabState.REVOKED, { collectSuspended: true }));
     const { result } = renderHook(() => useDirectDebitMandate());
@@ -240,7 +248,37 @@ describe('useDirectDebitMandate — revocation and PDF', () => {
     await act(async () => { await result.current.revoke(); });
 
     expect(result.current.state?.state).toBe(DirectDebitMandateTabState.REVOKED);
-    expect(mockAddToast).toHaveBeenCalledWith('warning', 'directDebitMandateRevoked');
+    expect(mockAddToast).toHaveBeenCalledWith('info', 'directDebitMandateRevoked');
+  });
+
+  it('« Annuler cette demande » applies the new state without a notification', async () => {
+    vi.mocked(getDirectDebitMandateState).mockResolvedValue(dto(DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS));
+    vi.mocked(cancelDirectDebitMandateRequest).mockResolvedValue(dto(DirectDebitMandateTabState.NONE));
+    const { result } = renderHook(() => useDirectDebitMandate());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    let outcome: unknown;
+    await act(async () => { outcome = await result.current.cancelRequest(); });
+
+    expect(outcome).toEqual({ ok: true });
+    expect(result.current.state?.state).toBe(DirectDebitMandateTabState.NONE);
+    expect(mockAddToast).not.toHaveBeenCalled();
+  });
+
+  it('« Annuler cette demande » refused with 409 re-reads the state', async () => {
+    vi.mocked(getDirectDebitMandateState)
+      .mockResolvedValueOnce(dto(DirectDebitMandateTabState.SIGNATURE_IN_PROGRESS))
+      .mockResolvedValueOnce(dto(DirectDebitMandateTabState.ACTIVE));
+    vi.mocked(cancelDirectDebitMandateRequest).mockRejectedValue(new Error('409'));
+    vi.mocked(directDebitMandateFailureOf).mockReturnValue({ status: 409, code: 'NO_PENDING_REQUEST' });
+    const { result } = renderHook(() => useDirectDebitMandate());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    let outcome: unknown;
+    await act(async () => { outcome = await result.current.cancelRequest(); });
+
+    expect(outcome).toEqual({ ok: false, failure: { status: 409, code: 'NO_PENDING_REQUEST' } });
+    expect(result.current.state?.state).toBe(DirectDebitMandateTabState.ACTIVE);
   });
 
   it('returns a refused revocation without toasting', async () => {

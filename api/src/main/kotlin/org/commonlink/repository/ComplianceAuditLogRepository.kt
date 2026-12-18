@@ -1,6 +1,8 @@
 package org.commonlink.repository
 
 import org.commonlink.entity.ComplianceAuditLog
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import java.util.UUID
@@ -48,8 +50,8 @@ interface ComplianceAuditLogRepository : JpaRepository<ComplianceAuditLog, UUID>
         eventTypes: Collection<String>,
     ): List<ComplianceAuditLog>
 
-    /** The twenty most recent journal rows in reverse sequence order — used by the compliance dashboard. */
-    fun findTop20ByOrderBySequenceNoDesc(): List<ComplianceAuditLog>
+    /** One page of the journal, most recent first — used by the compliance dashboard. `sequence_no` is unique: no tie. */
+    fun findAllByOrderBySequenceNoDesc(pageable: Pageable): Page<ComplianceAuditLog>
 
     /**
      * Most recent entry of one event type for one subject.

@@ -71,8 +71,9 @@ class MonthlyInvoiceDelivererTest {
 
     private fun deliverer(eInvoicing: Boolean = true, at: Instant = now) = MonthlyInvoiceDeliverer(
         invoiceRepository, documentRepository, profileRepository, mandateRepository, store, gateway, emailService, alerts,
-        BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = true, eInvoicingEnabled = eInvoicing, invoicesPagePath = "/fr/dashboard/association")),
+        BillingProperties(invoiceIssue = BillingProperties.InvoiceIssue(enabled = true, eInvoicingEnabled = eInvoicing, invoicesPagePath = "/fr/dashboard/association/billing")),
         SepaCreditorProperties("CommonLink SAS", "1047 Chemin des Impiniers, 06220 Vallauris", "FR77ZZZ8B4614", "RCS Antibes"),
+        "https://app.example/",
     ).also { it.clock = Clock.fixed(at, ZoneOffset.UTC) }
 
     private fun approvedMandate() = DirectDebitMandate(
@@ -156,6 +157,8 @@ class MonthlyInvoiceDelivererTest {
         }
         assertEquals(BillingInvoiceSendChannel.E_INVOICE, email.captured.channel)
         assertNull(email.captured.pdfBytes)
+        // Billing sprint F8: the link to the Billing screen, on the front URL without a doubled slash.
+        assertEquals("https://app.example/fr/dashboard/association/billing", email.captured.invoicesPageUrl)
     }
 
     @Test
@@ -207,6 +210,8 @@ class MonthlyInvoiceDelivererTest {
             assertEquals(profile.contactEmail, recipient)
             assertEquals("F-2027-001", invoiceNumber)
             assertEquals(YearMonth.of(2026, 12), billedMonth)
+            assertEquals(BigDecimal("1000.00"), baseAmount)
+            assertEquals(BigDecimal("0.0800"), feeRate)
             assertEquals(BigDecimal("96.00"), totalAmount)
             assertEquals(LocalDate.of(2027, 1, 15), dueDate)
             assertEquals(LocalDate.of(2027, 1, 15), settlementDate, "sent on the 1st: the due date is announced")
@@ -284,7 +289,7 @@ class MonthlyInvoiceDelivererTest {
         with(email.captured) {
             assertEquals(LocalDate.of(2027, 1, 15), dueDate, "the printed due date is kept")
             assertEquals(LocalDate.of(2027, 2, 15), settlementDate)
-            assertEquals("Votre facture CommonLink de décembre 2026 : prélèvement de 96,00\u00A0€ le 15/02/2027", subject())
+            assertEquals("Votre facture CommonLink de décembre 2026 : prélèvement de 96,00\u00A0€ le lundi 15 février 2027", subject())
         }
         verify { store.markSent(invoice.id, any(), BillingInvoiceSendChannel.EMAIL, BillingInvoiceSettlement.DIRECT_DEBIT, LocalDate.of(2027, 2, 15)) }
         verify(exactly = 1) { alerts.reportForSubject(TechnicalAlertKind.BILLING_INVOICE_SETTLEMENT_POSTPONED, any(), any()) }

@@ -148,6 +148,7 @@ interface QontoGateway {
     /**
      * Creates a mandate for client [clientId], without `payment_info` and with `send_mandate_signature_email: false`
      * (CommonLink sends its own e-mail) (`POST /v2/sepa/direct_debit_mandates`, scope `sepa_direct_debit.write`).
+     * Refused with HTTP 422 `not_found` when the client was deleted at Qonto (sandbox, 2026-12-17).
      */
     fun createMandate(accessToken: String, clientId: String): QontoMandateResult
 
@@ -224,6 +225,13 @@ interface QontoGateway {
      * in the future). On an invoice already paid, Qonto updates `paid_at`: the call can be replayed.
      */
     fun markInvoiceAsPaid(accessToken: String, invoiceId: String, paidAt: LocalDate): QontoInvoice
+
+    /**
+     * Marks invoice [invoiceId] unpaid again (`POST /v2/client_invoices/{id}/unmark_as_paid`, no body, `paid` →
+     * `unpaid`; documented on 14/12/2026, not yet tried in the sandbox): after a debit reversed once the invoice was marked
+     * paid (billing sprint F6, plan E).
+     */
+    fun unmarkInvoiceAsPaid(accessToken: String, invoiceId: String): QontoInvoice
 
     /**
      * Reads attachment [attachmentId] (`GET /v2/attachments/{id}`, scope `attachment.read` or `organization.read`):

@@ -83,7 +83,7 @@ class ComplianceAssociationServiceTest {
         assertEquals(1, page.totalElements)
         assertEquals(associationId, page.content.single().id)
 
-        val consultationEntries = auditLogService.findRecentEntries()
+        val consultationEntries = auditLogService.findEntries(0, 20).content
             .filter { it.eventType == ComplianceAuditLogService.ASSOCIATION_DOSSIER_CONSULTED && it.subjectId == associationId }
         assertEquals(0, consultationEntries.size, "browsing the index must not itself count as a dossier consultation")
     }
@@ -100,7 +100,7 @@ class ComplianceAssociationServiceTest {
         assertEquals(associationId, detail.id)
         assertEquals(AssociationStatus.ACTIVE, detail.status)
 
-        val entries = auditLogService.findRecentEntries()
+        val entries = auditLogService.findEntries(0, 20).content
             .filter { it.eventType == ComplianceAuditLogService.ASSOCIATION_DOSSIER_CONSULTED && it.subjectId == associationId }
         assertEquals(1, entries.size)
         assertEquals(officerId, entries.single().actorUserId)
@@ -142,7 +142,7 @@ class ComplianceAssociationServiceTest {
         assertEquals(1, history.size)
         assertEquals(ComplianceAuditLogService.CAMPAIGN_REVIEW_REFUSED, history.single().eventType)
 
-        val consultationEntries = auditLogService.findRecentEntries()
+        val consultationEntries = auditLogService.findEntries(0, 20).content
             .filter { it.eventType == ComplianceAuditLogService.CAMPAIGN_DOSSIER_CONSULTED && it.subjectId == campaignId }
         assertEquals(1, consultationEntries.size)
         assertEquals(officerId, consultationEntries.single().actorUserId)
@@ -182,7 +182,7 @@ class ComplianceAssociationServiceTest {
         assertEquals(donorId, groups.single().donorId)
         assertEquals(2, groups.single().acceptances.size)
 
-        val consultationEntries = auditLogService.findRecentEntries()
+        val consultationEntries = auditLogService.findEntries(0, 20).content
             .filter { it.eventType == ComplianceAuditLogService.CAMPAIGN_DOSSIER_CONSULTED && it.subjectId == campaignId }
         assertEquals(0, consultationEntries.size, "reading donor acceptances is a sub-resource of the already-opened dossier")
     }

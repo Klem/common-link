@@ -5,18 +5,45 @@ import java.time.Duration
 
 /**
  * CommonLink's monthly invoices (billing sprints F3 and F4), block `app.billing` of the three yml files. No secret, safe
- * defaults: every variable is optional.
+ * defaults: every variable is optional, except [transfer] in staging and production (no default in their yml files).
  *
  * @property invoiceSweep The pass of the 1st ([org.commonlink.service.MonthlyInvoiceScheduler]).
  * @property invoiceIssue The issue of the invoices at Qonto and their sending ([org.commonlink.service.MonthlyInvoiceIssueService]).
  * @property debit The debit of the invoices (billing sprint F5, [org.commonlink.service.BillingDebitService]).
+ * @property transfer CommonLink's bank details shown on the Billing screen (billing sprint F8).
  */
 @ConfigurationProperties(prefix = "app.billing")
 data class BillingProperties(
     val invoiceSweep: InvoiceSweep = InvoiceSweep(),
     val invoiceIssue: InvoiceIssue = InvoiceIssue(),
     val debit: Debit = Debit(),
+    val transfer: Transfer = Transfer(),
 ) {
+    /**
+     * CommonLink's own bank details, shown in full in the « Régler par virement » block of an invoice of the Billing
+     * screen (billing sprint F8, Klem's choice A3 of 15/12/2026: configuration rather than a copy of what Qonto gives
+     * at each pass, so that a screen read never calls Qonto). They must be those of the Qonto account the invoices are
+     * paid on, the one the invoice PDF prints and the transfer e-mails read at Qonto.
+     *
+     * @property iban `BILLING_TRANSFER_IBAN`: our IBAN, without spaces; required in staging and production, a sample
+     *   locally. Blank only in tests that do not need it.
+     * @property bic  `BILLING_TRANSFER_BIC`: our BIC (8 or 11 characters); same rule.
+     */
+    data class Transfer(val iban: String = "", val bic: String = "") {
+        init {
+            require(iban.isBlank() || IBAN.matches(iban)) { "app.billing.transfer.iban is not an IBAN without spaces" }
+            require(bic.isBlank() || BIC.matches(bic)) { "app.billing.transfer.bic is not a BIC" }
+        }
+
+        /** True when both details are set: the « Régler par virement » block can be shown. */
+        val configured: Boolean get() = iban.isNotBlank() && bic.isNotBlank()
+
+        private companion object {
+            val IBAN = Regex("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$")
+            val BIC = Regex("^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$")
+        }
+    }
+
     /**
      * The debit pass of billing sprint F5 ([org.commonlink.service.BillingDebitService], C90), run by the same sweep
      * after the issue pass: reminders 5 days before, creation of the debits at Qonto, re-read of their outcome, invoices
@@ -32,7 +59,7 @@ data class BillingProperties(
      * The pass of the 1st: a `fixedDelay` sweep that bills the previous month once, then reads one row per interval.
      *
      * @property enabled      `BILLING_INVOICE_SWEEP_ENABLED`; false = no scheduler bean (tests drive the pass).
-     * @property delay        `BILLING_INVOICE_SWEEP_DELAY`, interval between two sweeps (15 minutes). Read by the
+     * @property delay        `BILLING_INVOICE_SWEEP_DELAY`, interval between two sweeps (15 minutes; one hour in production). Read by the
      *   `@Scheduled` placeholder, declared here for documentation.
      * @property initialDelay `BILLING_INVOICE_SWEEP_INITIAL_DELAY`, first sweep after startup (5 minutes): a start on
      *   the 2nd catches up the 1st. Read by the `@Scheduled` placeholder.
@@ -56,10 +83,10 @@ data class BillingProperties(
      * @property eInvoicingEnabled `BILLING_E_INVOICING_ENABLED`: false = every invoice goes as a PDF by our e-mail, the
      *   client's reachability is not even read (staging: the sandbox has no e-invoicing); true locally (demo mode) and in
      *   production.
-     * @property invoicesPagePath  `BILLING_INVOICES_PAGE_PATH`: path, on `app.frontend-url`, of the link of our debit
-     *   reminder e-mail; the association's dashboard home (`/fr/dashboard/association`) by default, since the Billing
-     *   screen does not exist yet (C21). The invoice e-mail carries no link until then (Julian's text of 10/12/2026); F8
-     *   switches the default to the Billing screen and gives the invoice e-mail its link back, in its own commit.
+     * @property invoicesPagePath  `BILLING_INVOICES_PAGE_PATH`: path, on `app.frontend-url`, of the Billing screen
+     *   (billing sprint F8): the link of the invoice e-mail (« Vous la retrouvez aussi dans votre espace, rubrique
+     *   Facturation ») and of the postponement e-mail; the debit reminder never carries one (Julian's texts of
+     *   10/12/2026).
      */
     data class InvoiceIssue(
         val enabled: Boolean = false,
@@ -68,7 +95,7 @@ data class BillingProperties(
     )
 
     companion object {
-        /** The home of the association's dashboard, until the Billing tab of F8 part 1 exists. */
-        const val DEFAULT_INVOICES_PAGE_PATH = "/fr/dashboard/association"
+        /** The association's Billing screen (billing sprint F8). */
+        const val DEFAULT_INVOICES_PAGE_PATH = "/fr/dashboard/association/billing"
     }
 }

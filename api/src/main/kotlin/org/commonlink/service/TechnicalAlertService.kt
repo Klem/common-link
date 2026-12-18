@@ -87,6 +87,13 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
     QONTO_MANDATE_FAILURE("Mandat de prélèvement : appel à Qonto en échec", "ERROR"),
 
     /**
+     * An association's client no longer existed at Qonto (deleted there, outside CommonLink) when it asked to sign a
+     * SEPA direct debit mandate: CommonLink created it again and stored its new id. The association saw nothing; a human
+     * checks why the client was deleted.
+     */
+    QONTO_CLIENT_RECREATED("Client Qonto supprimé hors de CommonLink, recréé", "WARN"),
+
+    /**
      * Qonto re-read a SEPA direct debit mandate with a status it does not document: the mandate is closed as
      * UNRECOGNISED and a new one is created at the next request (decision 27); a human reads the stored response.
      * Also raised when a signed (APPROVED) mandate is read with a status it cannot move to (`pending_signature`,
@@ -249,17 +256,37 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
     BILLING_INVOICE_SETTLEMENT_POSTPONED("Facture mensuelle : prélèvement ou virement reporté au 15 suivant", "WARN"),
 
     /**
-     * A monthly invoice announced as a direct debit is not debited (billing sprint F5, C83): too late, no mandate in
-     * force, mandate replaced after our e-mail, Qonto invoice not payable, creation refused by Qonto, amount different.
-     * Handled by hand: Julian contacts the association and asks for a transfer. Copied to finances@.
+     * A monthly invoice announced as a direct debit is not debited (billing sprint F5, C83). No mandate in force, mandate
+     * replaced after our e-mail, Qonto invoice not payable: handled by hand, Julian contacts the association and asks for
+     * a transfer. Too late, creation refused by Qonto, amount different, contestation lifted too late: presented again
+     * automatically, announced by e-mail, never a transfer (Julian, 15/12/2026). The next step of each alert says which.
+     * Copied to finances@.
      */
-    BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté : traitement à la main", "ERROR", finance = true),
+    BILLING_DEBIT_NOT_PRESENTED("Prélèvement de facture non présenté", "ERROR", finance = true),
 
-    /** A debit was declined, rejected or canceled at Qonto (F5, C83): handled by hand. Copied to finances@. */
-    BILLING_DEBIT_FAILED("Prélèvement de facture rejeté : traitement à la main", "ERROR", finance = true),
+    /**
+     * A debit was declined, rejected or canceled at Qonto (F5, C83). Since F6, the next step says what the application
+     * does (new presentation, postponement, transfer) or what is left to do by hand. Copied to finances@.
+     */
+    BILLING_DEBIT_FAILED("Prélèvement de facture rejeté", "ERROR", finance = true),
 
-    /** A debit was returned by the bank or refunded to the association (F5, C83): handled by hand. Copied to finances@. */
-    BILLING_DEBIT_REVERSED("Prélèvement de facture retourné ou remboursé : traitement à la main", "ERROR", finance = true),
+    /**
+     * A debit was returned by the bank or refunded to the association (F5, C83). Since F6, the next step says what the
+     * application does or what is left to do by hand. Copied to finances@.
+     */
+    BILLING_DEBIT_REVERSED("Prélèvement de facture retourné ou remboursé", "ERROR", finance = true),
+
+    /**
+     * The postponed presentation of an invoice failed too (F6, decision 7, article 31): the invoice is to be paid by
+     * transfer, e-mail 6 leaves; the formal notice is sent by hand. Copied to finances@.
+     */
+    BILLING_INVOICE_TRANSFER_DUE("Facture à régler par virement : article 31", "ERROR", finance = true),
+
+    /**
+     * Qonto shows an invoice paid (a transfer) while its debit can no longer be canceled (F6, J21): both will arrive;
+     * refund the transfer by hand once the debit is settled (e-mail 8). Copied to finances@.
+     */
+    BILLING_DEBIT_TRANSFER_OVERLAP("Facture réglée deux fois : virement reçu, prélèvement déjà parti", "ERROR", finance = true),
 
     /**
      * Several Qonto debits were found for one invoice after an uncertain creation (F5, C78): the oldest is kept, the
@@ -276,6 +303,31 @@ enum class TechnicalAlertKind(val title: String, val severity: String, val finan
 
     /** An unexpected failure on one debit or reminder (F5); retried at the next pass. */
     BILLING_DEBIT_STEP_FAILED("Prélèvement de facture : échec inattendu", "ERROR"),
+
+    /**
+     * The debit pass lifted a suspension for non-payment because nothing is due any more (billing sprint part 2, point 4,
+     * F9; rule C of Julian's answers of 17/12/2026: no invoice « à régler par virement », none taken up on a new mandate
+     * and unpaid). The detail says whether the collection is restored or stays stopped for another reason (mandate
+     * revoked, association suspended by compliance), and whether the e-mail « La collecte de vos campagnes reprend » is
+     * queued for the association or not (collection still stopped, or the suspension e-mail had not left). Copied to
+     * finances@.
+     */
+    BILLING_SUSPENSION_LIFTED("Suspension pour impayé levée automatiquement", "WARN", finance = true),
+
+    /**
+     * The debit pass took up a direct debit mandate signed while the association's collection is suspended for
+     * non-payment (Julian's answers of 17/12/2026, once per mandate): the invoices taken up (number, amount), what
+     * happened, next step — the suspension stays in force until they are paid; the curator decides to lift it or not.
+     * Copied to finances@.
+     */
+    BILLING_MANDATE_SIGNED_WHILE_SUSPENDED("Nouveau mandat de prélèvement signé pendant une suspension pour impayé", "WARN", finance = true),
+
+    /**
+     * An e-mail of a suspension for non-payment (suspension or lifting) does not leave: no contact e-mail, nothing due to
+     * name, refused by the mail server, or an unexpected failure (Julian's answers of 17/12/2026). Retried at each sweep.
+     * Copied to finances@: the suspension e-mail is the association's notification of article 31.
+     */
+    BILLING_SUSPENSION_NOTICE_WAITING("E-mail de suspension pour impayé en attente", "WARN", finance = true),
 
     /** The whole debit pass failed (F5); retried at the next sweep. */
     BILLING_DEBIT_PASS_FAILED("Prélèvement de facture : passage en échec", "ERROR"),

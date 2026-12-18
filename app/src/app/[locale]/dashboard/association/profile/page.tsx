@@ -213,6 +213,17 @@ export default function AssociationProfilePage() {
     refresh: refreshMandate,
   } = useMandate();
   const directDebit = useDirectDebitMandate();
+  // « Signer un nouveau mandat de prélèvement » of the Billing screen (`?tab=debitMandate&sign=1`): the signer form of
+  // a revoked mandate, opened once; `sign` is then dropped from the URL so no re-read or reload reopens it.
+  const [openSignerForm, setOpenSignerForm] = useState(false);
+  const handleSignerFormOpened = useCallback(() => {
+    setOpenSignerForm(false);
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('sign')) return;
+    params.delete('sign');
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+  }, []);
   const directDebitBadge = directDebitTabBadge(directDebit.state);
 
   // ─── Sequential tab locking ────────────────────────────────────────────────
@@ -296,6 +307,9 @@ export default function AssociationProfilePage() {
     // An explicit ?tab= wins; otherwise the last visited tab is restored (e.g. after a page reload).
     const tab = parseSettingsTab(searchParams.get('tab')) ?? readStoredTab(profile?.id);
     if (tab) setActiveTab(tabUnlocked[tab] ? tab : 'infos');
+    if (tab === SettingsTab.DEBIT_MANDATE && tabUnlocked.debitMandate && searchParams.get('sign') === '1') {
+      setOpenSignerForm(true);
+    }
     tabRestored.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, isLoading, mandateLoading, bankLoading, verifDone, mandateDone, bankDone]);
@@ -886,8 +900,11 @@ export default function AssociationProfilePage() {
               headOfficeCity={profile?.city ?? ''}
               onSign={directDebit.sign}
               onResume={directDebit.resume}
+              onCancelRequest={directDebit.cancelRequest}
               onRevoke={directDebit.revoke}
               onDownloadPdf={directDebit.downloadPdf}
+              openSignerForm={openSignerForm}
+              onSignerFormOpened={handleSignerFormOpened}
             />
           </div>
         )}

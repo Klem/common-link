@@ -72,13 +72,43 @@ object BillingPeriod {
     /**
      * Last day (Paris) on which the debit of [collectionDate] can still be created: the
      * [LAST_DEBIT_CREATION_BUSINESS_DAYS]th business day before it (12/01/2027 for the 15/01/2027). After it, the invoice
-     * is not debited (`TOO_LATE_TO_PRESENT`).
+     * is not debited on that date and is presented again (notice `RETRY`, [BillingDebitStore.retryBeforeDebit]).
      */
     fun lastDebitCreationDayOf(collectionDate: LocalDate): LocalDate =
         BusinessDayCalendar.minusBusinessDays(collectionDate, LAST_DEBIT_CREATION_BUSINESS_DAYS)
 
     /** First day (Paris) on which the reminder of the debit of [collectionDate] leaves: [REMINDER_DAYS] days before. */
     fun reminderDayOf(collectionDate: LocalDate): LocalDate = collectionDate.minusDays(REMINDER_DAYS.toLong())
+
+    /**
+     * Date of a new presentation announced on [noticeDay] (billing sprint F6, C4): the first TARGET2 business day at
+     * least [MIN_NOTICE_DAYS] days after the notice. Its reminder day is then always after [noticeDay] and its creation
+     * window never closed yet (over the holidays it may open on [noticeDay] itself: 22/12/2028 → 02/01/2029).
+     */
+    fun representationDateOf(noticeDay: LocalDate): LocalDate {
+        var date = noticeDay.plusDays(MIN_NOTICE_DAYS.toLong())
+        while (!BusinessDayCalendar.isBusinessDay(date)) date = date.plusDays(1)
+        return date
+    }
+
+    /**
+     * Date of a postponement announced on [noticeDay] (billing sprint F6, decision 7, C4): the first [DUE_DAY] at least
+     * [MIN_NOTICE_DAYS] days after the notice, as is (the 15th of the monthly invoices is not moved either).
+     */
+    fun postponementDateOf(noticeDay: LocalDate): LocalDate {
+        val earliest = noticeDay.plusDays(MIN_NOTICE_DAYS.toLong())
+        val sameMonth = earliest.withDayOfMonth(DUE_DAY)
+        return if (sameMonth.isBefore(earliest)) sameMonth.plusMonths(1) else sameMonth
+    }
+
+    /**
+     * Last day for a transfer to settle an invoice debited on [collectionDate] before its debit is created at Qonto
+     * (billing sprint F6, C7, e-mail 5 `{date_limite_virement}`): the business day before [debitCreationDayOf]. Until
+     * then, the creation re-reads the Qonto invoice and creates nothing when it is paid; later, Qonto may already have
+     * sent the debit to the bank (not documented).
+     */
+    fun transferDeadlineOf(collectionDate: LocalDate): LocalDate =
+        BusinessDayCalendar.minusBusinessDays(debitCreationDayOf(collectionDate), 1)
 
     /**
      * The month the pass of the 1st bills at [now]: the month before the Paris month of `now − grace`. The grace
@@ -112,5 +142,13 @@ object BillingPeriod {
      * current-month estimate (billing sprint F3 bis), so that both make the same lines.
      */
     fun bySourceMonth(rows: Collection<BillableDonationRow>): Map<YearMonth, List<BigDecimal>> =
-        rows.groupBy({ monthOf(it.getConfirmedAt()) }, { it.getAmount() }).toSortedMap()
+        rowsBySourceMonth(rows).mapValues { (_, monthRows) -> monthRows.map { it.getAmount() } }
+
+    /**
+     * [rows] grouped by source month (the Paris month of their `confirmedAt`, [monthOf]), oldest month first, each group
+     * in the order of [rows]. The grouping of [bySourceMonth], also used to put the donations of an invoice under its
+     * lines on the association's Billing screen (billing sprint F8): a line's donations are exactly those it billed.
+     */
+    fun <T : BillableDonationRow> rowsBySourceMonth(rows: Collection<T>): Map<YearMonth, List<T>> =
+        rows.groupBy { monthOf(it.getConfirmedAt()) }.toSortedMap()
 }

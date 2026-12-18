@@ -5,8 +5,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * The reminder e-mail of an association's debits on one date, sent 5 days before (billing sprint F5, C86; text to be
- * validated by Julian, C87), as handed to [EmailService.sendDirectDebitReminder]. Built by
+ * The reminder e-mail of an association's debits on one date, sent 5 days before (billing sprint F5, C86; e-mail 2 of
+ * Julian's texts of 10/12/2026: no ICS, no link), as handed to [EmailService.sendDirectDebitReminder]. Built by
  * [BillingDebitReminderService]. One e-mail per association and date, listing every invoice debited that day (one
  * debit per invoice).
  *
@@ -17,9 +17,6 @@ import java.time.YearMonth
  * @param invoices The invoices debited that day, at least one.
  * @param uniqueMandateReference RUM of the mandate debited.
  * @param maskedIban The debited account, masked ([org.commonlink.util.IbanMask]).
- * @param creditorName CommonLink's legal name.
- * @param creditorIcs CommonLink's SEPA Creditor Identifier.
- * @param dashboardUrl Link to the association's space.
  */
 class DirectDebitReminderEmail(
     val recipient: String,
@@ -27,9 +24,6 @@ class DirectDebitReminderEmail(
     val invoices: List<Invoice>,
     val uniqueMandateReference: String,
     val maskedIban: String,
-    val creditorName: String,
-    val creditorIcs: String,
-    val dashboardUrl: String,
 ) {
     /** One invoice of the reminder: its number, billed month and amount including VAT. */
     class Invoice(val number: String, val billedMonth: YearMonth, val totalAmount: BigDecimal) {

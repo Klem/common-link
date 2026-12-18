@@ -5,6 +5,7 @@ import org.commonlink.entity.BillingDebit
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.BillingInvoiceSettlementProblem
 import org.commonlink.entity.DirectDebitMandate
+import org.commonlink.entity.DirectDebitMandateEndReason
 import org.commonlink.entity.DirectDebitMandateStatus
 import org.commonlink.exception.DirectDebitMandateVanishedException
 import org.commonlink.exception.QontoException
@@ -35,7 +36,11 @@ enum class BillingDebitOutcome {
     /** Qonto already showed the invoice paid: `PAID`, no debit. */
     PAID_AT_QONTO,
 
-    /** Not debited: `SETTLEMENT_FAILED`, alerted (too late, no mandate, mandate replaced, not payable, refused, amount). */
+    /**
+     * Not debited this time, alerted: by hand (`SETTLEMENT_FAILED`: no mandate, mandate replaced, not payable), or
+     * presented again through no fault of the association (`NOTICE_DUE`, notice `RETRY`: too late, refused by Qonto,
+     * another amount).
+     */
     NOT_PRESENTED,
 
     /** Qonto did not answer: retried at the next pass (within the window), or searched for after the lease. */
@@ -47,11 +52,20 @@ enum class BillingDebitOutcome {
 
 /** Summary of one debit pass. */
 data class BillingDebitPassReport(
+    val markedUnpaid: Int,
+    val bankRevocations: Int,
+    val revocations: Int,
+    val takenUp: Int,
+    val mandateNotices: Int,
+    val transfers: Int,
+    val contestCancels: Int,
     val reminders: Int,
+    val notices: Int,
     val creations: Map<BillingDebitOutcome, Int>,
     val changes: Map<BillingDebitChange, Int>,
     val markedPaid: Int,
     val failed: Int,
+    val suspensionsLifted: Int = 0,
 )
 
 /**
@@ -59,36 +73,58 @@ data class BillingDebitPassReport(
  * [MonthlyInvoiceScheduler] after the issue pass. [runPending], no transaction:
  * 1. `app.billing.debit.enabled` false → nothing (C90);
  * 2. one token and settlement account per pass ([BillingQontoContext.open]);
- * 3. reminders 5 days before ([BillingDebitReminderService.sendDue]);
- * 4. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
- * 5. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto;
- * 6. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
- *    connection ends the pass.
+ * 3. the invoices whose debit was reversed marked unpaid again at Qonto ([BillingDebitFollower.unmarkPaid], F6: our
+ *    own « paid » must not be read as a transfer), then the mandates the bank revoked (a debit rejected MD01 or AC06)
+ *    canceled at Qonto ([BillingRevocationService.cancelRevokedByBank], F6 bis), then the revoked mandates' effects
+ *    applied ([BillingRevocationService.apply], F6 bis: invoices due by transfer, scheduled debits canceled, e-mail 7
+ *    queued), the invoices due taken up on the mandates newly signed ([BillingNewMandateStore.takeUp], F6 bis plan H;
+ *    a mandate signed while its association is suspended for non-payment alerted to finances@ once,
+ *    [BillingSuspensionService.alertMandateSignedWhileSuspended]) and the e-mails about the mandates sent ([DirectDebitMandateNoticeService.sendDue]: e-mail 7, new mandate),
+ *    then the invoices still due re-read at Qonto, at most once an hour,
+ *    looking for a transfer that paid them ([BillingTransferWatcher.check], F6), before anything is announced or
+ *    debited for them; then the scheduled debits of the contested invoices canceled
+ *    ([BillingContestService.cancelContested], F6);
+ * 4. reminders 5 days before ([BillingDebitReminderService.sendDue]), then the notices queued after a failed debit
+ *    ([BillingNoticeService.sendDue], F6: next presentation, postponement, transfer);
+ * 5. creation of the debits whose window has opened ([create]), then the uncertain ones taken back ([resume]);
+ * 6. re-read of the debits' outcome ([BillingDebitFollower.follow]), then the invoices to mark paid at Qonto (no
+ *    automatic end of the mandate afterwards: Julian, 15/12, option 2);
+ * 7. the suspensions for non-payment lifted when nothing of their association is due any more: no invoice « à régler
+ *    par virement », none taken up on a new mandate and unpaid ([BillingSuspensionService.liftIfNothingDue], billing
+ *    sprint part 2, point 4, rule C of 17/12/2026: database only, so it runs even when
+ *    the Qonto connection was lost during the steps above; not when the debits are off or Qonto is not usable at the
+ *    start of the pass), each alerted to finances@;
+ * 8. a summary at `info`. An unexpected failure on one row is logged (id only), alerted, and the others go on; a lost
+ *    connection ends the Qonto steps.
  *
  * **Creation** of a `SENT` invoice's debit, on its announced date as is (C75), from the
  * [BillingPeriod.DEBIT_CREATION_BUSINESS_DAYS]th business day before it to the
  * [BillingPeriod.LAST_DEBIT_CREATION_BUSINESS_DAYS]th (C74):
- * - after the window → `SETTLEMENT_FAILED` (`TOO_LATE_TO_PRESENT`);
+ * - after the window → presented again through no fault of the association ([BillingDebitStore.retryBeforeDebit]:
+ *   `NOTICE_DUE`, notice `RETRY`, presentation not counted; Julian, 15/12/2026), alerted;
  * - the association's approved mandate is re-read at Qonto, then in the database (C76): approved, with its RUM and ids,
- *   not lapsed at the debit date, and signed (UTC day) strictly before the Paris day our invoice e-mail left
- *   ([announcedByEmail]). Otherwise `NO_MANDATE_IN_FORCE`, or `MANDATE_REPLACED` when signed on or after that day (its
- *   RUM and account were never notified). Qonto unreachable → retried at the next pass; alerted on the last day.
+ *   not lapsed at the debit date, and the one the invoice was announced on ([announcedFor]): the mandate it was taken
+ *   up on after a new signature (F6 bis), otherwise one signed (UTC day) strictly before the Paris day our invoice
+ *   e-mail left ([announcedByEmail]). Otherwise `NO_MANDATE_IN_FORCE`, or `MANDATE_REPLACED` (its RUM and account were
+ *   never notified). Qonto unreachable → retried at the next pass; alerted on the last day.
  *   **Limit**: a mandate signed before the e-mail but applied here more than a day later (webhook lost) would pass; the
  *   hourly re-read of pending mandates makes it very unlikely;
  * - the Qonto invoice is re-read (C77): `paid` → `PAID` without debit; other than `unpaid` → `QONTO_INVOICE_NOT_PAYABLE`;
  * - the debit row is written `REQUESTED` and the invoice `DEBITING` **before** the call (C78), then the one-off debit is
  *   created (amount = the invoice's amount including VAT, reference = its number, no Qonto e-mail): the amount Qonto
- *   returns equals ours → `SCHEDULED`; otherwise canceled at Qonto at once, `AMOUNT_MISMATCH` (C79). Refused →
- *   `DEBIT_REFUSED_BY_QONTO`. Unreachable → stays `REQUESTED`.
+ *   returns equals ours → `SCHEDULED`; otherwise canceled at Qonto at once and presented again (C79). Refused by Qonto
+ *   → presented again. Both: notice `RETRY`, presentation not counted, alerted. Unreachable → stays `REQUESTED`.
  *
  * **Resumption** of a `REQUESTED` debit once its lease ([LEASE]) has ended: Qonto's subscriptions with its reference,
  * mandate and date ([QontoGateway.findSubscriptions]). One → adopted (amount checked); none → created again while the
- * window is open, `TOO_LATE_TO_PRESENT` after it; several → the oldest adopted, the others canceled at Qonto at once,
+ * window is open, presented again after it (notice `RETRY` on this debit); several → the oldest adopted, the others canceled at Qonto at once,
  * alerted ([TechnicalAlertKind.BILLING_DEBIT_DUPLICATE_CANCELED]). **Remaining risk**: an uncertain creation that Qonto
  * still does not list 10 minutes later would be created again; the API offers no other way to see it.
  *
  * Every settlement alert goes to the technical mailbox and to finances@ when set (C85): association, invoice number,
- * amount, what happened, next step (J12); never an e-mail, an IBAN nor a SIREN. Nothing is presented again (C83).
+ * amount, what happened, next step (J12); never an e-mail, an IBAN nor a SIREN. A later presentation (F6) is created
+ * by the same steps once its notice has made the invoice `SENT` again with the new date; the mandate must then have been
+ * signed before the Paris day of that notice ([BillingInvoice.announcedAt]). A contested invoice is never debited.
  */
 @Service
 class BillingDebitService(
@@ -100,6 +136,13 @@ class BillingDebitService(
     private val store: BillingDebitStore,
     private val follower: BillingDebitFollower,
     private val reminderService: BillingDebitReminderService,
+    private val noticeService: BillingNoticeService,
+    private val transferWatcher: BillingTransferWatcher,
+    private val contestService: BillingContestService,
+    private val revocationService: BillingRevocationService,
+    private val mandateNoticeService: DirectDebitMandateNoticeService,
+    private val newMandateStore: BillingNewMandateStore,
+    private val suspensionService: BillingSuspensionService,
     private val qontoContext: BillingQontoContext,
     private val gateway: QontoGateway,
     private val alerts: TechnicalAlertService,
@@ -113,6 +156,14 @@ class BillingDebitService(
     companion object {
         /** Lease of an instance on a debit, far above Qonto's read timeout (as F4). */
         val LEASE: Duration = Duration.ofMinutes(10)
+
+        /**
+         * Next step of the alert of a debit presented again through no fault of the association (notice `RETRY`; Julian,
+         * 15/12/2026). Shared with [BillingDebitFollower] and [BillingContestService].
+         */
+        const val RETRY_NEXT_STEP =
+            "nouvelle présentation (au moins 10 jours après l'e-mail) annoncée par e-mail à l'association, pour le même montant ; " +
+                "ne compte pas dans ses trois présentations, aucun virement demandé ; vérifier la cause chez Qonto ou de notre côté"
 
         /** `SCHEDULED` and `COLLECTED` debits are re-read at most this often (C80). */
         val FOLLOW_INTERVAL: Duration = Duration.ofHours(1)
@@ -130,9 +181,11 @@ class BillingDebitService(
         private const val WINDOW_SPAN_DAYS = 14L
 
         /**
-         * Whether [mandate] can debit an invoice whose e-mail left at [sentAt] (C76): signed (UTC day, as the mandate tab
-         * and PDF show it) strictly before the Paris day of [sentAt]. Signed the same day = after: its RUM and account
-         * may not be the ones the e-mail announced. Shared with the reminder ([BillingDebitReminderService]).
+         * Whether [mandate] can debit an invoice whose announcing e-mail left at [sentAt] (C76): signed (UTC day, as the
+         * mandate tab and PDF show it) strictly before the Paris day of [sentAt]. Signed the same day = after: its RUM and
+         * account may not be the ones the e-mail announced. The announcing e-mail is the invoice e-mail, or since F6 the
+         * notice of a later presentation ([BillingInvoice.announcedAt]). Shared with the reminder
+         * ([BillingDebitReminderService]) and the notices ([BillingNoticeService]).
          */
         fun announcedByEmail(mandate: DirectDebitMandate, sentAt: Instant): Boolean {
             val signedOn = DirectDebitMandateStandingService.signedOn(mandate.signedAt) ?: return false
@@ -140,11 +193,41 @@ class BillingDebitService(
         }
 
         /**
+         * Whether [mandate] is the one [invoice] (announced, `SENT` or `DEBITING`) was announced on: the mandate it was
+         * taken up on after a new signature (F6 bis plan H, `announced_mandate_id`: its e-mail left after that signature,
+         * possibly the same day), otherwise the date rule of [announcedByEmail] on [BillingInvoice.announcedAt]. Shared
+         * with the reminder ([BillingDebitReminderService]) and the take-up of a new mandate ([BillingNewMandateStore]).
+         */
+        fun announcedFor(mandate: DirectDebitMandate, invoice: BillingInvoice): Boolean =
+            invoice.announcedMandateId?.let { it == mandate.id } ?: announcedByEmail(mandate, invoice.announcedAt()!!)
+
+        /**
          * Subject of a settlement alert: the association, the invoice number and the [motif]; part of the throttling key
          * of [TechnicalAlertService.reportForSubject], so that a new event on the same invoice is still alerted.
          */
         fun alertSubject(associationName: String, invoice: BillingInvoice, motif: String): String =
             "association $associationName (${invoice.associationId}), facture n° ${invoice.qontoInvoiceNumber}, $motif"
+
+        /**
+         * Whether [mandate] is in force for a debit on [date] (C76): approved, complete, not lapsed by then. Shared with
+         * the notices of later presentations ([BillingNoticeService]).
+         */
+        fun usable(mandate: DirectDebitMandate, date: LocalDate): Boolean =
+            mandate.status == DirectDebitMandateStatus.APPROVED &&
+                !mandate.uniqueMandateReference.isNullOrBlank() &&
+                mandate.qontoMandateId != null && mandate.qontoClientId != null &&
+                DirectDebitMandateStandingService.lapsesOn(mandate).isAfter(date)
+
+        /**
+         * Qonto's `paid_at` of an invoice as an instant: a date-time as sent, or the start (Paris) of a bare date; [now]
+         * when absent or unreadable (the payment is certain, its time is not).
+         */
+        fun paidAtOf(paidAt: String?, now: Instant): Instant {
+            if (paidAt.isNullOrBlank()) return now
+            return runCatching { OffsetDateTime.parse(paidAt).toInstant().truncatedTo(ChronoUnit.MICROS) }
+                .recoverCatching { AccountingOperationService.startOf(LocalDate.parse(paidAt.take(10))) }
+                .getOrElse { now }
+        }
     }
 
     /**
@@ -157,11 +240,50 @@ class BillingDebitService(
         val pass = qontoContext.open() ?: return null
         val creations = mutableMapOf<BillingDebitOutcome, Int>()
         val changes = mutableMapOf<BillingDebitChange, Int>()
+        var markedUnpaid = 0
+        var bankRevocations = 0
+        var revocations = 0
+        var takenUp = 0
+        var mandateNotices = 0
+        var transfers = 0
+        var contestCancels = 0
         var reminders = 0
+        var notices = 0
         var markedPaid = 0
         var failed = 0
+        var suspensionsLifted = 0
         try {
+            invoiceRepository.findToUnmarkPaid().forEach { invoice ->
+                if (!runOne(invoice.id) { if (follower.unmarkPaid(invoice, pass.accessToken)) markedUnpaid++ }) failed++
+            }
+            revocationService.findRevokedByBank().forEach { debit ->
+                if (!runOne(debit.id) { if (revocationService.cancelRevokedByBank(debit)) bankRevocations++ }) failed++
+            }
+            mandateRepository.findRevokedToApply(DirectDebitMandateEndReason.REVOCATIONS).forEach { mandate ->
+                if (!runOne(mandate.id!!) { if (revocationService.apply(mandate, pass)) revocations++ }) failed++
+            }
+            mandateRepository.findApprovedDueToAnnounce().forEach { mandate ->
+                if (!runOne(mandate.id!!) {
+                        val taken = newMandateStore.takeUp(mandate.id!!, now())
+                        if (taken != null) {
+                            takenUp += taken
+                            // Once per mandate: takeUp answers non-null only the first time (due_announced_at).
+                            suspensionService.alertMandateSignedWhileSuspended(mandate)
+                        }
+                    }
+                ) {
+                    failed++
+                }
+            }
+            mandateNotices = mandateNoticeService.sendDue(pass)
+            invoiceRepository.findToCheckAtQonto(now().minus(BillingTransferWatcher.CHECK_INTERVAL)).forEach { invoice ->
+                if (!runOne(invoice.id) { if (transferWatcher.check(invoice, pass) == BillingTransferOutcome.SETTLED) transfers++ }) failed++
+            }
+            invoiceRepository.findContestedDebiting().forEach { invoice ->
+                if (!runOne(invoice.id) { if (contestService.cancelContested(invoice, pass)) contestCancels++ }) failed++
+            }
             reminders = reminderService.sendDue()
+            notices = noticeService.sendDue(pass)
             val today = today()
             invoiceRepository.findToDebit(today.plusDays(WINDOW_SPAN_DAYS))
                 .filter { !BillingPeriod.debitCreationDayOf(it.announcedSettlementDate!!).isAfter(today) }
@@ -180,8 +302,22 @@ class BillingDebitService(
         } catch (ex: QontoUnauthorizedException) {
             qontoContext.notReady("Qonto refuse le jeton de CommonLink (${ex.javaClass.simpleName})")
         }
-        val report = BillingDebitPassReport(reminders, creations, changes, markedPaid, failed)
-        log.info("Debit pass: {} reminders, creations {}, changes {}, {} marked paid, {} failed", reminders, creations, changes, markedPaid, failed)
+        // Database only: after the Qonto steps (a transfer seen or a new mandate taken up may have settled the last invoice
+        // due), and even when the connection was lost in them.
+        suspensionService.suspendedAssociationIds().forEach { associationId ->
+            if (!runOne(associationId) { if (suspensionService.liftIfNothingDue(associationId)) suspensionsLifted++ }) failed++
+        }
+        val report = BillingDebitPassReport(
+            markedUnpaid, bankRevocations, revocations, takenUp, mandateNotices, transfers, contestCancels, reminders, notices, creations,
+            changes, markedPaid, failed, suspensionsLifted,
+        )
+        log.info(
+            "Debit pass: {} marked unpaid, {} mandates revoked by the bank canceled, {} revocations applied, {} invoices taken up on a new mandate, " +
+                "{} mandate e-mails, {} paid by transfer, {} contest cancels, {} reminders, {} notices, creations {}, changes {}, " +
+                "{} marked paid, {} suspensions lifted, {} failed",
+            markedUnpaid, bankRevocations, revocations, takenUp, mandateNotices, transfers, contestCancels, reminders, notices, creations,
+            changes, markedPaid, suspensionsLifted, failed,
+        )
         return report
     }
 
@@ -215,8 +351,11 @@ class BillingDebitService(
         val today = today()
         val lastDay = BillingPeriod.lastDebitCreationDayOf(date)
         if (today.isAfter(lastDay)) {
-            return notPresented(invoice, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT,
-                "prélèvement du ${MonthlyInvoiceTexts.date(date)} pas créé chez Qonto avant le ${MonthlyInvoiceTexts.date(lastDay)}")
+            if (store.retryBeforeDebit(invoice.id, now())) {
+                alertRetry(invoice, "trop tard pour le prélèvement du ${MonthlyInvoiceTexts.date(date)}",
+                    "prélèvement du ${MonthlyInvoiceTexts.date(date)} pas créé chez Qonto avant le ${MonthlyInvoiceTexts.date(lastDay)}")
+            }
+            return BillingDebitOutcome.NOT_PRESENTED
         }
         val approved = mandateRepository.findFirstByAssociationIdAndStatusIn(invoice.associationId, listOf(DirectDebitMandateStatus.APPROVED))
             ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE, "aucun mandat de prélèvement en vigueur")
@@ -233,9 +372,9 @@ class BillingDebitService(
             ?.takeIf { usable(it, date) }
             ?: return notPresented(invoice, BillingInvoiceSettlementProblem.NO_MANDATE_IN_FORCE,
                 "aucun mandat de prélèvement en vigueur au ${MonthlyInvoiceTexts.date(date)} (révoqué, annulé, caduc ou incomplet)")
-        if (!announcedByEmail(mandate, invoice.sentAt!!)) {
+        if (!announcedFor(mandate, invoice)) {
             return notPresented(invoice, BillingInvoiceSettlementProblem.MANDATE_REPLACED,
-                "mandat signé après l'e-mail de facture : son compte et sa référence (RUM) n'ont pas été notifiés 10 jours avant")
+                "mandat signé après l'e-mail qui a annoncé ce prélèvement : son compte et sa référence (RUM) n'ont pas été notifiés 10 jours avant")
         }
         val qontoInvoice = try {
             gateway.getInvoice(pass.accessToken, invoice.qontoInvoiceId!!)
@@ -275,8 +414,8 @@ class BillingDebitService(
         if (found.isEmpty()) {
             val lastDay = BillingPeriod.lastDebitCreationDayOf(debit.collectionDate)
             if (today().isAfter(lastDay)) {
-                if (store.markRefused(debit.id, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT, now())) {
-                    alertNotPresented(invoice, BillingInvoiceSettlementProblem.TOO_LATE_TO_PRESENT,
+                if (store.markRefused(debit.id, now())) {
+                    alertRetry(invoice, "trop tard pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
                         "prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)} introuvable chez Qonto après un appel sans réponse, et trop tard pour le créer")
                 }
                 return BillingDebitOutcome.NOT_PRESENTED
@@ -303,8 +442,8 @@ class BillingDebitService(
         val subscription = try {
             gateway.createDirectDebitSubscription(pass.accessToken, draft)
         } catch (ex: QontoRequestRefusedException) {
-            if (store.markRefused(debit.id, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO, now())) {
-                alertNotPresented(invoice, BillingInvoiceSettlementProblem.DEBIT_REFUSED_BY_QONTO,
+            if (store.markRefused(debit.id, now())) {
+                alertRetry(invoice, "création refusée par Qonto pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
                     "Qonto refuse la création du prélèvement (HTTP ${ex.status}${ex.errorCode?.let { ", $it" } ?: ""}${ex.errorPointer?.let { ", $it" } ?: ""})")
             }
             return BillingDebitOutcome.NOT_PRESENTED
@@ -325,7 +464,7 @@ class BillingDebitService(
         }
         val canceled = cancelAtQonto(subscription.id, pass)
         if (store.markCanceled(debit.id, subscription.id, now())) {
-            alertNotPresented(invoice, BillingInvoiceSettlementProblem.AMOUNT_MISMATCH,
+            alertRetry(invoice, "montant différent pour le prélèvement du ${MonthlyInvoiceTexts.date(debit.collectionDate)}",
                 "prélèvement créé chez Qonto avec un montant différent du TTC de la facture" +
                     if (canceled) ", annulé aussitôt" else " ; annulation refusée : À ANNULER DANS QONTO avant le ${MonthlyInvoiceTexts.date(debit.collectionDate)}")
         }
@@ -357,26 +496,26 @@ class BillingDebitService(
             false
         }
 
-    /** Whether [mandate] is in force for a debit on [date] (C76): approved, complete, not lapsed by then. */
-    private fun usable(mandate: DirectDebitMandate, date: LocalDate): Boolean =
-        mandate.status == DirectDebitMandateStatus.APPROVED &&
-            !mandate.uniqueMandateReference.isNullOrBlank() &&
-            mandate.qontoMandateId != null && mandate.qontoClientId != null &&
-            DirectDebitMandateStandingService.lapsesOn(mandate).isAfter(date)
-
     /** `SENT` [invoice] is not debited for [problem]: recorded and alerted once. */
     private fun notPresented(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem, event: String): BillingDebitOutcome {
         if (store.failBeforeDebit(invoice.id, problem, now())) alertNotPresented(invoice, problem, event)
         return BillingDebitOutcome.NOT_PRESENTED
     }
 
-    /** The alert of an invoice not debited, or whose debit was refused or canceled. */
+    /** The alert of an invoice not debited and left to be handled by hand for [problem]. */
     private fun alertNotPresented(invoice: BillingInvoice, problem: BillingInvoiceSettlementProblem, event: String) =
         alert(
             TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, "motif $problem",
             "$event ; facture non prélevée",
             "contacter l'association et lui demander un virement (référence : numéro de facture), puis marquer la facture payée dans Qonto",
         )
+
+    /**
+     * The alert of an invoice not debited through no fault of the association, presented again (notice `RETRY`): one
+     * per occurrence, [motif] naming the debit date so that a later occurrence on the same invoice is alerted too.
+     */
+    private fun alertRetry(invoice: BillingInvoice, motif: String, event: String) =
+        alert(TechnicalAlertKind.BILLING_DEBIT_NOT_PRESENTED, invoice, motif, "$event ; facture non prélevée", RETRY_NEXT_STEP)
 
     /** Qonto did not answer for [invoice]: retried at the next pass; alerted on [lastDay], the last day of the window. */
     private fun waiting(invoice: BillingInvoice, lastDay: LocalDate, event: String): BillingDebitOutcome {
@@ -397,16 +536,8 @@ class BillingDebitService(
         alerts.reportForSubject(kind, alertSubject(name, invoice, motif), MonthlyInvoiceIssueService.alertDetail(invoice, event, next))
     }
 
-    /**
-     * Qonto's `paid_at` of an invoice as an instant: a date-time as sent, or the start (Paris) of a bare date; now when
-     * absent or unreadable (the payment is certain, its time is not).
-     */
-    private fun paidAtOf(paidAt: String?): Instant {
-        if (paidAt.isNullOrBlank()) return now()
-        return runCatching { OffsetDateTime.parse(paidAt).toInstant().truncatedTo(ChronoUnit.MICROS) }
-            .recoverCatching { AccountingOperationService.startOf(LocalDate.parse(paidAt.take(10))) }
-            .getOrElse { now() }
-    }
+    /** Qonto's `paid_at` of an invoice as an instant ([paidAtOf] with now as fallback). */
+    private fun paidAtOf(paidAt: String?): Instant = paidAtOf(paidAt, now())
 
     /** The Paris day of now. */
     private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), AccountingOperationService.ZONE)

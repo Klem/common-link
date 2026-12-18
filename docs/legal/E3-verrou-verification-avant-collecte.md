@@ -73,6 +73,12 @@ L'ouverture d'une collecte est désormais **refusée** tant que le dossier d'ide
 l'association n'est pas validé. Le refus intervient quel que soit l'état des étapes antérieures,
 et notamment quel que soit l'état du moyen d'encaissement bancaire.
 
+Limite constatée le 16 décembre 2026 : jusqu'au déploiement de la facturation partie 2, une campagne
+en brouillon peut encore être mise en ligne depuis l'espace d'administration, réservé au curateur et
+sans écran, sans passer par ce contrôle ni par les autres conditions de publication. Corrigé, non
+encore déployé : l'administration ne remet plus en ligne qu'une campagne mise en pause ; une campagne
+en brouillon n'est publiée que par son association, après tous les contrôles.
+
 Trois caractéristiques de ce contrôle méritent d'être soulignées devant la commission.
 
 **Il est réévalué à chaque tentative.** Le contrôle ne consulte pas une décision antérieure mais
@@ -124,7 +130,7 @@ d'une collecte :
 
 | Condition | Règle appliquée |
 |---|---|
-| Mandat de prélèvement en vigueur à la publication | Chaque publication d'une campagne en brouillon exige un mandat signé et non caduc (36 mois sans prélèvement) ; la remise en ligne après une pause et une transition faite par l'administration n'y repassent pas (`mandat-prelevement-sepa.md`, point 8.1). À défaut, la publication est refusée et le refus est journalisé (motif `DIRECT_DEBIT_MANDATE_MISSING`, voir `E6-tracage-refus-metriques-rapport-annuel.md`). |
+| Mandat de prélèvement en vigueur à la publication | Chaque publication d'une campagne en brouillon exige un mandat signé et non caduc (36 mois sans prélèvement) ; la remise en ligne après une pause et une transition faite par l'administration n'y repassent pas (`mandat-prelevement-sepa.md`, point 8.1). Non encore déployé (16 décembre 2026) : l'espace d'administration ne met plus en ligne qu'une campagne en pause : une campagne en brouillon n'est publiée que par son association, avec toutes les conditions de publication (point 4), et ces deux chemins refusent une remise en ligne tant que la collecte est suspendue (révocation du mandat ou impayé), sans journaliser le refus ; un mandat caduc ne les bloque pas. À défaut, la publication est refusée et le refus est journalisé (motif `DIRECT_DEBIT_MANDATE_MISSING`, voir `E6-tracage-refus-metriques-rapport-annuel.md`). Non encore déployé (16 décembre 2026) : pendant une suspension pour impayé décidée par un curateur, la publication est refusée quel que soit le mandat (motif `BILLING_SUSPENDED`) et les dons sont refusés (`facturation-commission.md`, point 9 bis). |
 | Collecte suspendue après une révocation | Quand l'association révoque son mandat et qu'aucun nouveau mandat signé ne le remplace, les dons sont refusés avant tout paiement et le formulaire de don est désactivé (grisé), avec le message générique d'indisponibilité. La collecte reprend dès qu'un nouveau mandat est signé. Un mandat caduc ne suspend jamais une collecte en cours. Depuis le 7 décembre 2026 (non encore déployé), un mandat signé annulé directement chez Qonto ou auprès de la banque est traité comme une révocation une fois vu par la relecture quotidienne des mandats signés, soit au plus un jour après par défaut (`mandat-prelevement-sepa.md`, point 8.3). |
 
 Ces règles ne relèvent pas du dispositif LCB-FT ; elles sont mentionnées ici parce que la présente

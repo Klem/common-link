@@ -2,6 +2,10 @@ package org.commonlink.repository
 
 import jakarta.persistence.LockModeType
 import org.commonlink.entity.BillingInvoice
+import org.commonlink.entity.BillingInvoiceSettlementProblem
+import org.commonlink.entity.BillingInvoiceStatus
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
@@ -23,6 +27,15 @@ interface BillableDonationRow {
     fun getConfirmedAt(): Instant
 }
 
+/**
+ * A [BillableDonationRow] with the name of its campaign: the donations listed on the association's Billing screen
+ * (billing sprint F8), for the current-month estimate ([BillingInvoiceRepository.findBillableDonationDetails]) and for an
+ * invoice ([BillingInvoiceDonationRepository.findInvoiceDonations]). No donor data.
+ */
+interface BillableDonationDetailRow : BillableDonationRow {
+    fun getCampaignTitle(): String
+}
+
 /** Donations collected, not billed, older than the billing floor, of one association. */
 interface UnbilledBelowFloorRow {
     fun getAssociationId(): UUID
@@ -42,8 +55,102 @@ interface UnbilledBelowFloorRow {
  */
 interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
 
+    /**
+     * Whether [associationId] has an invoice in another status than [status] (an invoice still due when [status] is
+     * `PAID`: revocation guard of F6 bis). Served by `uq_billing_invoices_association_period` (leading column).
+     */
+    fun existsByAssociationIdAndStatusNot(associationId: UUID, status: BillingInvoiceStatus): Boolean
+
+    /**
+     * Ids of the invoices of [associationId] in one of [statuses] and not contested, in no particular order: ids only, so
+     * that the caller locks each row and reads it fresh ([findForUpdate]). Served by
+     * `uq_billing_invoices_association_period` (leading column). Revocation of a mandate, F6 bis.
+     */
+    @Query("""
+        SELECT i.id FROM BillingInvoice i
+        WHERE i.associationId = :associationId AND i.status IN :statuses AND i.contestedAt IS NULL
+    """)
+    fun findUncontestedIds(
+        @Param("associationId") associationId: UUID,
+        @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
+    ): List<UUID>
+
+    /**
+     * The invoices of [associationId] to pay by transfer, not contested, oldest month first: « à régler par virement »
+     * (`TRANSFER_DUE`), or sent as a transfer invoice (`SENT`, issued without a mandate in force). The list of e-mail 7
+     * (F6 bis plan F). Served by `uq_billing_invoices_association_period` (leading column).
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.associationId = :associationId
+          AND i.contestedAt IS NULL
+          AND i.qontoInvoiceNumber IS NOT NULL
+          AND (i.status = org.commonlink.entity.BillingInvoiceStatus.TRANSFER_DUE
+               OR (i.status = org.commonlink.entity.BillingInvoiceStatus.SENT
+                   AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.TRANSFER))
+        ORDER BY i.periodMonth ASC
+    """)
+    fun findPayableByTransfer(@Param("associationId") associationId: UUID): List<BillingInvoice>
+
+    /**
+     * Invoices of [associationId] taken up on mandate [mandateId] after its signature (F6 bis plan H), oldest month first.
+     * Served by `uq_billing_invoices_association_period` (leading column): no index on `announced_mandate_id`.
+     */
+    fun findByAssociationIdAndAnnouncedMandateIdOrderByPeriodMonthAsc(associationId: UUID, mandateId: UUID): List<BillingInvoice>
+
     /** Invoices of [associationId], newest month first (served by `uq_billing_invoices_association_period`). */
     fun findByAssociationIdOrderByPeriodMonthDesc(associationId: UUID): List<BillingInvoice>
+
+    // ── Association's Billing screen (billing sprint F8) ──────────────────────────────────────────────────────────
+
+    /**
+     * One page of the invoices of [associationId] the association sees: in [statuses] and without [hiddenProblem] (see
+     * [org.commonlink.service.BillingInvoiceDisplay]), sorted and paged in the query by [pageable] (billed month or
+     * amount, then id; count query derived). Served by `uq_billing_invoices_association_period` (leading column): one
+     * invoice per association and month, so a sort on the amount orders a dozen rows a year.
+     */
+    @Query(
+        """
+        SELECT i FROM BillingInvoice i
+        WHERE i.associationId = :associationId AND i.status IN :statuses
+          AND (i.settlementProblem IS NULL OR i.settlementProblem <> :hiddenProblem)
+        """,
+    )
+    fun findVisible(
+        @Param("associationId") associationId: UUID,
+        @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
+        @Param("hiddenProblem") hiddenProblem: BillingInvoiceSettlementProblem,
+        pageable: Pageable,
+    ): Page<BillingInvoice>
+
+    /**
+     * Invoice [id] if it belongs to [associationId] and the association sees it (in [statuses], without
+     * [hiddenProblem]): the ownership and visibility check of the detail and of the PDF in one read (primary key).
+     */
+    @Query(
+        """
+        SELECT i FROM BillingInvoice i
+        WHERE i.id = :id AND i.associationId = :associationId AND i.status IN :statuses
+          AND (i.settlementProblem IS NULL OR i.settlementProblem <> :hiddenProblem)
+        """,
+    )
+    fun findVisibleById(
+        @Param("id") id: UUID,
+        @Param("associationId") associationId: UUID,
+        @Param("statuses") statuses: Collection<BillingInvoiceStatus>,
+        @Param("hiddenProblem") hiddenProblem: BillingInvoiceSettlementProblem,
+    ): BillingInvoice?
+
+    /**
+     * The invoices of [associationId] in [statuses], not contested, oldest month first: the candidates of « À régler par
+     * virement » of the summary ([org.commonlink.service.BillingInvoiceDisplay.isToPayByTransfer]) and of the invoices due
+     * under a suspension for non-payment ([org.commonlink.service.BillingTransferDueReader.isDue]), decided in Kotlin.
+     * Served by `uq_billing_invoices_association_period` (association, billed month): filter and order in one index.
+     */
+    fun findByAssociationIdAndStatusInAndContestedAtIsNullOrderByPeriodMonthAsc(
+        associationId: UUID,
+        statuses: Collection<BillingInvoiceStatus>,
+    ): List<BillingInvoice>
 
     /**
      * The invoice of [associationId] for [periodMonth], if any; also the invoice a late line cites (F3 bis). Served by
@@ -74,6 +181,22 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         @Param("to") to: Instant,
     ): List<UUID>
 
+    /**
+     * Whether [associationId] has a donation collected on or after [from] and linked to no invoice yet: a donation a
+     * coming pass of the 1st will bill (revocation guard of F6 bis). Same eligibility as [findBillableDonations], served
+     * by `idx_donations_campaign_confirmed`.
+     */
+    @Query("""
+        SELECT CASE WHEN COUNT(d) > 0 THEN true ELSE false END
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND d.confirmedAt >= :from
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+    """)
+    fun existsBillableDonationSince(@Param("associationId") associationId: UUID, @Param("from") from: Instant): Boolean
+
     /** Eligible donations of [associationId] in `[from, to)`, oldest first: what its next invoice takes. */
     @Query("""
         SELECT d.id AS id, d.amount AS amount, d.confirmedAt AS confirmedAt
@@ -91,6 +214,29 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         @Param("from") from: Instant,
         @Param("to") to: Instant,
     ): List<BillableDonationRow>
+
+    /**
+     * [findBillableDonations] with the name of each donation's campaign: the same WHERE and order, read by the
+     * current-month estimate of the Billing screen (billing sprint F8,
+     * [org.commonlink.service.MonthlyInvoiceService.estimateWithDonations]) so that its totals and its list come from
+     * one row set. Both queries return the same ids on the same data (proven by `BillingInvoiceRepositoryTest`).
+     */
+    @Query("""
+        SELECT d.id AS id, d.amount AS amount, d.confirmedAt AS confirmedAt, c.name AS campaignTitle
+        FROM Donation d
+        JOIN d.campaign c
+        WHERE c.association.id = :associationId
+          AND d.confirmedAt IS NOT NULL
+          AND d.confirmedAt >= :from
+          AND d.confirmedAt < :to
+          AND NOT EXISTS (SELECT b.donationId FROM BillingInvoiceDonation b WHERE b.donationId = d.id)
+        ORDER BY d.confirmedAt ASC, d.id ASC
+    """)
+    fun findBillableDonationDetails(
+        @Param("associationId") associationId: UUID,
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<BillableDonationDetailRow>
 
     /**
      * Donations collected, linked to no invoice, with `confirmedAt` before [floor], per association: never billed
@@ -230,19 +376,21 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
      * `SENT` invoices announced as a direct debit whose announced date is on or before [until], earliest date first: the
      * candidates of the debit creation. The caller passes a bound wide enough to hold the creation window (C74) and
      * keeps those whose first creation day has come. Covered by the partial index `idx_billing_invoices_to_debit` (V119).
+     * A contested invoice is never debited (F6, decision 9).
      */
     @Query("""
         SELECT i FROM BillingInvoice i
         WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.SENT
           AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
           AND i.announcedSettlementDate <= :until
+          AND i.contestedAt IS NULL
         ORDER BY i.announcedSettlementDate ASC, i.createdAt ASC
     """)
     fun findToDebit(@Param("until") until: LocalDate): List<BillingInvoice>
 
     /**
      * Invoices announced as a direct debit, `SENT` or `DEBITING`, whose announced date is between [from] and [to]
-     * (inclusive): the invoices of the reminders 5 days before (C86). Same partial index.
+     * (inclusive), not contested (F6): the invoices of the reminders 5 days before (C86). Same partial index.
      */
     @Query("""
         SELECT i FROM BillingInvoice i
@@ -250,6 +398,7 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
                            org.commonlink.entity.BillingInvoiceStatus.DEBITING)
           AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
           AND i.announcedSettlementDate BETWEEN :from AND :to
+          AND i.contestedAt IS NULL
         ORDER BY i.associationId ASC, i.announcedSettlementDate ASC, i.periodMonth ASC
     """)
     fun findToRemind(@Param("from") from: LocalDate, @Param("to") to: LocalDate): List<BillingInvoice>
@@ -260,4 +409,61 @@ interface BillingInvoiceRepository : JpaRepository<BillingInvoice, UUID> {
         WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.PAID AND i.qontoMarkedPaidAt IS NULL
     """)
     fun findToMarkPaid(): List<BillingInvoice>
+
+    // ── Rejections, transfers, contestations (billing sprint F6) ─────────────────────────────────────────────────────
+
+    /**
+     * Unpaid invoices (`SENT`, `DEBITING`, `NOTICE_DUE`, `TRANSFER_DUE`, `SETTLEMENT_FAILED`) whose Qonto invoice was not
+     * re-read since [cutoff], looking for a transfer (C6). Never those still marked paid at Qonto by CommonLink
+     * ([BillingInvoice.qontoMarkedPaidAt]): Qonto would show our own marking. Partial index `idx_billing_invoices_to_check`.
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status IN (org.commonlink.entity.BillingInvoiceStatus.SENT,
+                           org.commonlink.entity.BillingInvoiceStatus.DEBITING,
+                           org.commonlink.entity.BillingInvoiceStatus.NOTICE_DUE,
+                           org.commonlink.entity.BillingInvoiceStatus.TRANSFER_DUE,
+                           org.commonlink.entity.BillingInvoiceStatus.SETTLEMENT_FAILED)
+          AND i.qontoMarkedPaidAt IS NULL
+          AND (i.qontoCheckedAt IS NULL OR i.qontoCheckedAt < :cutoff)
+        ORDER BY i.createdAt ASC
+    """)
+    fun findToCheckAtQonto(@Param("cutoff") cutoff: Instant): List<BillingInvoice>
+
+    /**
+     * Invoices no longer paid (a reversed debit) still marked paid at Qonto: to mark unpaid there (F6, plan E). Partial
+     * index `idx_billing_invoices_to_unmark_paid`.
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status <> org.commonlink.entity.BillingInvoiceStatus.PAID AND i.qontoMarkedPaidAt IS NOT NULL
+    """)
+    fun findToUnmarkPaid(): List<BillingInvoice>
+
+    /** `DEBITING` invoices a curator contests: their scheduled debit is to cancel (F6). Index `idx_billing_invoices_contested`. */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.status = org.commonlink.entity.BillingInvoiceStatus.DEBITING AND i.contestedAt IS NOT NULL
+    """)
+    fun findContestedDebiting(): List<BillingInvoice>
+
+    /**
+     * Other invoices of association [associationId] announced as a direct debit on [date], `SENT` or `DEBITING`, besides
+     * [excludedId]: e-mail 5 names the one debited that day with the postponed invoice (C12).
+     */
+    @Query("""
+        SELECT i FROM BillingInvoice i
+        WHERE i.associationId = :associationId
+          AND i.id <> :excludedId
+          AND i.status IN (org.commonlink.entity.BillingInvoiceStatus.SENT,
+                           org.commonlink.entity.BillingInvoiceStatus.DEBITING)
+          AND i.announcedSettlement = org.commonlink.entity.BillingInvoiceSettlement.DIRECT_DEBIT
+          AND i.announcedSettlementDate = :date
+        ORDER BY i.periodMonth DESC
+    """)
+    fun findAnnouncedOn(
+        @Param("associationId") associationId: UUID,
+        @Param("date") date: LocalDate,
+        @Param("excludedId") excludedId: UUID,
+    ): List<BillingInvoice>
 }

@@ -128,7 +128,7 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         val clientService = QontoBillingClientService(associationProfileRepository, registryCheckRepository, tokenManager, gateway, mockk(relaxed = true))
         val deliverer = MonthlyInvoiceDeliverer(
             invoiceRepository, documentRepository, associationProfileRepository, mandateRepository, store, gateway, emailService,
-            alerts, properties, creditor,
+            alerts, properties, creditor, "https://app.example",
         ).also { it.clock = Clock.fixed(now, ZoneOffset.UTC) }
         val service = MonthlyInvoiceIssueService(
             invoiceRepository, lineRepository, associationProfileRepository, store, clientService,
@@ -213,7 +213,7 @@ class MonthlyInvoiceIssuePostgresTest : RealPostgresTest() {
         val marchDraft = drafts.last()
         assertEquals(2, marchDraft.items.size)
         assertEquals(
-            "Dons encaissés en février 2002 non inclus dans la facture n° ${feb.qontoInvoiceNumber} (base : 12,00 €)",
+            "Dons encaissés en février 2002 non facturés jusqu'ici (base : 12,00 €)",
             marchDraft.items[0].description,
         )
         assertEquals(LocalDate.of(2002, 3, 1), marchDraft.performanceStart)

@@ -119,7 +119,7 @@ describe('VerificationDecisionPanel — PENDING state', () => {
     fireEvent.click(screen.getByText('decision.approve'));
     fireEvent.click(screen.getByText('✓'));
     await waitFor(() => {
-      expect(mockAddToast).toHaveBeenCalledWith('warning', 'admin.decision.notPending');
+      expect(mockAddToast).toHaveBeenCalledWith('warning', 'verificationNotPending');
       expect(noop).toHaveBeenCalled(); // onNeedRefetch
     });
   });
@@ -131,7 +131,7 @@ describe('VerificationDecisionPanel — PENDING state', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Motif.' } });
     fireEvent.click(screen.getByText('decision.submit'));
     await waitFor(() => {
-      expect(mockAddToast).toHaveBeenCalledWith('warning', 'admin.decision.notPending');
+      expect(mockAddToast).toHaveBeenCalledWith('warning', 'verificationNotPending');
     });
   });
 });

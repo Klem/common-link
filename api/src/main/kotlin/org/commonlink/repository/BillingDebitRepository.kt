@@ -22,8 +22,35 @@ interface BillingDebitRepository : JpaRepository<BillingDebit, UUID> {
     @Query("SELECT d FROM BillingDebit d WHERE d.id = :id")
     fun findForUpdate(@Param("id") id: UUID): BillingDebit?
 
+    /** The debits under mandate [mandateId], oldest first (backed by `idx_billing_debits_mandate`). */
+    fun findByMandateIdOrderByCreatedAtAsc(mandateId: UUID): List<BillingDebit>
+
+    /**
+     * Debits rejected or returned by the bank (`FAILED` or `REVERSED`, Qonto status `rejected` or `returned`) under a
+     * mandate still `APPROVED`, oldest first: the candidates of a revocation by the bank (F6 bis, plan E), which the
+     * caller keeps after classifying them ([org.commonlink.service.BillingDebitFailureClassifier]). Backed by
+     * `idx_billing_debits_status_date` (leading column).
+     */
+    @Query("""
+        SELECT d FROM BillingDebit d
+        WHERE d.status IN (org.commonlink.entity.BillingDebitStatus.FAILED, org.commonlink.entity.BillingDebitStatus.REVERSED)
+          AND d.qontoStatus IN ('rejected', 'returned')
+          AND EXISTS (
+              SELECT m.id FROM DirectDebitMandate m
+              WHERE m.id = d.mandateId AND m.status = org.commonlink.entity.DirectDebitMandateStatus.APPROVED
+          )
+        ORDER BY d.createdAt ASC
+    """)
+    fun findRejectedUnderApprovedMandates(): List<BillingDebit>
+
     /** The debits of invoice [invoiceId], oldest first. */
     fun findByInvoiceIdOrderByCreatedAtAsc(invoiceId: UUID): List<BillingDebit>
+
+    /**
+     * The debits of invoices [invoiceIds], oldest first (the curator's invoice list, F6 plan F: one query for the last
+     * debit of each). Backed by the index on `invoice_id` of the unique `(invoice_id, collection_date)`.
+     */
+    fun findByInvoiceIdInOrderByCreatedAtAsc(invoiceIds: Collection<UUID>): List<BillingDebit>
 
     /**
      * `REQUESTED` debits whose lease ended before [cutoff] (`now − lease`), or that have none: an uncertain creation to

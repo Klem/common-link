@@ -223,6 +223,8 @@ export const CampaignReviewRefusalReason = {
   RECEIPT_PREREQUISITES_MISSING: 'RECEIPT_PREREQUISITES_MISSING',
   /** No SEPA direct debit mandate in force: never signed, revoked, or lapsed (SEPA mandate sprint S6.1). */
   DIRECT_DEBIT_MANDATE_MISSING: 'DIRECT_DEBIT_MANDATE_MISSING',
+  /** Collection suspended for non-payment by a curator (billing sprint part 2, point 4): no publication meanwhile. */
+  BILLING_SUSPENDED: 'BILLING_SUSPENDED',
 } as const;
 export type CampaignReviewRefusalReason =
   typeof CampaignReviewRefusalReason[keyof typeof CampaignReviewRefusalReason];

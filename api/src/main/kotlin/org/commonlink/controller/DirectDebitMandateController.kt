@@ -47,8 +47,8 @@ import java.util.UUID
  * signature, 409 `SIGNATURE_LINK_EXPIRED` (no link to reopen), `SIGNATURE_ALREADY_IN_PROGRESS` or
  * `MANDATE_ALREADY_ACTIVE`, 404 without association profile, 502 `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
  *
- * `POST /revocation` answers 200 with the new state, 409 `NO_ACTIVE_MANDATE` (nothing to revoke) or
- * `SIGNATURE_ALREADY_IN_PROGRESS`, 422 `MANDATE_NOT_CANCELABLE`, 404 without association profile, 502
+ * `POST /revocation` answers 200 with the new state, 409 `NO_ACTIVE_MANDATE` (nothing to revoke),
+ * `SIGNATURE_ALREADY_IN_PROGRESS`, `REVOCATION_BLOCKED_BY_CAMPAIGN` or `REVOCATION_BLOCKED_BY_INVOICE` (F6 bis), 422 `MANDATE_NOT_CANCELABLE`, 404 without association profile, 502
  * `QONTO_UNAVAILABLE`, 503 `QONTO_NOT_CONFIGURED`.
  *
  * `GET /` answers 200 with the state of the "Mandat de prélèvement" tab (database only), 404 without association profile.
@@ -220,7 +220,8 @@ class DirectDebitMandateController(
     @Operation(
         summary = "Revoke the SEPA direct debit mandate",
         description = "Cancels at Qonto the mandate awaiting its signature, if any, then the signed one: collection is " +
-            "suspended and the next publication requires a new mandate. When Qonto " +
+            "suspended and the next publication requires a new mandate. Refused (409) while a signed mandate must " +
+            "stay in force: a campaign published or paused, an invoice not paid, a donation still to bill. When Qonto " +
             "refuses (a debit being processed): 422 MANDATE_NOT_CANCELABLE, the mandate stays in force.",
     )
     @ApiResponses(
@@ -230,7 +231,9 @@ class DirectDebitMandateController(
         ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
         ApiResponse(
             responseCode = "409",
-            description = "NO_ACTIVE_MANDATE: nothing to revoke; or SIGNATURE_ALREADY_IN_PROGRESS: a request is being created",
+            description = "NO_ACTIVE_MANDATE: nothing to revoke; SIGNATURE_ALREADY_IN_PROGRESS: a request is being " +
+                "created; REVOCATION_BLOCKED_BY_CAMPAIGN: a campaign is published or paused; REVOCATION_BLOCKED_BY_INVOICE: " +
+                "an invoice is not paid or a donation is still to bill",
             content = [Content()],
         ),
         ApiResponse(
@@ -244,6 +247,42 @@ class DirectDebitMandateController(
     fun revoke(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<DirectDebitMandateStateResponse> {
         val userId = UUID.fromString(principal.username)
         mandateService.revoke(userId)
+        return ResponseEntity.ok(standingService.stateFor(userId))
+    }
+
+    /**
+     * « Annuler cette demande » (Q6): cancels at Qonto the mandate awaiting its signature; the signed mandate, if any,
+     * stays in force. Returns the new state.
+     */
+    @PostMapping("/signature/cancellation")
+    @Operation(
+        summary = "Cancel the SEPA direct debit mandate request awaiting its signature",
+        description = "Cancels at Qonto the mandate awaiting its signature (first signature, new signature after a " +
+            "revocation, or replacement). The signed mandate, if any, stays in force; nothing is suspended and no " +
+            "invoice changes. The signer then declares again through POST /signature or POST /replacement.",
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "New state of the mandate"),
+        ApiResponse(responseCode = "401", description = "No JWT", content = [Content()]),
+        ApiResponse(responseCode = "403", description = "Not an association", content = [Content()]),
+        ApiResponse(responseCode = "404", description = "No association profile for this user", content = [Content()]),
+        ApiResponse(
+            responseCode = "409",
+            description = "NO_PENDING_REQUEST: no mandate awaits its signature; SIGNATURE_ALREADY_IN_PROGRESS: the " +
+                "request is still being created at Qonto",
+            content = [Content()],
+        ),
+        ApiResponse(
+            responseCode = "422",
+            description = "MANDATE_NOT_CANCELABLE: Qonto refuses to cancel the mandate now",
+            content = [Content()],
+        ),
+        ApiResponse(responseCode = "502", description = "QONTO_UNAVAILABLE: Qonto refused or did not answer", content = [Content()]),
+        ApiResponse(responseCode = "503", description = "QONTO_NOT_CONFIGURED: Qonto not connected", content = [Content()]),
+    )
+    fun cancelRequest(@AuthenticationPrincipal principal: UserDetails): ResponseEntity<DirectDebitMandateStateResponse> {
+        val userId = UUID.fromString(principal.username)
+        mandateService.cancelRequest(userId)
         return ResponseEntity.ok(standingService.stateFor(userId))
     }
 

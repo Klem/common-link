@@ -1,7 +1,5 @@
 package org.commonlink.service
 
-import org.commonlink.config.BillingProperties
-import org.commonlink.config.SepaCreditorProperties
 import org.commonlink.entity.BillingInvoice
 import org.commonlink.entity.DirectDebitMandate
 import org.commonlink.entity.DirectDebitMandateStatus
@@ -12,7 +10,6 @@ import org.commonlink.repository.DirectDebitMandateRepository
 import org.commonlink.service.accounting.AccountingOperationService
 import org.commonlink.util.IbanMask
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
@@ -22,13 +19,14 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * The reminder e-mail 5 days before a debit (billing sprint F5, plan F5.4, C86; text to be validated by Julian, C87):
+ * The reminder e-mail 5 days before a debit (billing sprint F5, plan F5.4, C86; e-mail 2 of Julian's texts of 10/12/2026):
  * one per association and debit date, listing every invoice announced as a direct debit on that date and still `SENT`
  * or `DEBITING`. Sent at the first pass from [BillingPeriod.REMINDER_DAYS] days before the date, and up to the day
  * before; it may leave before the debit is created (for the 15/01/2027: Sunday 10/01, creation on Monday 11/01).
  *
  * Only the invoices the mandate in force can debit are listed: an approved mandate with its RUM, signed before the day
- * their invoice e-mail left ([BillingDebitService.announcedByEmail], C76). None → no reminder (the debit step alerts).
+ * their invoice e-mail left, or the one they were taken up on after a new signature ([BillingDebitService.announcedFor],
+ * C76, F6 bis). None → no reminder (the debit step alerts).
  * No contact e-mail → no reminder, an alert.
  *
  * « One e-mail per association and date » is held by the primary key of `billing_debit_reminders`: the row is written
@@ -44,9 +42,6 @@ class BillingDebitReminderService(
     private val profileRepository: AssociationProfileRepository,
     private val emailService: EmailService,
     private val alerts: TechnicalAlertService,
-    private val properties: BillingProperties,
-    private val creditor: SepaCreditorProperties,
-    @Value("\${app.frontend-url}") private val frontendUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -87,7 +82,7 @@ class BillingDebitReminderService(
     private fun remind(associationId: UUID, collectionDate: LocalDate, invoices: List<BillingInvoice>): Boolean {
         val mandate = mandateRepository.findFirstByAssociationIdAndStatusIn(associationId, listOf(DirectDebitMandateStatus.APPROVED))
             ?.takeIf { !it.uniqueMandateReference.isNullOrBlank() } ?: return false
-        val listed = invoices.filter { BillingDebitService.announcedByEmail(mandate, it.sentAt!!) }
+        val listed = invoices.filter { BillingDebitService.announcedFor(mandate, it) }
         if (listed.isEmpty()) return false
         val profile = profileRepository.findById(associationId).orElseThrow()
         val recipient = profile.contactEmail?.trim()?.ifEmpty { null }
@@ -122,9 +117,6 @@ class BillingDebitReminderService(
             invoices = invoices.map { DirectDebitReminderEmail.Invoice(it.qontoInvoiceNumber!!, it.periodMonth, it.totalAmount) },
             uniqueMandateReference = mandate.uniqueMandateReference!!,
             maskedIban = IbanMask.mask(mandate.iban) ?: DirectDebitMandatePdfService.NOT_PROVIDED,
-            creditorName = creditor.name,
-            creditorIcs = creditor.ics,
-            dashboardUrl = frontendUrl.trimEnd('/') + properties.invoiceIssue.invoicesPagePath,
         )
 
     /** Current instant at the microsecond (PostgreSQL precision). */

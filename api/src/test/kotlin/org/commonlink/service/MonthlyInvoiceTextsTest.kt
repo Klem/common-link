@@ -54,35 +54,25 @@ class MonthlyInvoiceTextsTest {
 
     @Test
     fun `month line - first and last day of the billed month and the base`() {
-        val text = MonthlyInvoiceTexts.lineDescription(line(december, base = "1000.00", net = "80.00"), null)
+        val text = MonthlyInvoiceTexts.lineDescription(line(december, base = "1000.00", net = "80.00"))
 
         assertEquals("8 % HT des dons encaissés du 01/12 au 31/12/2026 (base : 1${nbsp}000,00$nbsp€)", text)
         assertEquals(
             "8 % HT des dons encaissés du 01/02 au 28/02/2027 (base : 1,00$nbsp€)",
-            MonthlyInvoiceTexts.lineDescription(line(YearMonth.of(2027, 2), base = "1.00", net = "0.08"), null),
+            MonthlyInvoiceTexts.lineDescription(line(YearMonth.of(2027, 2), base = "1.00", net = "0.08")),
         )
     }
 
     @Test
-    fun `late line citing its month's invoice - its number, the month in words, the base`() {
-        val late = line(january, sourceMonth = december, base = "12.00", net = "0.96", referencedInvoiceId = UUID.randomUUID())
+    fun `late line - Julian's J25 words in every case, whether or not it references its month's invoice, never a number`() {
+        val citing = line(january, sourceMonth = december, base = "12.00", net = "0.96", referencedInvoiceId = UUID.randomUUID())
+        val alone = line(january, sourceMonth = december, base = "12.00", net = "0.96")
 
-        assertEquals(
-            "Dons encaissés en décembre 2026 non inclus dans la facture n° F-2027-004 (base : 12,00$nbsp€)",
-            MonthlyInvoiceTexts.lineDescription(late, "F-2027-004"),
-        )
-        assertThrows(IllegalArgumentException::class.java) { MonthlyInvoiceTexts.lineDescription(late, null) }
-        assertThrows(IllegalArgumentException::class.java) { MonthlyInvoiceTexts.lineDescription(late, " ") }
-    }
-
-    @Test
-    fun `late line without an invoice to cite - proposal J25, never an empty number`() {
-        val late = line(january, sourceMonth = december, base = "12.00", net = "0.96")
-
-        val text = MonthlyInvoiceTexts.lineDescription(late, null)
-
-        assertEquals("Dons encaissés en décembre 2026 non facturés jusqu'ici (base : 12,00$nbsp€)", text)
-        assertFalse(text.contains("n°"))
+        listOf(citing, alone).forEach { late ->
+            val text = MonthlyInvoiceTexts.lineDescription(late)
+            assertEquals("Dons encaissés en décembre 2026 non facturés jusqu'ici (base : 12,00$nbsp€)", text)
+            assertFalse(text.contains("n°"))
+        }
     }
 
     @Test
@@ -109,8 +99,8 @@ class MonthlyInvoiceTextsTest {
         val month = line(december, base = "9999999999.99", net = "800000000.00")
         val late = line(january, sourceMonth = december, base = "9999999999.99", net = "800000000.00", referencedInvoiceId = UUID.randomUUID())
 
-        val item = MonthlyInvoiceTexts.item(month, null)
-        val lateItem = MonthlyInvoiceTexts.item(late, "F".repeat(40))
+        val item = MonthlyInvoiceTexts.item(month)
+        val lateItem = MonthlyInvoiceTexts.item(late)
 
         assertEquals("Commission CommonLink 8 % HT", item.title)
         assertEquals(BigDecimal.ONE, item.quantity)
