@@ -59,10 +59,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     description: t('description'),
     alternates: {
       canonical: 'https://www.common-link.org/conditions-generales-utilisation-associations',
-      languages: {
-        fr: '/conditions-generales-utilisation-associations',
-        en: '/en/conditions-generales-utilisation-associations',
-      },
     },
   };
 }

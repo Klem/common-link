@@ -20,7 +20,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     },
     alternates: {
       canonical: 'https://www.common-link.org/',
-      languages: { fr: '/', en: '/en' },
     },
   };
 }

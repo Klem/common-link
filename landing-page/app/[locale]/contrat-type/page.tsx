@@ -21,7 +21,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     description: t('description'),
     alternates: {
       canonical: 'https://www.common-link.org/contrat-type',
-      languages: { fr: '/contrat-type', en: '/en/contrat-type' },
     },
   };
 }

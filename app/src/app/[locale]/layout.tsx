@@ -43,6 +43,9 @@ const dmSans = DM_Sans({
 export const metadata: Metadata = {
   title: 'CommonLink',
   description: 'Plateforme de philanthropie transparente',
+  // The app is never meant for search engines: only the landing page (www) is. Pages that set their own
+  // `robots` (/lp, /embed, /report) stay noindex as well.
+  robots: { index: false, follow: false },
 };
 
 interface LocaleLayoutProps {

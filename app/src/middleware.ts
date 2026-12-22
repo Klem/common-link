@@ -126,6 +126,12 @@ export function middleware(request: NextRequest) {
     return withSecurityHeaders(NextResponse.next(), csp);
   }
 
+  // Same for `/robots.txt` (served by `app/robots.ts`, outside `[locale]`): crawlers only read it at the root,
+  // and `intlMiddleware` would redirect it to `/en/robots.txt`, a 404.
+  if (pathname === '/robots.txt') {
+    return withSecurityHeaders(NextResponse.next(), csp);
+  }
+
   const locale = pathname.match(/^\/([a-z]{2})(\/|$)/)?.[1] ?? routing.defaultLocale;
   const barePath = stripLocale(pathname);
 
