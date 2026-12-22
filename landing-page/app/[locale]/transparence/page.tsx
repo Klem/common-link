@@ -24,7 +24,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     description: t('description'),
     alternates: {
       canonical: 'https://www.common-link.org/transparence',
-      languages: { fr: '/transparence', en: '/en/transparence' },
     },
   };
 }

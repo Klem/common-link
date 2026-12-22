@@ -13,7 +13,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     keywords: t('keywords'),
     alternates: {
       canonical: 'https://www.common-link.org/donateurs',
-      languages: { fr: '/donateurs', en: '/donors' },
     },
   };
 }

@@ -76,6 +76,22 @@ class SecurityConfigTest {
             .andExpect(status().isUnauthorized)   // since no real controller → 404 is expected
     }
 
+    // ====================== Search engine exclusion ======================
+
+    @Test
+    fun `public response carries X-Robots-Tag noindex`() {
+        mockMvc.perform(post("/api/auth/login"))
+            .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"))
+    }
+
+    @Test
+    @WithAnonymousUser
+    fun `401 response carries X-Robots-Tag noindex`() {
+        mockMvc.perform(get("/api/profile"))
+            .andExpect(status().isUnauthorized)
+            .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"))
+    }
+
     // ====================== CORS Tests ======================
 
     @Test

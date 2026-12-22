@@ -27,7 +27,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     description: t('description'),
     alternates: {
       canonical: 'https://www.common-link.org/conditions-generales-utilisation',
-      languages: { fr: '/conditions-generales-utilisation', en: '/en/conditions-generales-utilisation' },
     },
   };
 }

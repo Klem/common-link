@@ -15,7 +15,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     keywords: t('keywords'),
     alternates: {
       canonical: 'https://www.common-link.org/associations',
-      languages: { fr: '/associations', en: '/associations' },
     },
   };
 }

@@ -18,6 +18,15 @@ describe('middleware — API bypass', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('never redirects /robots.txt to a locale-prefixed path', () => {
+    // Regression: intlMiddleware redirected /robots.txt to /en/robots.txt, a 404 — crawlers only read the root one.
+    const res = middleware(requestFor('/robots.txt'));
+
+    expect(res.status).not.toBe(307);
+    expect(res.status).not.toBe(308);
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('still redirects unauthenticated dashboard access to login', () => {
     // Sanity check: the /api bypass must not swallow the existing auth-guard behaviour.
     const res = middleware(requestFor('/fr/dashboard/association'));

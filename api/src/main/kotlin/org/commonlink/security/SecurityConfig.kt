@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.access.intercept.AuthorizationFilter
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
+import org.springframework.security.web.header.writers.StaticHeadersWriter
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
@@ -101,6 +102,9 @@ class SecurityConfig(
                     it.includeSubDomains(true).maxAgeInSeconds(HSTS_MAX_AGE_SECONDS)
                 }
                 headers.contentSecurityPolicy { it.policyDirectives(contentSecurityPolicy()) }
+                // The API is never meant for search engines (SEO lot 2.5). Written by this chain's header filter, so it
+                // is also on 401/403 responses and on every route (this is the only filter chain, nothing is ignored).
+                headers.addHeaderWriter(StaticHeadersWriter("X-Robots-Tag", "noindex, nofollow"))
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
             .addFilterAfter(ComplianceAccessLogFilter(), AuthorizationFilter::class.java)
