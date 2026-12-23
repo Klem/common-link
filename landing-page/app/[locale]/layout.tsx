@@ -6,12 +6,26 @@ import { ThemeSwitcher } from '@/components/dev/ThemeSwitcher';
 import { Analytics } from '@vercel/analytics/next';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
+import type { Metadata } from 'next';
 import { locales } from '@/i18n/config';
+import { BASE_OPEN_GRAPH, SITE_NAME, SITE_URL } from '@/lib/seo';
 import './globals.css';
 
 export function generateStaticParams() {
   return locales.map((locale) => ({ locale }));
 }
+
+/**
+ * Site-wide metadata. `metadataBase` turns the pages' relative canonical and Open Graph URLs (share
+ * image included) into absolute `https://www.common-link.org` URLs.
+ * Pages build their own through `pageMetadata` (`lib/seo.ts`).
+ */
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: { template: `%s — ${SITE_NAME}`, default: SITE_NAME },
+  openGraph: BASE_OPEN_GRAPH,
+  twitter: { card: 'summary_large_image' },
+};
 
 // Font requests mirror the mockup's Google Fonts links exactly (same weights and styles), so that
 // the self-hosted files are the very same instances and glyphs render identically.

@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { Link } from '@/i18n/navigation';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
@@ -10,14 +11,7 @@ import { LegalSubnav } from '@/components/layout/LegalSubnav';
  */
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.cookies' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/politique-cookies',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.cookies', path: '/politique-cookies' });
 }
 
 export default async function PolitiqueCookiesPage({ params }: { params: Promise<{ locale: string }> }) {

@@ -76,6 +76,9 @@
 > - Dégradés sérialisés différemment par Chromium entre `file://` et serveur
 >   (`0%` vs `0px`) : cosmétique dans le rapport.
 > - Quelques pixels d'antialiasing par page : bruit de rastérisation.
+> - **`.legal-page .cl-logo` retirée du bloc verbatim** (décembre 2026) : elle embarquait en base64 l'ancien logo,
+>   déclaré obsolète, et aucun élément ne porte cette classe, ni sur le site ni dans la maquette. Logo de
+>   référence : `public/logo-medium.png` (favicon `app/icon.png`, image de partage, bloc `Organization`).
 
 ## GETTING STARTED
 

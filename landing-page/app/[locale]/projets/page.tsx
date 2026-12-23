@@ -1,18 +1,12 @@
-import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { setRequestLocale } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { ProjectsSection } from '@/components/sections/ProjectsSection';
 import { ProjectsDiscovery } from '@/components/campaign/ProjectsDiscovery';
 import { fetchLiveCampaigns } from '@/lib/api/campaigns';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.projects' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/projets',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.projects', path: '/projets' });
 }
 
 /**

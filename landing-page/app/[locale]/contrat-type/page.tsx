@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
 /**
@@ -15,14 +16,7 @@ interface Article {
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.modelAgreement' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/contrat-type',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.modelAgreement', path: '/contrat-type' });
 }
 
 export default async function ModelAgreementPage({ params }: { params: Promise<{ locale: string }> }) {

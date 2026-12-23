@@ -64,9 +64,8 @@ export function LoginProgressOverlay({ provider, steps: customSteps }: LoginProg
     <div className="fixed inset-0 bg-bg z-[9999] flex flex-col items-center justify-center px-6 animate-fade-in">
       {/* Logo */}
       <div className="flex items-center gap-[10px] font-display text-[22px] font-extrabold text-green mb-10">
-        <div className="w-[38px] h-[38px] rounded-[10px] flex items-center justify-center text-[18px] logo-icon-bg">
-          🌍
-        </div>
+        {/* Decorative: the brand name follows as text. */}
+        <img src="/logo-mark.png" alt="" className="h-[26px] w-auto" />
         CommonLink
       </div>
 

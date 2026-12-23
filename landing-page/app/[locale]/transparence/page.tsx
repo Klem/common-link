@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
 /**
@@ -18,14 +19,7 @@ const H3_44 = { fontSize: '22px', margin: '44px 0 12px' } as const;
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.transparency' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/transparence',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.transparency', path: '/transparence' });
 }
 
 export default async function TransparencyPage({ params }: { params: Promise<{ locale: string }> }) {

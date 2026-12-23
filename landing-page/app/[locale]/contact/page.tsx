@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { Link } from '@/i18n/navigation';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
@@ -10,14 +11,7 @@ import { LegalSubnav } from '@/components/layout/LegalSubnav';
  */
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.contact' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/contact',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.contact', path: '/contact' });
 }
 
 export default async function ContactPage({ params }: { params: Promise<{ locale: string }> }) {

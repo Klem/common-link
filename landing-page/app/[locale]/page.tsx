@@ -1,4 +1,6 @@
-import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { setRequestLocale } from 'next-intl/server';
+import { pageMetadata, SITE_URL } from '@/lib/seo';
+import { OFFICIAL_PROFILES } from '@/lib/constants';
 import { Hero } from '@/components/sections/Hero';
 import { Why } from '@/components/sections/Why';
 import { Campaigns } from '@/components/sections/Campaigns';
@@ -8,28 +10,15 @@ import { Partners } from '@/components/sections/Partners';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.landing' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    keywords: t('keywords'),
-    openGraph: {
-      title: t('ogTitle'),
-      description: t('ogDescription'),
-      type: 'website',
-    },
-    alternates: {
-      canonical: 'https://www.common-link.org/',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.landing', path: '/', absoluteTitle: true });
 }
 
 const organizationJsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
   name: 'CommonLink',
-  url: 'https://www.common-link.org/',
-  logo: 'https://www.common-link.org/logo.png',
+  url: `${SITE_URL}/`,
+  logo: `${SITE_URL}/logo-medium.png`,
   description: "Plateforme de dons qui publie chaque paiement effectué par les associations, avec son destinataire et son montant.",
   address: {
     '@type': 'PostalAddress',
@@ -38,7 +27,7 @@ const organizationJsonLd = {
     addressLocality: 'Vallauris',
     addressCountry: 'FR',
   },
-  sameAs: [],
+  sameAs: OFFICIAL_PROFILES,
 };
 
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {

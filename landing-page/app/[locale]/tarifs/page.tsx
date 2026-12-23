@@ -1,16 +1,10 @@
-import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { setRequestLocale } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { Tarifs } from '@/components/sections/Tarifs';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.tarifs' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/tarifs',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.tarifs', path: '/tarifs' });
 }
 
 export default async function TarifsPage({ params }: { params: Promise<{ locale: string }> }) {
