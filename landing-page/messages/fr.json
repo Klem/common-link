@@ -343,6 +343,7 @@
     },
     "donors": {
       "donate": "Faire un don",
+      "guides": "Guides",
       "howToGive": "Comment donner",
       "mySpace": "Mon espace",
       "title": "Pour donateurs"
@@ -362,6 +363,17 @@
       "title": "Informations réglementaires"
     },
     "logo": "Common<accent>Link</accent>"
+  },
+  "guides": {
+    "allProjects": "Voir tous les projets",
+    "breadcrumbLabel": "Fil d'Ariane",
+    "draft": "Brouillon",
+    "faqTitle": "Questions fréquentes",
+    "home": "Accueil",
+    "intro": "Des réponses claires aux questions que se posent les donateurs.",
+    "projectsTitle": "Projets à soutenir",
+    "title": "Guides",
+    "updatedOn": "Mis à jour le {date}"
   },
   "landing": {
     "asso": {
@@ -1675,64 +1687,63 @@
   "metadata": {
     "associations": {
       "description": "Offrez la transparence à vos donateurs. Rejoignez CommonLink et renforcez la confiance.",
-      "keywords": "associations, transparence, dons, inscription, SIRENE, reporting, gestion donations",
-      "title": "Associations — CommonLink"
+      "title": "Associations"
     },
     "cguAssociations": {
       "description": "Conditions générales d'utilisation applicables aux organismes bénéficiaires sur CommonLink.",
-      "title": "CGU associations — CommonLink"
+      "title": "CGU associations"
     },
     "cguDonors": {
       "description": "Conditions générales d'utilisation applicables aux donateurs sur CommonLink.",
-      "title": "CGU donateurs — CommonLink"
+      "title": "CGU donateurs"
     },
     "complaints": {
       "description": "Comment adresser une réclamation à CommonLink et connaître nos délais de traitement.",
-      "title": "Réclamations — CommonLink"
+      "title": "Réclamations"
     },
     "contact": {
       "description": "Contactez CommonLink pour toute question sur la plateforme.",
-      "title": "Contact — CommonLink"
+      "title": "Contact"
     },
     "cookies": {
       "description": "Comment CommonLink utilise les cookies sur son site.",
-      "title": "Politique cookies — CommonLink"
+      "title": "Politique cookies"
     },
     "donors": {
       "description": "Consultez les paiements effectués par les associations que vous soutenez, avec leur destinataire et leur montant.",
-      "keywords": "donateurs, dons, suivi, reçu fiscal, transparence, traçabilité des paiements, philanthropie",
-      "title": "Donateurs — CommonLink"
+      "title": "Donateurs"
+    },
+    "guides": {
+      "description": "Réduction d'impôt, reçu fiscal, choix d'une association : nos guides répondent simplement aux questions des donateurs. À lire avant de donner.",
+      "title": "Guides du don"
     },
     "landing": {
       "description": "Chaque paiement effectué par une association depuis la plateforme est publié, avec son destinataire et son montant. Transparence euro par euro.",
-      "keywords": "dons associations, traçabilité des dons, reçu fiscal, financement participatif, ESS",
-      "ogDescription": "Chaque paiement effectué par une association depuis la plateforme est publié, avec son destinataire et son montant.",
-      "ogTitle": "CommonLink — La transparence sur l'usage des dons, euro par euro.",
       "title": "CommonLink — Traçabilité des dépenses associatives"
     },
     "mentionsLegales": {
       "description": "Mentions légales de CommonLink, la plateforme de transparence des dons.",
-      "title": "Mentions légales — CommonLink"
+      "title": "Mentions légales"
     },
     "modelAgreement": {
       "description": "Contrat type entre le donateur et l'organisme bénéficiaire, article R.548-10 I du code monétaire et financier.",
-      "title": "Contrat type — CommonLink"
+      "title": "Contrat type"
     },
     "privacy": {
       "description": "Comment CommonLink collecte et utilise vos données personnelles.",
-      "title": "Politique de confidentialité — CommonLink"
+      "title": "Politique de confidentialité"
     },
     "projects": {
       "description": "Les campagnes actuellement ouvertes aux dons sur CommonLink : objectif, montant collecté et association porteuse.",
-      "title": "Projets — CommonLink"
+      "title": "Projets"
     },
     "tarifs": {
       "description": "Tarifs transparents pour les organismes utilisant CommonLink.",
-      "title": "Tarifs — CommonLink"
+      "title": "Tarifs"
     },
     "transparency": {
       "description": "Qui peut collecter sur CommonLink, ce que nous ne finançons pas, et comment les fonds circulent jusqu'à l'association.",
-      "title": "Transparence — CommonLink"
+      "title": "Transparence"
     }
   },
   "nav": {

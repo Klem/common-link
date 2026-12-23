@@ -89,6 +89,17 @@ export function ProjectsDiscovery({ campaigns }: ProjectsDiscoveryProps) {
     [campaigns],
   );
 
+  // A guide links here pre-filtered (`/projets?cause=SPORT`). Read once after mount rather than through
+  // `searchParams` (would make the page dynamic instead of ISR) or `useSearchParams` (its Suspense boundary
+  // would drop the cards from the server HTML). Ignored unless the cause has a chip: an active filter with
+  // no visible chip would land the visitor on « no match ».
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('cause');
+    const match = availableCauses.find((c) => c === requested);
+    if (match) setCause(match);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applied once, on arrival
+  }, []);
+
   const causeLabel = (c: CampaignCause) => `${CAUSE_EMOJI[c]} ${tCause(c)}`;
 
   // The active cause stays visible even when it sits beyond the first chips.

@@ -127,10 +127,6 @@ body {
   background: linear-gradient(90deg, transparent, var(--color-green-glow-dim), transparent);
 }
 
-.logo-icon-bg {
-  background: linear-gradient(135deg, var(--color-green-dim), var(--color-green));
-}
-
 .italic-accent {
   font-family: var(--font-italic);
   font-style: italic;

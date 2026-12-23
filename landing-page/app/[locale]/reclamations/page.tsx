@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { Link } from '@/i18n/navigation';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
@@ -25,14 +26,7 @@ const INLINE_LINKS: Record<string, string> = {
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.complaints' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/reclamations',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.complaints', path: '/reclamations' });
 }
 
 export default async function ComplaintsPage({ params }: { params: Promise<{ locale: string }> }) {

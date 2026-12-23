@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
 /**
@@ -15,14 +16,7 @@ interface MentionsSection {
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.mentionsLegales' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/mentions-legales',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.mentionsLegales', path: '/mentions-legales' });
 }
 
 export default async function MentionsLegalesPage({ params }: { params: Promise<{ locale: string }> }) {

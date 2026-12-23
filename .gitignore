@@ -5,6 +5,8 @@
 .tasks
 .prompts
 *.md
+# Landing page guides: published by committing the Markdown file (SEO lot 4).
+!landing-page/content/guides/*.md
 *.svg
 .http
 .mcp.json

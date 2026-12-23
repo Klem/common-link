@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { Link } from '@/i18n/navigation';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
@@ -33,14 +34,7 @@ interface Article {
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.privacy' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/politique-confidentialite',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.privacy', path: '/politique-confidentialite' });
 }
 
 export default async function PolitiqueConfidentialitePage({

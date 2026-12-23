@@ -231,11 +231,8 @@ export function LoginScreen({ initialView, initialRole, magicLinkToken, redirect
       <div className="w-full max-w-full sm:max-w-[480px] md:max-w-[560px]">
         {/* Logo */}
         <div className="flex items-center gap-[10px] justify-center font-display text-[20px] font-black text-green mb-7">
-          <div
-            className="w-[34px] h-[34px] rounded-[9px] flex items-center justify-center text-[16px] logo-icon-bg"
-          >
-            🌍
-          </div>
+          {/* Decorative: the brand name follows as text. */}
+          <img src="/logo-mark.png" alt="" className="h-[24px] w-auto" />
           CommonLink
         </div>
 

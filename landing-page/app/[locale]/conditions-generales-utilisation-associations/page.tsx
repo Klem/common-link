@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
+import { pageMetadata } from '@/lib/seo';
 import { Link } from '@/i18n/navigation';
 import { LegalSubnav } from '@/components/layout/LegalSubnav';
 
@@ -53,14 +54,7 @@ function toBlocks(paragraphs: string[]): Block[] {
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'metadata.cguAssociations' });
-  return {
-    title: t('title'),
-    description: t('description'),
-    alternates: {
-      canonical: 'https://www.common-link.org/conditions-generales-utilisation-associations',
-    },
-  };
+  return pageMetadata({ locale, namespace: 'metadata.cguAssociations', path: '/conditions-generales-utilisation-associations' });
 }
 
 export default async function CguAssociationsPage({ params }: { params: Promise<{ locale: string }> }) {
