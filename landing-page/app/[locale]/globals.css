@@ -524,6 +524,19 @@ button.filter-pill{font-family:inherit;}
 @media(max-width:760px){.legal-page .grid-3{grid-template-columns:1fr;}}
 
 /* ------------------------------------------------------------
+   OUT OF MOCKUP — links in legal text and guides.
+   The mockup resets every link under `.legal-page` (`color:inherit;
+   text-decoration:none`) and its legal texts have no inline link. The
+   site's legal pages already set `.legal-link` on theirs, but the class
+   was never defined: those links read as plain text. Same rule for the
+   guides' Markdown links. Wide guide tables scroll on small screens.
+   ------------------------------------------------------------ */
+.legal-page .legal-link{color:var(--deep-indigo);text-decoration:underline;text-underline-offset:2px;}
+.legal-page .legal-link:hover{color:var(--teal-dark);}
+.legal-page .legal-table-scroll{overflow-x:auto;}
+.legal-page .guide-projects-link{margin-top:24px;font-weight:600;}
+
+/* ------------------------------------------------------------
    OUT OF MOCKUP — mobile menu.
    The mockup header only wraps (`flex-wrap`) on small screens; the site
    keeps a burger menu below 900px. `.nav-menu` is `display:contents` on

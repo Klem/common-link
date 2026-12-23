@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import type { Guide } from '@/lib/guides';
 
 /** Production origin of the landing page: base of every canonical and Open Graph URL. */
 export const SITE_URL = 'https://www.common-link.org';
@@ -34,14 +35,18 @@ interface PageMetadataOptions {
   path: string;
   /** Skip the layout's `%s — CommonLink` title template (home page, whose title already starts with the brand). */
   absoluteTitle?: boolean;
+  /** Keep the page out of search engines (guides index rendered with drafts only, in local preview). */
+  noindex?: boolean;
 }
+
+const NOINDEX = { index: false, follow: false } as const;
 
 /**
  * Builds a landing page's metadata from its `title` and `description` messages: canonical URL and
  * complete Open Graph block. `og:title` and `og:description` are left out on purpose: Next fills
  * them from the resolved page title (template applied) and description.
  */
-export async function pageMetadata({ locale, namespace, path, absoluteTitle = false }: PageMetadataOptions): Promise<Metadata> {
+export async function pageMetadata({ locale, namespace, path, absoluteTitle = false, noindex = false }: PageMetadataOptions): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace });
   const title = t('title');
   return {
@@ -49,5 +54,28 @@ export async function pageMetadata({ locale, namespace, path, absoluteTitle = fa
     description: t('description'),
     alternates: { canonical: path },
     openGraph: { ...BASE_OPEN_GRAPH, url: path },
+    ...(noindex && { robots: NOINDEX }),
+  };
+}
+
+/**
+ * Metadata of a guide page, from its front matter: `metaTitle` (the layout appends « — CommonLink »),
+ * canonical `/guides/<slug>`, Open Graph `article` with its publication and update dates. A draft
+ * (rendered only in local preview) is never indexable.
+ */
+export function guideMetadata(guide: Guide): Metadata {
+  const path = `/guides/${guide.slug}`;
+  return {
+    title: guide.metaTitle,
+    description: guide.description,
+    alternates: { canonical: path },
+    openGraph: {
+      ...BASE_OPEN_GRAPH,
+      type: 'article',
+      url: path,
+      publishedTime: guide.published,
+      modifiedTime: guide.updated,
+    },
+    ...(guide.draft && { robots: NOINDEX }),
   };
 }

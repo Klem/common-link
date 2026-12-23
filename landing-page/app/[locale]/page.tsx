@@ -1,6 +1,8 @@
 import { setRequestLocale } from 'next-intl/server';
-import { pageMetadata, SITE_URL } from '@/lib/seo';
+import { pageMetadata } from '@/lib/seo';
 import { OFFICIAL_PROFILES } from '@/lib/constants';
+import { ORGANIZATION } from '@/lib/jsonLd';
+import { JsonLd } from '@/components/seo/JsonLd';
 import { Hero } from '@/components/sections/Hero';
 import { Why } from '@/components/sections/Why';
 import { Campaigns } from '@/components/sections/Campaigns';
@@ -14,11 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 }
 
 const organizationJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'Organization',
-  name: 'CommonLink',
-  url: `${SITE_URL}/`,
-  logo: `${SITE_URL}/logo-medium.png`,
+  ...ORGANIZATION,
   description: "Plateforme de dons qui publie chaque paiement effectué par les associations, avec son destinataire et son montant.",
   address: {
     '@type': 'PostalAddress',
@@ -36,11 +34,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 
   return (
     <main>
-      <script
-        type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
-      />
+      <JsonLd data={organizationJsonLd} />
       <Hero />
       <Why />
       <Campaigns />

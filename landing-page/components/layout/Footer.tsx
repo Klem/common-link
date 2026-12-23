@@ -1,6 +1,7 @@
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { APP_URL } from '@/lib/constants';
+import { hasPublishedGuides } from '@/lib/guides';
 
 const TITLE_STYLE = { fontSize: '12px', fontWeight: '700', letterSpacing: '1px', textTransform: 'uppercase', color: '#FFFFFF' } as const;
 const LINK_STYLE = { fontSize: '14px', color: 'rgba(255,255,255,0.78)', textDecoration: 'none' };
@@ -14,6 +15,7 @@ const COLUMN_STYLE = { display: 'flex', flexDirection: 'column', gap: '10px' } a
 export function Footer() {
   const t = useTranslations('footer');
   const currentYear = new Date().getFullYear();
+  const showGuides = hasPublishedGuides();
 
   return (
     <footer style={{ background: '#171744', color: 'rgba(255,255,255,0.78)', padding: '64px 48px 32px' }}>
@@ -29,6 +31,8 @@ export function Footer() {
           <span style={TITLE_STYLE}>{t('donors.title')}</span>
           <a href={APP_URL} style={LINK_STYLE}>{t('donors.donate')}</a>
           <Link href="/donateurs" style={LINK_STYLE}>{t('donors.howToGive')}</Link>
+          {/* Out of mockup (SEO lot 4): shown once a guide is published, never towards an empty section. */}
+          {showGuides && <Link href="/guides" style={LINK_STYLE}>{t('donors.guides')}</Link>}
           <a href={APP_URL} style={LINK_STYLE}>{t('donors.mySpace')}</a>
         </div>
         <div style={COLUMN_STYLE}>

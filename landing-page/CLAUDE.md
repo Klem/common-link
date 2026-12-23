@@ -76,6 +76,13 @@
 > - Dégradés sérialisés différemment par Chromium entre `file://` et serveur
 >   (`0%` vs `0px`) : cosmétique dans le rapport.
 > - Quelques pixels d'antialiasing par page : bruit de rastérisation.
+> - **Rubrique Guides** (`/guides`, `/guides/<slug>`, SEO lot 4) : hors maquette. Gabarit des pages légales
+>   (`.legal-hero`, `.legal-body`, `.breadcrumb`, `.legal-list`, `.legal-table`, `.legal-callout`), contenu en Markdown
+>   dans `content/guides/` (`lib/guides.ts`). Lien « Guides » dans la colonne Donateurs du pied de page, affiché
+>   seulement quand un guide est publié (accord design de Julian à obtenir avant la publication du pilote).
+> - **`.legal-page .legal-link`** (hors bloc verbatim) : la maquette retire couleur et soulignement de tous les liens
+>   sous `.legal-page` ; les pages légales posaient déjà `.legal-link` sur leurs liens sans que la classe soit définie.
+>   Liens désormais en `--deep-indigo` soulignés, sur les pages légales comme dans les guides.
 > - **`.legal-page .cl-logo` retirée du bloc verbatim** (décembre 2026) : elle embarquait en base64 l'ancien logo,
 >   déclaré obsolète, et aucun élément ne porte cette classe, ni sur le site ni dans la maquette. Logo de
 >   référence : `public/logo-medium.png` (favicon `app/icon.png`, image de partage, bloc `Organization`).

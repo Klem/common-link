@@ -343,6 +343,7 @@
     },
     "donors": {
       "donate": "Faire un don",
+      "guides": "Guides",
       "howToGive": "Comment donner",
       "mySpace": "Mon espace",
       "title": "Pour donateurs"
@@ -362,6 +363,17 @@
       "title": "Informations réglementaires"
     },
     "logo": "Common<accent>Link</accent>"
+  },
+  "guides": {
+    "allProjects": "Voir tous les projets",
+    "breadcrumbLabel": "Fil d'Ariane",
+    "draft": "Brouillon",
+    "faqTitle": "Questions fréquentes",
+    "home": "Accueil",
+    "intro": "Des réponses claires aux questions que se posent les donateurs.",
+    "projectsTitle": "Projets à soutenir",
+    "title": "Guides",
+    "updatedOn": "Mis à jour le {date}"
   },
   "landing": {
     "asso": {
@@ -1700,6 +1712,10 @@
     "donors": {
       "description": "Consultez les paiements effectués par les associations que vous soutenez, avec leur destinataire et leur montant.",
       "title": "Donateurs"
+    },
+    "guides": {
+      "description": "Réduction d'impôt, reçu fiscal, choix d'une association : nos guides répondent simplement aux questions des donateurs. À lire avant de donner.",
+      "title": "Guides du don"
     },
     "landing": {
       "description": "Chaque paiement effectué par une association depuis la plateforme est publié, avec son destinataire et son montant. Transparence euro par euro.",

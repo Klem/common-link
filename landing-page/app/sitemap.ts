@@ -1,11 +1,13 @@
 import type { MetadataRoute } from 'next';
-
-const BASE_URL = 'https://www.common-link.org';
+import { SITE_URL } from '@/lib/seo';
+import { getPublishedGuides } from '@/lib/guides';
 
 /**
  * The site is French only (`locales = ['fr']`): no hreflang alternates, they pointed Google to `/en` pages that
- * do not exist. No `lastModified` either: a build date changes on every deploy and Google learns to ignore it;
- * it is only set where the real modification date is known (guides, SEO lot 4).
+ * do not exist. No `lastModified` on the static pages either: a build date changes on every deploy and Google
+ * learns to ignore it. Guides carry their real update date (front matter `updated`).
+ *
+ * Only published guides are listed, whatever `GUIDES_PREVIEW` says; `/guides` only once one exists.
  */
 const routes: { path: string; priority: number }[] = [
   { path: '/', priority: 1 },
@@ -25,8 +27,21 @@ const routes: { path: string; priority: number }[] = [
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return routes.map(({ path, priority }) => ({
-    url: `${BASE_URL}${path}`,
+  const guides = getPublishedGuides();
+  const pages: MetadataRoute.Sitemap = routes.map(({ path, priority }) => ({
+    url: `${SITE_URL}${path}`,
     priority,
   }));
+  if (guides.length === 0) return pages;
+
+  return [
+    ...pages,
+    // Guides are sorted by `updated`, most recent first: the index changes when its newest guide does.
+    { url: `${SITE_URL}/guides`, lastModified: guides[0].updated, priority: 0.7 },
+    ...guides.map((guide) => ({
+      url: `${SITE_URL}/guides/${guide.slug}`,
+      lastModified: guide.updated,
+      priority: 0.7,
+    })),
+  ];
 }
