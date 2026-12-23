@@ -338,7 +338,7 @@
       "payments": "Paiements opérés par des prestataires agréés. Plateforme hébergée en France."
     },
     "brand": {
-      "description": "La plateforme de dons qui publie chaque paiement effectué par les associations.",
+      "description": "Plateforme de dons en ligne pour les associations. Les paiements effectués depuis CommonLink sont publiés.",
       "orias": "ORIAS 26010395"
     },
     "donors": {

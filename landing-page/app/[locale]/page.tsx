@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 
 const organizationJsonLd = {
   ...ORGANIZATION,
-  description: "Plateforme de dons qui publie chaque paiement effectué par les associations, avec son destinataire et son montant.",
+  description: "CommonLink est une plateforme française de dons en ligne pour les associations. Les paiements effectués depuis la plateforme sont publiés sur la page de la campagne, avec leur montant.",
   address: {
     '@type': 'PostalAddress',
     streetAddress: '1047 Chemin des Impiniers',
